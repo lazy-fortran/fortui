@@ -321,11 +321,9 @@ contains
             if (.not. c_associated(self%gpu_start)) &
                 self%gpu = gpu_open_window(self%dev, self%win%conn, self%win%id, self%pw, self%ph)
             if (.not. self%gpu .and. .not. c_associated(self%gpu_start)) then
-                call report_error("fortui_gui", "init", "no Vulkan device can draw the window")
+                call report_error("fortui_gui", "init", &
+                    "no Vulkan device can draw the window, drawing on the CPU")
                 call gpu_close(self%dev)
-                deallocate(self%dev)
-                call win_close(self%win)
-                return
             end if
 #endif
         end if
@@ -465,17 +463,19 @@ contains
         call input_set_time(input, real(win_time(), kind(1.0d0)))
         if (c_associated(self%gpu_start)) then
             if (gpu_start_ready(self%gpu_start) /= 0) then
-                call release_pages(self)
-                self%layers = gpu_layer_t()
-                self%cpu = gfx_cpu_t()
                 self%gpu = gpu_start_finish(self%gpu_start)
                 if (self%gpu) then
+                    call release_pages(self)
+                    self%layers = gpu_layer_t()
+                    self%cpu = gfx_cpu_t()
                     call gpu_resize(self%dev, self%pw, self%ph)
                     self%redraw = .true.
                     self%retry_delay = 0.0
                 else
-                    call report_error("fortui_gui", "init", "cannot initialize Vulkan")
-                    self%close_requested = .true.
+                    ! The CPU frames that bridged the start keep drawing the window.
+                    call report_error("fortui_gui", "init", &
+                        "cannot initialize Vulkan, drawing on the CPU")
+                    call gpu_close(self%dev)
                 end if
             end if
         end if
