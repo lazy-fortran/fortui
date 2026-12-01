@@ -8,7 +8,19 @@
 .fui-row.fui-centred { align-items: center; }
 .fui-wrap { flex-wrap: wrap; }
 /* Canvases get every finger and pen stroke; the page does not scroll or zoom there. */
-canvas[data-id] { touch-action: none; }
+canvas[data-id] { touch-action: none; -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none; }
+/* The hidden field that opens a phone's keyboard for a canvas (fortui_web.js).
+   16px keeps iOS from zooming into it. */
+.fui-keys { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0;
+  border: 0; padding: 0; margin: 0; resize: none; font-size: 16px; caret-color: transparent;
+  pointer-events: none; z-index: -1; }
+/* A page that is the application: it fills what the on-screen keyboard leaves
+   visible, inside the notch and home indicator, and neither bounces nor zooms. */
+body.fui-app { margin: 0; height: var(--fui-visible-height, 100dvh); overflow: hidden;
+  overscroll-behavior: none; touch-action: manipulation;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left); box-sizing: border-box; }
 /* A tab bar whose labels do not fit scrolls sideways instead of cutting them. */
 .fui-box[data-look="fui-tabs"] { overflow-x: auto; max-width: 100%; scrollbar-width: thin; }
 .fui-box[data-look="fui-tabs"] > * { flex-shrink: 0; }
