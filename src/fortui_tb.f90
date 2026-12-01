@@ -35,7 +35,8 @@ module fortui_tb
         TB_KEY_MOUSE_RIGHT = 65535 - 24, TB_KEY_MOUSE_MIDDLE = 65535 - 25, &
         TB_KEY_MOUSE_RELEASE = 65535 - 26, TB_KEY_MOUSE_WHEEL_UP = 65535 - 27, &
         TB_KEY_MOUSE_WHEEL_DOWN = 65535 - 28
-    integer, parameter, public :: TB_MOD_MOTION = 8
+    integer, parameter, public :: TB_MOD_ALT = 1, TB_MOD_CTRL = 2, TB_MOD_SHIFT = 4, &
+        TB_MOD_MOTION = 8
     integer, parameter, public :: TB_EVENT_KEY = 1, TB_EVENT_RESIZE = 2, TB_EVENT_MOUSE = 3
     integer, parameter, public :: TB_INPUT_ESC = 1, TB_INPUT_MOUSE = 4
     integer, parameter, public :: TB_OUTPUT_256 = 2, TB_OUTPUT_TRUECOLOR = 5
@@ -592,7 +593,20 @@ contains
             case (23, 24); call key(event, TB_KEY_F1 - (p(1) - 13))
             end select
         end select
+        ! xterm's modifier parameter, 1 + Shift (1) + Alt (2) + Ctrl (4):
+        ! ESC [ 1 ; 2 C is Shift+Right, ESC [ 6 ; 5 ~ Ctrl+PageDown.
+        if (event%type == TB_EVENT_KEY .and. np >= 2) then
+            if (p(2) >= 2 .and. p(2) <= 16) event%mod = modifiers(p(2) - 1)
+        end if
     end subroutine csi
+
+    pure integer function modifiers(m) result(mod)
+        integer, intent(in) :: m
+        mod = 0
+        if (iand(m, 1) /= 0) mod = ior(mod, TB_MOD_SHIFT)
+        if (iand(m, 2) /= 0) mod = ior(mod, TB_MOD_ALT)
+        if (iand(m, 4) /= 0) mod = ior(mod, TB_MOD_CTRL)
+    end function modifiers
 
     subroutine ss3(c, event)
         character(*), intent(in) :: c
@@ -614,6 +628,7 @@ contains
         event%type = TB_EVENT_KEY
         event%key = k
         event%ch = 0
+        event%mod = 0
     end subroutine key
 
     subroutine sgr_mouse(p, release, event)

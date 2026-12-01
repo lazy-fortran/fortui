@@ -321,6 +321,20 @@ contains
         call check(used == 24 .and. ev%type == 0, "OSC reply is dropped")
         call tb_decode(E // "x", .false., ev, used)
         call check(used == 1 .and. ev%key == TB_KEY_ESC, "Alt+x is Escape, then x")
+        call tb_decode(E // "[C", .false., ev, used)
+        call check(ev%key == TB_KEY_ARROW_RIGHT .and. ev%mod == 0, "Right without modifiers")
+        call tb_decode(E // "[1;2C", .false., ev, used)
+        call check(used == 6 .and. ev%key == TB_KEY_ARROW_RIGHT .and. ev%mod == TB_MOD_SHIFT, &
+            "Shift+Right")
+        call tb_decode(E // "[1;5F", .false., ev, used)
+        call check(ev%key == TB_KEY_END .and. ev%mod == TB_MOD_CTRL, "Ctrl+End")
+        call tb_decode(E // "[1;6D", .false., ev, used)
+        call check(ev%key == TB_KEY_ARROW_LEFT .and. ev%mod == TB_MOD_CTRL + TB_MOD_SHIFT, &
+            "Ctrl+Shift+Left")
+        call tb_decode(E // "[6;5~", .false., ev, used)
+        call check(ev%key == TB_KEY_PGDN .and. ev%mod == TB_MOD_CTRL, "Ctrl+PageDown")
+        call tb_decode(E // "[3;3~", .false., ev, used)
+        call check(ev%key == TB_KEY_DELETE .and. ev%mod == TB_MOD_ALT, "Alt+Delete")
     end subroutine test_partial_and_replies
 
 end program test_tb
