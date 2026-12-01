@@ -244,6 +244,24 @@ addToLibrary({
           });
         });
       });
+      // A tap ends with mouse events and a click on the canvas, which moves
+      // the focus away from the keyboard field and closes the system
+      // keyboard (iOS). On a keyboard canvas they are not needed: the pointer
+      // events above carry the tap, and the field keeps the focus, which is
+      // only given in answer to a tap.
+      root.addEventListener('touchend', function (e) {
+        var c = e.target.closest && e.target.closest('canvas[data-id]');
+        if (!c || !c._keys) return;
+        e.preventDefault();
+        if (FUI.proxy && document.activeElement !== FUI.proxy) {
+          FUI.proxyOwner = c;
+          FUI.proxy.focus({ preventScroll: true });
+        }
+      }, { passive: false });
+      root.addEventListener('mousedown', function (e) {
+        var c = e.target.closest && e.target.closest('canvas[data-id]');
+        if (c && c._keys && FUI.proxy && document.activeElement === FUI.proxy) e.preventDefault();
+      });
       root.addEventListener('wheel', function (e) {
         if (!e.target.closest('canvas[data-id]')) return;
         e.preventDefault();
@@ -615,9 +633,6 @@ addToLibrary({
           el._lw = +f[4]; el._lh = +f[5];
           el.style.width = el._lw + 'px';
           el._keys = (flags & 1024) !== 0;
-          // A focused keyboard canvas keeps the system keyboard of a phone open.
-          if (el._keys && (flags & 8) && FUI.proxy && document.activeElement !== FUI.proxy &&
-            document.activeElement === document.body) FUI.proxy.focus({ preventScroll: true });
           break;
         case 11:
           if (el._body !== body) {
@@ -985,6 +1000,8 @@ addToLibrary({
     }
     var focus = FUI.toFocus, reveal = FUI.toReveal;
     FUI.toFocus = FUI.toReveal = null;
+    // The keyboard field holds the focus for its canvas.
+    if (focus && focus._keys && document.activeElement === FUI.proxy) focus = null;
     // Also in a window without the focus: the element then has it when the
     // window gets it.
     if (focus && document.activeElement !== focus && focus.focus) focus.focus({ preventScroll: true });
