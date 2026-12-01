@@ -6,10 +6,11 @@ program test_keys_focus
     use fortui_backend_headless, only: headless_backend_t
     use fortui_testing, only: ui_inject_key, ui_inject_text, ui_inject_time, ui_inject_press, &
         ui_host_key_claim, ui_focused_id, ui_node_revealed, ui_stats, ui_stats_t
-    use fortui_input, only: KEY_NONE, MOD_CTRL, MOD_SHIFT, MOD_META, FOCUS_CONTROL, &
+    use fortui_input, only: KEY_NONE, MOD_CTRL, MOD_SHIFT, MOD_META, MOD_ALT, FOCUS_CONTROL, &
         FOCUS_FIELD, FOCUS_EDITOR, CLAIM_DELIVER, CLAIM_PREVENT
     use fortui_html, only: ui_frame_html
-    use fortui_tui, only: tui_ctrl_letter
+    use fortui_tui, only: tui_ctrl_letter, tui_mods
+    use fortui_tb, only: TB_MOD_ALT, TB_MOD_CTRL, TB_MOD_SHIFT
     implicit none
 
     integer, parameter :: BOTH = CLAIM_DELIVER + CLAIM_PREVENT
@@ -241,6 +242,9 @@ program test_keys_focus
     call ui_shutdown()
 
     ! --- terminal -------------------------------------------------------------
+    call check(tui_mods(TB_MOD_SHIFT + TB_MOD_CTRL) == MOD_SHIFT + MOD_CTRL .and. &
+        tui_mods(TB_MOD_ALT) == MOD_ALT .and. tui_mods(0) == 0, &
+        "a terminal's key modifiers become MOD_* modifiers")
     call check(tui_ctrl_letter(11) == iachar('k') .and. tui_ctrl_letter(1) == iachar('a') .and. &
         tui_ctrl_letter(26) == iachar('z'), "a terminal's Ctrl+letter is that letter with Ctrl")
     call check(tui_ctrl_letter(8) == 0 .and. tui_ctrl_letter(9) == 0 .and. &
