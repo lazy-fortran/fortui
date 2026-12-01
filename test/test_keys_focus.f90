@@ -18,6 +18,7 @@ program test_keys_focus
     integer, parameter :: REPEATED = 32, ON_MAC = 16
 
     integer :: n_j, n_q, n_enter, n_escape, n_down, n_go, n_o, n_modk, n_bad, n_click
+    integer :: n_canvas = 0
     integer :: stat, at, tag_first, tag_last
     logical :: submitted, with_escape
     character(len=:), allocatable :: name, notes, focus_first, focus_last, reveal, html, plain
@@ -251,9 +252,37 @@ program test_keys_focus
         tui_ctrl_letter(13) == 0 .and. tui_ctrl_letter(27) == 0 .and. tui_ctrl_letter(0) == 0, &
         "but not what terminals send for Backspace, Tab, Enter and Escape")
 
+    ! --- a browser asks about keys for a canvas that takes the keyboard -------
+    call ui_init(headless_backend_t(), 600, 400, "canvas keys", stat=stat)
+    call canvas_frame(.false.)
+    call canvas_frame(.true.)
+    call canvas_frame(.false.)
+    call check(ui_host_key_claim(KEY_NONE, 0, iachar('x'), 0.0d0) == BOTH .and. &
+        ui_host_key_claim(KEY_ARROW_LEFT, 0, 0, 0.0d0) == BOTH, &
+        "a focused keyboard canvas takes typed characters and named keys from the host")
+    call check(ui_host_key_claim(KEY_NONE, MOD_META, iachar('q'), 0.0d0) == 0, &
+        "but leaves chords with Meta to the host")
+    call canvas_frame(.false.)
+    call check(n_canvas == 2, "the canvas receives the keys the host was told about")
+    call ui_shutdown()
+
     print *, "fortui keys and focus tests passed"
 
 contains
+
+    subroutine canvas_frame(focus)
+        logical, intent(in) :: focus
+        type(key_press_t), allocatable :: presses(:)
+        integer :: n
+        call ui_frame_begin()
+        if (focus) call ui_focus("cv")
+        call canvas_begin("cv", canvas_view_t(), width=200.0, height=100.0, keyboard=.true.)
+        call canvas_keys(presses, n)
+        n_canvas = n
+        call canvas_end()
+        call ui_present()
+    end subroutine canvas_frame
+
 
     subroutine frame()
         call ui_frame_begin()

@@ -66,6 +66,59 @@ addToLibrary({
       if (Module._fortui_web_step()) FUI.request();
     },
     push: function (ev) { FUI.events.push(ev); FUI.request(); },
+    // On phones and tablets the system keyboard opens only for an editable
+    // element focused during a tap. A canvas that takes the keyboard
+    // therefore has a hidden text field, focused when the canvas is tapped:
+    // what is typed there arrives as key presses, as from a hardware
+    // keyboard. One space stays in the field, so Backspace on an empty
+    // field still reports.
+    proxy: null,
+    proxyOwner: null,
+    makeProxy: function () {
+      var t = document.createElement('textarea');
+      t.className = 'fui-keys';
+      t.setAttribute('aria-hidden', 'true');
+      t.setAttribute('autocapitalize', 'off');
+      t.setAttribute('autocomplete', 'off');
+      t.setAttribute('autocorrect', 'off');
+      t.setAttribute('enterkeyhint', 'enter');
+      t.spellcheck = false;
+      t.tabIndex = -1;
+      var reset = function () { t.value = ' '; t.setSelectionRange(1, 1); };
+      reset();
+      var text = function (s) {
+        Array.from(s || '').forEach(function (ch) {
+          if (ch === '\n') { FUI.press(1, 0, 0); return; }
+          if (ch === ' ') { FUI.press(14, 0, 0); return; }
+          var code = ch.codePointAt(0);
+          if (code >= 32) FUI.press(0, 0, code);
+        });
+      };
+      t.addEventListener('beforeinput', function (e) {
+        var type = e.inputType || '';
+        if (type === 'insertCompositionText') return;
+        e.preventDefault();
+        if (type === 'insertText' || type === 'insertReplacementText') text(e.data);
+        else if (type === 'insertFromPaste' || type === 'insertFromDrop')
+          text(e.data || (e.dataTransfer && e.dataTransfer.getData('text/plain')));
+        else if (type === 'insertLineBreak' || type === 'insertParagraph') FUI.press(1, 0, 0);
+        else if (type === 'deleteContentBackward') FUI.press(4, 0, 0);
+        else if (type === 'deleteWordBackward') FUI.press(4, FUI.wordFlag(), 0);
+        else if (type === 'deleteContentForward') FUI.press(5, 0, 0);
+        reset();
+      });
+      t.addEventListener('compositionend', function (e) { text(e.data); reset(); });
+      t.addEventListener('input', function () { if (t.value !== ' ') reset(); });
+      document.body.appendChild(t);
+      FUI.proxy = t;
+    },
+    // Alt (Option) deletes words on Apple systems, Ctrl elsewhere.
+    wordFlag: function () { return /Mac|iPhone|iPad/.test(navigator.platform) ? 2 : 1; },
+    press: function (named, flags, code) {
+      if (/Mac|iPhone|iPad/.test(navigator.platform)) flags |= 16;
+      var claim = Module._fortui_web_key(named, flags, code);
+      if (claim & 1) FUI.push([2, named, flags, code]);
+    },
     // For other libraries delivering asynchronous results (fetch): compose a
     // frame so the application can look at them.
     wakeUp: function () { FUI.request(); },
@@ -75,7 +128,17 @@ addToLibrary({
       FUI.push([5, kind, id + (value === undefined ? '' : '\x1f' + value)]);
     },
     resize: function () {
-      FUI.push([4, FUI.root.clientWidth, window.innerHeight, window.devicePixelRatio || 1]);
+      var vv = window.visualViewport, h = vv ? vv.height : window.innerHeight;
+      // The keyboard covers the bottom of the page: the root shrinks to what
+      // remains visible, and the page stays where it is.
+      if (vv && FUI.root === document.body) {
+        document.documentElement.style.setProperty('--fui-visible-height', h + 'px');
+        if (vv.offsetTop) window.scrollTo(0, 0);
+      }
+      var cs = getComputedStyle(FUI.root), pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      var side = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      if (FUI.root !== document.body || !document.body.classList.contains('fui-app')) pad = side = 0;
+      FUI.push([4, FUI.root.clientWidth - side, Math.round(h - pad), window.devicePixelRatio || 1]);
     },
     install: function () {
       var root = FUI.root, H = FUI.HOST;
@@ -106,10 +169,14 @@ addToLibrary({
         t._reported = t.value;
         FUI.host(H.value, el, t.value);
       });
+      // The hidden keyboard field stands for the canvas it was focused for.
       root.addEventListener('focusin', function (e) {
+        if (e.target === FUI.proxy) { FUI.host(H.focus, FUI.proxyOwner); return; }
         FUI.host(H.focus, e.target.closest('[data-id]'));
       });
       root.addEventListener('focusout', function (e) {
+        if (e.target === FUI.proxy) { FUI.host(H.blur, FUI.proxyOwner); return; }
+        if (e.relatedTarget === FUI.proxy && e.target === FUI.proxyOwner) return;
         FUI.host(H.blur, e.target.closest('[data-id]'));
       });
       // One path for keys. The runtime says whether the application wants a
@@ -128,6 +195,16 @@ addToLibrary({
         }
         var k = FUI.key(e);
         if (!k) return;
+        if (t === FUI.proxy) {
+          // Typed characters come through the field's input events; named
+          // keys and chords are the canvas's, not the hidden field's.
+          if (!k[0] && !e.ctrlKey && !e.metaKey && !e.altKey) return;
+          k[1] &= 255;
+          var c = Module._fortui_web_key(k[0], k[1], k[2]);
+          e.preventDefault();
+          if (c & 1) FUI.push([2, k[0], k[1], k[2]]);
+          return;
+        }
         // Type-ahead: after a press the application took, characters typed
         // outside fields before its next frame are remembered (and handled as
         // usual). If that frame moves the focus into a text field, they are
@@ -150,6 +227,11 @@ addToLibrary({
           var c = e.target.closest('canvas[data-id]');
           if (!c) return;
           if (type === 'pointerdown' && c.setPointerCapture) c.setPointerCapture(e.pointerId);
+          if (type === 'pointerup' && c._keys && e.pointerType !== 'mouse') {
+            if (!FUI.proxy) FUI.makeProxy();
+            FUI.proxyOwner = c;
+            FUI.proxy.focus({ preventScroll: true });
+          }
           var r = c.getBoundingClientRect(), up = type === 'pointerup' || type === 'pointercancel';
           var kind = e.pointerType === 'pen' ? 1 : e.pointerType === 'touch' ? 2 : 0;
           var list = type === 'pointermove' && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -189,6 +271,10 @@ addToLibrary({
         if (el) FUI.host(H.submit, el);
       });
       window.addEventListener('resize', FUI.resize);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', FUI.resize);
+        window.visualViewport.addEventListener('scroll', FUI.resize);
+      }
       // Back and Forward change the address: a frame reads it again.
       window.addEventListener('popstate', function () { FUI.request(); });
       // The system's light or dark preference: a following theme switches at once.
@@ -286,6 +372,67 @@ addToLibrary({
       var p = _fortui_web_layer_ptr(slot, which);
       return p ? new Type(HEAPU8.buffer, p, n) : null;
     },
+    // Character cells: backgrounds in runs, then each glyph in its cell with
+    // the monospace face shrunk until its advance fits the cell, then
+    // underline, strike-through and the cursor (CELL_* in fortui_frame).
+    mono: 'ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", Consolas, monospace',
+    cells: function (ctx, l, slot, canvasWidth) {
+      var cols = +l[5], rows = +l[6], x0 = +l[7], y0 = +l[8], w = +l[9], h = +l[10];
+      var size = +l[11] || 14, extend = l[12] === '1', n = cols * rows;
+      var cp = FUI.array(Int32Array, slot, 7, n), fg = FUI.array(Uint32Array, slot, 8, n);
+      var bg = FUI.array(Uint32Array, slot, 9, n), at = FUI.array(Int32Array, slot, 10, n);
+      if (!cp || !fg || !bg || !at || !cols || !rows) return;
+      var cw = w / cols, ch = h / rows, r, c, k;
+      ctx.font = size + 'px ' + FUI.mono;
+      var adv = ctx.measureText('M').width || cw, px = adv > cw ? size * cw / adv : size;
+      var faces = {};
+      var face = function (a) {
+        var key = a & 3;
+        if (!faces[key]) faces[key] = (a & 2 ? 'italic ' : '') + (a & 1 ? 'bold ' : '') + px + 'px ' + FUI.mono;
+        return faces[key];
+      };
+      for (r = 0; r < rows; r++) {
+        var y = y0 + r * ch;
+        for (c = 0; c < cols;) {
+          k = r * cols + c;
+          var b = bg[k], e = c + 1;
+          while (e < cols && bg[r * cols + e] === b) e++;
+          if (b) {
+            var right = extend && e === cols ? Math.max(x0 + e * cw, canvasWidth) : x0 + e * cw;
+            ctx.fillStyle = FUI.colour(b); ctx.fillRect(x0 + c * cw, y, right - (x0 + c * cw), ch);
+          }
+          c = e;
+        }
+      }
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      var font = '';
+      for (r = 0; r < rows; r++) {
+        var ym = y0 + (r + 0.5) * ch, yt = y0 + r * ch;
+        for (c = 0; c < cols; c++) {
+          k = r * cols + c;
+          var a = at[k];
+          if (a & 32) continue;
+          var x = x0 + c * cw, cellw = (a & 16) ? 2 * cw : cw, col = FUI.colour(fg[k]);
+          if ((a & 128) && !(a & 256) && !(a & 4)) {
+            // A block cursor: the cell inverted.
+            ctx.fillStyle = col; ctx.fillRect(x, yt, cellw, ch);
+            col = FUI.colour(bg[k] || 0xff000000 | 0);
+          }
+          var code = cp[k];
+          if (code > 32) {
+            var f = face(a);
+            if (f !== font) { ctx.font = f; font = f; }
+            ctx.globalAlpha = (a & 64) ? 0.6 : 1;
+            ctx.fillStyle = col;
+            ctx.fillText(String.fromCodePoint(code), x, ym);
+            ctx.globalAlpha = 1;
+          }
+          if (a & 4) { ctx.fillStyle = col; ctx.fillRect(x, yt + ch - Math.max(1, ch / 14), cellw, Math.max(1, ch / 14)); }
+          if (a & 8) { ctx.fillStyle = col; ctx.fillRect(x, yt + ch / 2, cellw, Math.max(1, ch / 14)); }
+          if ((a & 128) && (a & 256)) { ctx.fillStyle = col; ctx.fillRect(x, yt, Math.max(1.5, cw / 6), ch); }
+        }
+      }
+    },
     drawCanvas: function (el, view, layers, texts) {
       // The bitmap has device pixels; the element keeps its logical size.
       var dpr = window.devicePixelRatio || 1, w = el._lw || 1, h = el._lh || 1;
@@ -311,6 +458,10 @@ addToLibrary({
             ctx.drawImage(gl.canvas, 0, 0, el.width, el.height, 0, 0, el.width, el.height);
             ctx.restore();
           }
+          continue;
+        }
+        if (kind === 5) {
+          FUI.cells(ctx, l, slot, el._lw || 1);
           continue;
         }
         if (kind === 4) {
@@ -463,6 +614,10 @@ addToLibrary({
           el._x = +f[2]; el._y = +f[3];
           el._lw = +f[4]; el._lh = +f[5];
           el.style.width = el._lw + 'px';
+          el._keys = (flags & 1024) !== 0;
+          // A focused keyboard canvas keeps the system keyboard of a phone open.
+          if (el._keys && (flags & 8) && FUI.proxy && document.activeElement !== FUI.proxy &&
+            document.activeElement === document.body) FUI.proxy.focus({ preventScroll: true });
           break;
         case 11:
           if (el._body !== body) {

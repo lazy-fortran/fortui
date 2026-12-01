@@ -102,6 +102,9 @@ module fortui_input
     real, parameter, public :: DOUBLE_CLICK_DISTANCE = 6.0
 
     type, public :: input_state_t
+        ! What the focused control of the last frame does with keys itself
+        ! (FOCUS_*), for hosts that ask about a key before the next frame.
+        integer :: focus_level = FOCUS_PLAIN
         ! Host window in logical units and framebuffer pixels per unit; persistent.
         integer :: width = 1
         integer :: height = 1
@@ -843,6 +846,22 @@ contains
         if (.not. allocated(input%claimed)) allocate (input%claimed(16))
         p = press
         p%time = time
+        ! A canvas that takes the keyboard wants every key it uses itself, and
+        ! the host's own action (scrolling, typing into the page) must not
+        ! happen.
+        if (input%focus_level == FOCUS_TERMINAL .and. p%focus <= FOCUS_PLAIN) then
+            ! No element of the host's own uses the key: the canvas is focused.
+            p%focus = FOCUS_TERMINAL
+            call sort_press(input%claimed, input%claimed_count, input%track, FOCUS_TERMINAL, &
+                p, claimed, repeats)
+            if (p%consumed) then
+                claim = CLAIM_DELIVER + CLAIM_PREVENT
+                call add_press(input, p)
+                return
+            end if
+            p = press
+            p%time = time
+        end if
         call sort_press(input%claimed, input%claimed_count, input%track, FOCUS_PLAIN, &
             p, claimed, repeats)
         if (claimed) then
