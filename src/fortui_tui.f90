@@ -24,7 +24,8 @@ module fortui_tui
         UI_TONE_ATTENTION, UI_TONE_STRONG, UI_TONE_KEYWORD, UI_TONE_HUNK, LAYER_CELLS, &
         CELL_BOLD, CELL_UNDERLINE, CELL_ITALIC, CELL_CONT
     use fortui_input, only: input_state_t, input_update_pointer, input_scroll, &
-        input_set_key, input_type_text, input_key_press, MOD_CTRL, KEY_NONE, KEY_ENTER, KEY_ESCAPE, KEY_TAB, &
+        input_set_key, input_type_text, input_key_press, MOD_CTRL, MOD_ALT, MOD_SHIFT, KEY_NONE, &
+        KEY_ENTER, KEY_ESCAPE, KEY_TAB, &
         KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, &
         KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_PAGE_UP, KEY_PAGE_DOWN, KEY_INSERT, KEY_SPACE, KEY_F1
     use fortui_text, only: utf8_decode, utf8_encode, utf8_length, text_use_cell_metrics
@@ -47,7 +48,8 @@ module fortui_tui
         TB_KEY_INSERT, TB_KEY_DELETE, TB_KEY_HOME, TB_KEY_END, TB_KEY_PGUP, TB_KEY_PGDN, &
         TB_KEY_ARROW_UP, TB_KEY_ARROW_DOWN, TB_KEY_ARROW_LEFT, TB_KEY_ARROW_RIGHT, &
         TB_KEY_MOUSE_LEFT, TB_KEY_MOUSE_RIGHT, TB_KEY_MOUSE_MIDDLE, TB_KEY_MOUSE_RELEASE, &
-        TB_KEY_MOUSE_WHEEL_UP, TB_KEY_MOUSE_WHEEL_DOWN, TB_MOD_MOTION, TB_EVENT_KEY, &
+        TB_KEY_MOUSE_WHEEL_UP, TB_KEY_MOUSE_WHEEL_DOWN, TB_MOD_MOTION, TB_MOD_ALT, TB_MOD_CTRL, &
+        TB_MOD_SHIFT, TB_EVENT_KEY, &
         TB_EVENT_RESIZE, TB_EVENT_MOUSE, TB_INPUT_ESC, TB_INPUT_MOUSE, TB_OUTPUT_256, &
         TB_OUTPUT_TRUECOLOR, TB_BOLD, TB_REVERSE, TB_HI_BLACK, TB_UNDERLINE, TB_ITALIC
     implicit none
@@ -202,7 +204,7 @@ module fortui_tui
         procedure :: network => tui_network
     end type tui_backend_t
 
-    public :: tui_is_available, tui_map_key, tui_ctrl_letter, tui_parse_replies, tui_cell_to_logical
+    public :: tui_is_available, tui_map_key, tui_ctrl_letter, tui_mods, tui_parse_replies, tui_cell_to_logical
     public :: tui_pixel_to_logical, tui_canvas_map
 
 contains
@@ -719,6 +721,9 @@ contains
                 call input_type_text(input, utf8_encode(int(event%ch)))
             else if (tui_ctrl_letter(key) > 0) then
                 call input_key_press(input, KEY_NONE, tui_ctrl_letter(key), MOD_CTRL)
+            else if (tui_mods(int(event%mod)) /= 0) then
+                call input_key_press(input, tui_map_key(key), 0, tui_mods(int(event%mod)), &
+                    widgets=.true.)
             else
                 call input_set_key(input, tui_map_key(key))
             end if
@@ -761,6 +766,15 @@ contains
             end select
         end select
     end subroutine process_event
+
+    pure integer function tui_mods(tb_mod) result(mods)
+        !! MOD_* of a named key's modifiers as the terminal reported them.
+        integer, intent(in) :: tb_mod
+        mods = 0
+        if (iand(tb_mod, TB_MOD_SHIFT) /= 0) mods = ior(mods, MOD_SHIFT)
+        if (iand(tb_mod, TB_MOD_ALT) /= 0) mods = ior(mods, MOD_ALT)
+        if (iand(tb_mod, TB_MOD_CTRL) /= 0) mods = ior(mods, MOD_CTRL)
+    end function tui_mods
 
     pure integer function tui_ctrl_letter(tb_key) result(code)
         !! The letter of a Ctrl+letter key code, or 0: Ctrl+H, Ctrl+I
