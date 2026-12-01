@@ -11,7 +11,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
-#include <poll.h>
+#include <sys/select.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -101,26 +101,36 @@ int fortui_tty_close(void) {
  * Returns the number of bytes, 0 when the time is up, -2 when the window size
  * changed, -1 on failure.
  */
+/* select(), not poll(): macOS reports POLLNVAL for terminal devices. */
+static int wait_fds(int a, int b, int writing, int timeout_ms, fd_set *ready) {
+    struct timeval tv, *tp = NULL;
+    int top = a > b ? a : b;
+    FD_ZERO(ready);
+    if (a >= 0) FD_SET(a, ready);
+    if (b >= 0) FD_SET(b, ready);
+    if (timeout_ms >= 0) {
+        tv.tv_sec = timeout_ms / 1000;
+        tv.tv_usec = (timeout_ms % 1000) * 1000;
+        tp = &tv;
+    }
+    return select(top + 1, writing ? NULL : ready, writing ? ready : NULL, NULL, tp);
+}
+
 long fortui_tty_read(char *buf, long cap, int timeout_ms) {
-    struct pollfd p[2];
+    fd_set ready;
     char drain[64];
     int r;
     if (tty < 0) return -1;
-    p[0].fd = winch_pipe[0];
-    p[0].events = POLLIN;
-    p[1].fd = tty;
-    p[1].events = POLLIN;
     for (;;) {
-        p[0].revents = p[1].revents = 0;
-        r = poll(p, 2, timeout_ms < 0 ? -1 : timeout_ms);
+        r = wait_fds(winch_pipe[0], tty, 0, timeout_ms, &ready);
         if (r < 0 && errno == EINTR) continue;
         if (r < 0) return -1;
         if (r == 0) return 0;
-        if (p[0].revents & POLLIN) {
+        if (winch_pipe[0] >= 0 && FD_ISSET(winch_pipe[0], &ready)) {
             while (read(winch_pipe[0], drain, sizeof drain) > 0) {}
             return -2;
         }
-        if (p[1].revents & (POLLIN | POLLHUP | POLLERR)) {
+        if (FD_ISSET(tty, &ready)) {
             ssize_t n = read(tty, buf, (size_t)cap);
             if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
             return n > 0 ? (long)n : -1;
@@ -138,8 +148,8 @@ int fortui_tty_write(const char *buf, long n) {
         if (w > 0) {
             done += w;
         } else if (w < 0 && (errno == EAGAIN || errno == EINTR)) {
-            struct pollfd p = {fd, POLLOUT, 0};
-            (void)poll(&p, 1, 100);
+            fd_set ready;
+            (void)wait_fds(fd, -1, 1, 100, &ready);
         } else {
             return -1;
         }
@@ -182,10 +192,10 @@ long fortui_tty_query(const char *query, long nquery, char *reply, long cap,
     deadline = now_ms() + timeout_ms;
     while (n < cap) {
         double left = deadline - now_ms();
-        struct pollfd p = {fd, POLLIN, 0};
+        fd_set ready;
         ssize_t r;
         if (left <= 0) break;
-        if (poll(&p, 1, (int)left + 1) <= 0) break;
+        if (wait_fds(fd, -1, 0, (int)left + 1, &ready) <= 0) break;
         r = read(fd, reply + n, (size_t)(cap - n));
         if (r <= 0) {
             if (r < 0 && (errno == EAGAIN || errno == EINTR)) continue;
