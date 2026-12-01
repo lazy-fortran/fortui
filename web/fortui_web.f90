@@ -12,7 +12,7 @@ module fortui_web
         c_ptr, c_loc, c_null_ptr
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t
     use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, UI_CANVAS, LAYER_IMAGE, &
-        LAYER_LINES, LAYER_POINTS, LAYER_MESH
+        LAYER_LINES, LAYER_POINTS, LAYER_MESH, LAYER_CELLS
     use fortui_input, only: input_state_t, input_update_pointer, input_pointer_event, input_scroll, &
         input_set_time, input_host_event, input_widget_key, input_host_key, &
         input_claims, KEY_ESCAPE
@@ -245,11 +245,15 @@ contains
         class(web_backend_t), intent(inout) :: self
         character(*), intent(in) :: key
         character(len=:), allocatable :: value
-        character(len=65536) :: buf
+        character(len=:), allocatable :: buf
+        character(len=1) :: none
         integer :: n
         value = ""
         if (.not. self%active) return
-        ! Values longer than the buffer are cut; keep drafts and settings short.
+        ! The length in UTF-8 bytes first, then the value with room for its NUL.
+        n = int(js_store_get(key, int(len(key), c_int), none, 0_c_int))
+        if (n <= 0) return
+        allocate(character(len=n + 1) :: buf)
         n = int(js_store_get(key, int(len(key), c_int), buf, int(len(buf), c_int)))
         value = buf(1:max(0, min(n, len(buf) - 1)))
     end function web_store_get
@@ -434,6 +438,15 @@ contains
                                 ui_str(l%image_width)//US//ui_str(l%image_height)//US// &
                                 ui_str(l%rect(1), 3)//US//ui_str(l%rect(2), 3)//US// &
                                 ui_str(l%rect(3), 3)//US//ui_str(l%rect(4), 3)//RS)
+                        case (LAYER_CELLS)
+                            ! Node, kind, slot, version, columns, rows, the
+                            ! world rectangle, the cell font size, edges.
+                            call add('L'//US//ui_str(i)//US//ui_str(ref%kind)//US//ui_str(ref%slot)// &
+                                US//ui_str(l%serial)//'.'//ui_str(ref%version)//US// &
+                                ui_str(l%cols)//US//ui_str(l%rows)//US// &
+                                ui_str(l%rect(1), 3)//US//ui_str(l%rect(2), 3)//US// &
+                                ui_str(l%rect(3), 3)//US//ui_str(l%rect(4), 3)//US// &
+                                ui_str(l%cell_size, 3)//US//ui_str(merge(1, 0, l%extend_edges))//RS)
                         case (LAYER_MESH)
                             ! Node, kind, slot, version, vertices, index count,
                             ! light, then the camera matrix (column-major).
@@ -513,7 +526,8 @@ contains
     type(c_ptr) function fortui_web_layer_ptr(slot, which) bind(C, name="fortui_web_layer_ptr")
         !! Address of a layer array of the last frame: 1 positions (x, y
         !! pairs), 2 colours, 3 point sizes, 4 segment or triangle vertex indices
-        !! (0-based), 5 mesh vertices (x, y, z triples), 6 their normals.
+        !! (0-based), 5 mesh vertices (x, y, z triples), 6 their normals, 7 to
+        !! 10 a cell layer's code points, text colours, backgrounds, attributes.
         integer(c_int), value :: slot, which
         fortui_web_layer_ptr = c_null_ptr
         if (.not. associated(drawn)) return
@@ -533,12 +547,22 @@ contains
         case (6)
             if (allocated(drawn%layers(slot)%normals)) fortui_web_layer_ptr = &
                 c_loc(drawn%layers(slot)%normals)
+        case (7)
+            if (allocated(drawn%layers(slot)%cp)) fortui_web_layer_ptr = c_loc(drawn%layers(slot)%cp)
+        case (8)
+            if (allocated(drawn%layers(slot)%fg)) fortui_web_layer_ptr = c_loc(drawn%layers(slot)%fg)
+        case (9)
+            if (allocated(drawn%layers(slot)%bg)) fortui_web_layer_ptr = c_loc(drawn%layers(slot)%bg)
+        case (10)
+            if (allocated(drawn%layers(slot)%attr)) fortui_web_layer_ptr = &
+                c_loc(drawn%layers(slot)%attr)
         end select
     end function fortui_web_layer_ptr
 
     function node_record(n) result(r)
         !! Kind, id, x, y, width, height (logical units), flags (1 focusable,
-        !! 2 disabled, 8 focused, 32 checked, 64 ellipsis, 256 reveal, 512 toggle), value, min,
+        !! 2 disabled, 8 focused, 32 checked, 64 ellipsis, 256 reveal, 512 toggle,
+        !! 1024 a canvas that takes the keyboard), value, min,
         !! max, style, text size, box, width mode, tone, text, body, runs, look,
         !! anchor, button emphasis, file types, tooltip, symbol (SVG path data),
         !! fill colour (people's avatars).
@@ -555,6 +579,7 @@ contains
         if (n%markdown) flags = ior(flags, 128)
         if (n%reveal) flags = ior(flags, 256)
         if (n%toggle) flags = ior(flags, 512)
+        if (n%keyboard) flags = ior(flags, 1024)
         r = ui_str(n%kind)//US//clean(trim(n%id))//US// &
             ui_str(nint(n%x))//US//ui_str(nint(n%y))//US//ui_str(nint(n%width))//US// &
             ui_str(nint(n%height))//US//ui_str(flags)//US//ui_str(n%value, 4)//US// &
