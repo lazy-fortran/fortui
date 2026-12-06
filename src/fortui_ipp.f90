@@ -655,7 +655,7 @@ contains
             error = "HTTP status " // itoa(status)
             return
         end if
-        allocate(character(len=size(reply)) :: text)
+        text = repeat(" ", size(reply))
         do k = 1, size(reply)
             text(k:k) = achar(iand(int(reply(k)), 255))
         end do
