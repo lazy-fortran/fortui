@@ -163,12 +163,13 @@ module fortui_gui
     logical, save :: measuring = .false.
 
     interface
-        type(c_ptr) function native_open(parent, xid, title, folder, extensions) &
+        type(c_ptr) function native_open(parent, xid, title, folder, extensions, directory) &
                 bind(C, name="fortui_file_native_open")
-            import c_ptr, c_int64_t, c_char
+            import c_ptr, c_int64_t, c_char, c_int
             type(c_ptr), value :: parent
             integer(c_int64_t), value :: xid
             character(c_char), intent(in) :: title(*), folder(*), extensions(*)
+            integer(c_int), value :: directory
         end function
         integer(c_int) function native_poll(request) bind(C, name="fortui_file_native_poll")
             import c_ptr, c_int
@@ -189,16 +190,18 @@ module fortui_gui
 
 contains
 
-    logical function gb_file_open(self, request, title, folder, extensions) result(started)
+    logical function gb_file_open(self, request, title, folder, extensions, directory) &
+            result(started)
         class(gui_backend_t), intent(inout) :: self
         integer(int64), intent(in) :: request
         character(*), intent(in) :: title, folder, extensions
+        logical, intent(in) :: directory
         started = .false.
         if (.not. self%active .or. self%offscreen) return
         call native_close(self%file_request)
         self%file_request = native_open(win_native_handle(self%win), &
             int(self%win%id, c_int64_t), title // c_null_char, &
-            folder // c_null_char, extensions // c_null_char)
+            folder // c_null_char, extensions // c_null_char, merge(1_c_int, 0_c_int, directory))
         started = c_associated(self%file_request)
         self%file_owner = request
         self%file_status = FILE_PENDING

@@ -33,7 +33,8 @@ module fortui
         command_undo_label, command_redo_label, command_shortcuts, command_clear
     use fortui_mesh, only: canvas_camera_t, camera_orbit, camera_project, mesh_grid, mesh_tube
     use fortui_file_dialog, only: file_dialog_t, file_dialog_open, file_dialog_show, &
-        file_open_button, file_dialog_poll, file_dialog_cancel, FILE_IDLE, FILE_PENDING, FILE_ACCEPTED, FILE_CANCELLED
+        file_open_button, folder_dialog_open, folder_open_button, file_dialog_poll, &
+        file_dialog_cancel, FILE_IDLE, FILE_PENDING, FILE_ACCEPTED, FILE_CANCELLED
     use fortui_canvas, only: canvas_view_t, canvas_events_t, ui_rgba, canvas_to_world, &
         canvas_to_local, canvas_zoom_at
     use fortui_frame, only: UI_BODY, UI_CAPTION, UI_HEADING, UI_TITLE, UI_FILL, UI_CODE, &
@@ -53,7 +54,8 @@ module fortui
     implicit none
     private
 
-    public :: file_dialog_t, file_dialog_open, file_dialog_show, file_open_button, file_dialog_poll, file_dialog_cancel
+    public :: file_dialog_t, file_dialog_open, file_dialog_show, file_open_button, &
+        folder_dialog_open, folder_open_button, file_dialog_poll, file_dialog_cancel
     public :: FILE_IDLE, FILE_PENDING, FILE_ACCEPTED, FILE_CANCELLED
     public :: ui_init, ui_shutdown, ui_frame_begin, ui_present, ui_should_close
     public :: ui_locale, ui_url_param, ui_width_class, UI_COMPACT, UI_MEDIUM, UI_EXPANDED, UI_LARGE

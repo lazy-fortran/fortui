@@ -9,7 +9,7 @@ module file_dialog_test_backend
     implicit none
     private
 
-    logical, public :: start_native = .true.
+    logical, public :: start_native = .true., asked_directory = .false.
     integer, public :: response = FILE_PENDING, cancellations = 0
     integer(int64), public :: current_request = 0, cancelled_request = 0
     character(:), allocatable, public :: selected_path
@@ -86,11 +86,14 @@ contains
         caps%host_driven = self%host_driven
     end function dialog_test_caps
 
-    logical function test_open(self, request, title, folder, extensions) result(started)
+    logical function test_open(self, request, title, folder, extensions, directory) &
+            result(started)
         class(dialog_test_backend_t), intent(inout) :: self
         integer(int64), intent(in) :: request
         character(*), intent(in) :: title, folder, extensions
+        logical, intent(in) :: directory
         started = start_native
+        asked_directory = directory
         if (started) current_request = request
     end function
     subroutine test_poll(self, request, status, path)
@@ -199,6 +202,29 @@ program test_file_dialog
     call ui_inject_host(HOST_ACTIVATE, "file-dialog/accept")
     call frame()
     call check(d%active .and. len(d%message) > 0, "unreadable file stays in dialog")
+    call folder_dialog_open(d, "Choose folder", "build/test-file-dialog")
+    call frame()
+    call check(size(d%entries) == 1 .and. d%entries(1)%name == "Album", "folder chooser lists folders only")
+    call ui_inject_host(HOST_ACTIVATE, "file-dialog/accept")
+    call frame()
+    call check(.not. d%active .and. d%status == FILE_ACCEPTED .and. &
+        d%path == file_absolute("build/test-file-dialog"), "Choose without a selection takes the open folder")
+    call folder_dialog_open(d, initial="build/test-file-dialog")
+    call frame()
+    call ui_inject_key(KEY_ARROW_DOWN)
+    call frame()
+    call ui_inject_key(KEY_ENTER)
+    call frame()
+    call check(d%active .and. d%folder == file_absolute("build/test-file-dialog/Album"), &
+        "Enter opens the selected folder")
+    call ui_inject_host(HOST_ACTIVATE, "file-dialog/accept")
+    call frame()
+    call check(d%status == FILE_ACCEPTED .and. d%path == file_absolute("build/test-file-dialog/Album") &
+        .and. d%folder == d%path, "Choose takes the folder that is open")
+    call file_dialog_open(d, initial="build/test-file-dialog", extensions=".jpg")
+    call frame()
+    call check(size(d%entries) == 2, "a file chooser after a folder chooser lists files again")
+    call file_dialog_cancel(d)
     call ui_shutdown()
     call ui_init(headless_backend_t(), 640, 368, "compact dialog")
     call file_dialog_open(d, initial="build/test-file-dialog", extensions=".jpg")
@@ -274,6 +300,18 @@ program test_file_dialog
     start_native = .false.
     call file_dialog_open(d)
     call check(d%active .and. d%request == 0, "unsupported backend uses in-window chooser")
+    call file_dialog_cancel(d)
+    start_native = .true.
+    call folder_dialog_open(d, initial="build/test-file-dialog")
+    call check(asked_directory .and. d%request /= 0, "native folder request asks for a folder")
+    selected_path = file_absolute("build/test-file-dialog/Album")
+    response = FILE_ACCEPTED
+    call file_dialog_poll(d)
+    call check(d%status == FILE_ACCEPTED .and. d%path == selected_path .and. d%folder == selected_path, &
+        "native folder result is the folder")
+    response = FILE_PENDING
+    call file_dialog_open(d)
+    call check(.not. asked_directory, "native file request asks for a file")
     call file_dialog_cancel(d)
     call ui_shutdown()
     print *, "File chooser navigation, filtering, selection, cancellation and errors passed"

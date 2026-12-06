@@ -19,6 +19,8 @@ module fortui_file_dialog
     type, public :: file_dialog_t
         integer :: status = FILE_IDLE
         logical :: active = .false., hidden = .false., all_files = .false.
+        ! Choosing a folder: only folders are listed and the result is one.
+        logical :: directory = .false.
         logical :: first_frame = .false.
         character(:), allocatable :: title, folder, location, filename, search, message
         character(:), allocatable :: extensions, path, name
@@ -28,16 +30,33 @@ module fortui_file_dialog
         integer(int64) :: request = 0
     end type
     public :: file_dialog_open, file_dialog_show, file_open_button
+    public :: folder_dialog_open, folder_open_button
     public :: file_dialog_poll, file_dialog_cancel
 contains
     subroutine file_dialog_open(d, title, initial, extensions)
         type(file_dialog_t), intent(inout) :: d
         character(*), intent(in), optional :: title, initial, extensions
-        character(:), allocatable :: start
-        type(fortui_context_t), pointer :: ctx
         call file_dialog_cancel(d)
+        d%directory = .false.
         d%title = "Open file"
         if (present(title)) d%title = title
+        call start_dialog(d, initial, extensions)
+    end subroutine
+    subroutine folder_dialog_open(d, title, initial)
+        !! Choose a folder; on acceptance d%path is the folder.
+        type(file_dialog_t), intent(inout) :: d
+        character(*), intent(in), optional :: title, initial
+        call file_dialog_cancel(d)
+        d%directory = .true.
+        d%title = "Choose folder"
+        if (present(title)) d%title = title
+        call start_dialog(d, initial)
+    end subroutine
+    subroutine start_dialog(d, initial, extensions)
+        type(file_dialog_t), intent(inout) :: d
+        character(*), intent(in), optional :: initial, extensions
+        character(:), allocatable :: start
+        type(fortui_context_t), pointer :: ctx
         d%extensions = ""
         if (present(extensions)) d%extensions = extensions
         d%filename = ""
@@ -63,7 +82,8 @@ contains
             if (allocated(ctx%backend)) then
                 if (next_request == huge(next_request)) next_request = 0
                 next_request = next_request + 1
-                if (ctx%backend%file_open(next_request, d%title, file_absolute(start), d%extensions)) then
+                if (ctx%backend%file_open(next_request, d%title, file_absolute(start), &
+                    d%extensions, d%directory)) then
                     d%request = next_request
                     call ui_request_frame()
                     return
@@ -112,6 +132,7 @@ contains
             d%path = path
             d%name = file_name(path)
             d%folder = file_parent(path)
+            if (d%directory) d%folder = path
             d%status = FILE_ACCEPTED
         case (FILE_CANCELLED)
             d%status = FILE_CANCELLED
@@ -165,6 +186,15 @@ contains
             call file_dialog_open(d, title, initial, extensions)
         end if
     end subroutine
+    subroutine folder_open_button(id, label, d, title, initial, width)
+        !! A button that opens the folder chooser; poll `d` for the result.
+        character(*), intent(in) :: id, label
+        type(file_dialog_t), intent(inout) :: d
+        character(*), intent(in), optional :: title, initial
+        real, intent(in), optional :: width
+        call file_dialog_poll(d)
+        if (button(id, label, width=width)) call folder_dialog_open(d, title, initial)
+    end subroutine
     subroutine navigate(d, folder)
         type(file_dialog_t), intent(inout) :: d
         character(*), intent(in) :: folder
@@ -174,6 +204,7 @@ contains
         filter = d%extensions
         if (d%all_files) filter = ""
         call file_list(full, entries, message, filter, d%hidden)
+        if (d%directory) entries = pack(entries, entries%directory)
         d%message = message
         if (.not. file_is_directory(full)) return
         d%folder = full
@@ -185,6 +216,10 @@ contains
     subroutine accept_name(d)
         type(file_dialog_t), intent(inout) :: d
         character(:), allocatable :: path
+        if (d%directory .and. len_trim(d%filename) == 0) then
+            call accept_folder(d, d%folder)
+            return
+        end if
         if (len_trim(d%filename) == 0) return
         path = file_join(d%folder, trim(d%filename))
         if (file_is_directory(path)) then
@@ -197,6 +232,20 @@ contains
         end if
         d%path = path
         d%name = file_name(path)
+        d%active = .false.
+        d%status = FILE_ACCEPTED
+        call ui_request_frame()
+    end subroutine
+    subroutine accept_folder(d, folder)
+        type(file_dialog_t), intent(inout) :: d
+        character(*), intent(in) :: folder
+        if (.not. file_is_directory(folder)) then
+            d%message = "This folder does not exist. Check its location."
+            return
+        end if
+        d%path = file_absolute(folder)
+        d%name = file_name(d%path)
+        d%folder = d%path
         d%active = .false.
         d%status = FILE_ACCEPTED
         call ui_request_frame()
@@ -286,7 +335,10 @@ contains
         end if
         call row_end()
         if (.not. compact) then
-            if (n == 0) then
+            if (n == 0 .and. d%directory) then
+                call text("No folders inside. Choose this folder or go up.", &
+                    style=UI_CAPTION, width=UI_FILL)
+            else if (n == 0) then
                 call text("No matching files. Change the filter or choose another folder.", &
                     style=UI_CAPTION, width=UI_FILL)
             else
@@ -294,16 +346,24 @@ contains
             end if
         end if
         call row_begin(gap)
-        changed = checkbox("all-files", d%all_files, "All file types")
+        changed = .false.
+        if (.not. d%directory) changed = checkbox("all-files", d%all_files, "All file types")
         changed = checkbox("hidden", d%hidden, "Hidden files") .or. changed
         if (changed) then
             next = d%folder
             call navigate(d, next)
         end if
         call row_end()
-        if (.not. compact) call text("File name", style=UI_CAPTION)
-        if (text_input("filename", d%filename, placeholder="Choose a file or enter its path", &
-            submitted=submit, width=UI_FILL)) continue
+        if (.not. compact) call text(merge("Folder   ", "File name", d%directory), &
+            style=UI_CAPTION)
+        if (d%directory) then
+            if (text_input("filename", d%filename, &
+                placeholder="Empty: this folder. A name: the folder inside it", &
+                submitted=submit, width=UI_FILL)) continue
+        else
+            if (text_input("filename", d%filename, placeholder="Choose a file or enter its path", &
+                submitted=submit, width=UI_FILL)) continue
+        end if
         if (submit) call accept_name(d)
         if (.not. compact .or. len(d%message) > 0) &
             call text(d%message, tone=UI_TONE_NEGATIVE, width=UI_FILL)
@@ -314,8 +374,18 @@ contains
             d%active = .false.
             d%status = FILE_CANCELLED
         end if
-        if (button("accept", "Open", width=80.0, emphasis=UI_EMPHASIS_PRIMARY, &
-            enabled=len_trim(d%filename) > 0)) call accept_name(d)
+        if (d%directory) then
+            if (button("accept", "Choose", width=80.0, emphasis=UI_EMPHASIS_PRIMARY)) then
+                if (len_trim(d%filename) == 0) then
+                    call accept_folder(d, d%folder)
+                else
+                    call accept_folder(d, file_join(d%folder, trim(d%filename)))
+                end if
+            end if
+        else if (button("accept", "Open", width=80.0, emphasis=UI_EMPHASIS_PRIMARY, &
+            enabled=len_trim(d%filename) > 0)) then
+            call accept_name(d)
+        end if
         call row_end()
         call dialog_end()
     end subroutine

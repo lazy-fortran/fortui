@@ -171,10 +171,13 @@ module fortui_backend
     end interface
 
 contains
-    logical function backend_file_open(self, request, title, folder, extensions) result(started)
+    logical function backend_file_open(self, request, title, folder, extensions, directory) &
+            result(started)
+        !! `directory`: choose a folder instead of a file.
         class(ui_backend_t), intent(inout) :: self
         integer(int64), intent(in) :: request
         character(*), intent(in) :: title, folder, extensions
+        logical, intent(in) :: directory
         started = .false.
     end function
     subroutine backend_file_poll(self, request, status, path)
