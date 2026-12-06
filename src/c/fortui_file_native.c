@@ -242,7 +242,8 @@ static char *uri_path(const char *uri) {
 }
 void fortui_file_native_close(void *opaque);
 void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
-                              const char *folder, const char *extensions) {
+                              const char *folder, const char *extensions,
+                              int directory) {
   (void)parent;
   if (!load_bus())
     return NULL;
@@ -281,14 +282,15 @@ void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
     return NULL;
   }
   bus_iter args, options;
-  int modal = 1;
+  int modal = 1, choose_folder = directory != 0;
   dbus_message_iter_init_append(m, &args);
   int ok = basic(&args, 's', &parent_name) && basic(&args, 's', &title) &&
            dbus_message_iter_open_container(&args, 'a', "{sv}", &options) &&
            option(&options, "handle_token", "s", &handle_token) &&
            option(&options, "modal", "b", &modal) &&
+           option(&options, "directory", "b", &choose_folder) &&
            folder_option(&options, folder) &&
-           filters_option(&options, extensions) &&
+           (choose_folder || filters_option(&options, extensions)) &&
            dbus_message_iter_close_container(&args, &options) &&
            dbus_connection_send(p->conn, m, &p->serial);
   dbus_message_unref(m);
@@ -407,6 +409,7 @@ void fortui_file_native_close(void *opaque) {
 #include <windows.h>
 typedef struct {
   LONG state, cancelled;
+  int directory;
   char *path, *title, *folder, *extensions;
   HWND parent;
   HANDLE thread;
@@ -455,11 +458,11 @@ static DWORD WINAPI choose_file(void *opaque) {
       wchar_t *title = wide(p->title), *folder = wide(p->folder);
       if (title)
         IFileOpenDialog_SetTitle(dialog, title);
-      IFileOpenDialog_SetOptions(dialog,
-                                 FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST |
-                                     FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
+      IFileOpenDialog_SetOptions(
+          dialog, FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR |
+                      (p->directory ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
       wchar_t *patterns = NULL;
-      if (*p->extensions) {
+      if (*p->extensions && !p->directory) {
         size_t n = strlen(p->extensions);
         char *filters = malloc(2 * n + 2);
         if (filters) {
@@ -528,13 +531,15 @@ static DWORD WINAPI choose_file(void *opaque) {
   return 0;
 }
 void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
-                              const char *folder, const char *extensions) {
+                              const char *folder, const char *extensions,
+                              int directory) {
   (void)xid;
   picker *p = calloc(1, sizeof *p);
   if (!p)
     return NULL;
   p->state = 1;
   p->parent = (HWND)parent;
+  p->directory = directory;
   p->title = strdup(title);
   p->folder = strdup(folder);
   p->extensions = strdup(extensions);
@@ -623,7 +628,8 @@ static void completed(void *opaque, long result) {
   release_picker(p);
 }
 void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
-                              const char *folder, const char *extensions) {
+                              const char *folder, const char *extensions,
+                              int directory) {
   (void)xid;
   if (!parent)
     return NULL;
@@ -655,14 +661,14 @@ void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
     return NULL;
   }
   M1(p->panel, "setTitle:", string(title));
-  BOOL1(p->panel, "setCanChooseFiles:", 1);
-  BOOL1(p->panel, "setCanChooseDirectories:", 0);
+  BOOL1(p->panel, "setCanChooseFiles:", !directory);
+  BOOL1(p->panel, "setCanChooseDirectories:", directory != 0);
   BOOL1(p->panel, "setAllowsMultipleSelection:", 0);
   BOOL1(p->panel, "setAllowsOtherFileTypes:", 1);
   object url = M1(get_class("NSURL"), "fileURLWithPath:", string(folder));
   if (url)
     M1(p->panel, "setDirectoryURL:", url);
-  if (*extensions) {
+  if (*extensions && !directory) {
     object types = M0(get_class("NSMutableArray"), "array");
     char *copy = strdup(extensions), *at = copy;
     if (copy) {
@@ -714,12 +720,14 @@ typedef struct {
   char *path;
 } picker;
 void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
-                              const char *folder, const char *extensions) {
+                              const char *folder, const char *extensions,
+                              int directory) {
   (void)parent;
   (void)xid;
   (void)title;
   (void)folder;
   (void)extensions;
+  (void)directory;
   return NULL;
 }
 int fortui_file_native_poll(void *p) {

@@ -290,6 +290,10 @@ if (picker%status == FILE_ACCEPTED) then
 end if
 ```
 
+`folder_open_button` and `folder_dialog_open` choose a folder through the same
+choosers, which then list only folders. On acceptance `path` and `folder` are
+the chosen folder.
+
 Native requests are asynchronous. Keep composing the document while the system
 dialog is open, and call `file_dialog_poll` each frame to collect its result.
 `file_dialog_cancel` cancels a pending request. Closing the backend cancels its
