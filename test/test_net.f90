@@ -266,6 +266,7 @@ program test_net
     use fortui_backend_headless, only: headless_backend_t
     use fortui_net, only: net_use, net_resolve
     use fortui_net_posix, only: posix_transport
+    use fortui_ipp, only: ipp_get
     use test_net_fake
     use test_net_server
     implicit none
@@ -273,7 +274,7 @@ program test_net
     type(net_request_t) :: req, req2
     type(net_stream_t) :: ev
     type(fake_transport_t) :: fake
-    character(:), allocatable :: data, got
+    character(:), allocatable :: data, got, strings, error
     interface
         integer(c_int) function usleep(us) bind(C, name='usleep')
             import :: c_int
@@ -354,6 +355,9 @@ program test_net
     call check(wakes > 0, 'socket: the helper thread wakes the host')
     call wait_for(req)
     call check(req%status == NET_DONE .and. req%body == 'hello', 'socket: answer after the wake-ups')
+    ! A printer's strings file, as the print dialog fetches it.
+    call ipp_get('127.0.0.1', port, '/len', strings, error, 2000)
+    call check(error == '' .and. strings == 'hello', 'ipp_get returns the file')
     call stop_child(pid)
     call net_fetch(req, 'http://127.0.0.1:1/')
     call wait_for(req)
