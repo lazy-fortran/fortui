@@ -206,7 +206,7 @@ contains
         character(:), allocatable :: req
         integer(c_long) :: k
         integer :: i
-        do i = 1, 8
+        do i = 1, 12
             cfd = c_accept(fd, c_null_ptr, c_null_ptr)
             if (cfd < 0) return
             req = ''
@@ -221,6 +221,9 @@ contains
                 call put(cfd, 'HTTP/1.1 200 OK' // CRLF // 'Transfer-Encoding: chunked' // CRLF // CRLF // '3' // CRLF)
                 k = c_usleep(30000_c_int)
                 call put(cfd, 'abc' // CRLF // '4' // CRLF // body_of(req) // CRLF // '0' // CRLF // CRLF)
+            else if (index(req, 'POST /created ') == 1) then
+                call put(cfd, 'HTTP/1.1 201 Created' // CRLF // 'Location: /jobs/7' // CRLF // &
+                    'Content-Type: text/xml' // CRLF // 'Content-Length: 0' // CRLF // CRLF)
             else if (index(req, 'GET /events ') == 1) then
                 call put(cfd, 'HTTP/1.1 200 OK' // CRLF // 'Content-Type: text/event-stream' // CRLF // CRLF // &
                     ': hello' // achar(10) // achar(10) // 'data: one' // achar(10) // achar(10))
@@ -267,6 +270,7 @@ program test_net
     use fortui_net, only: net_use, net_resolve
     use fortui_net_posix, only: posix_transport
     use fortui_ipp, only: ipp_get
+    use fortui_http_client, only: http_request, http_response_t
     use test_net_fake
     use test_net_server
     implicit none
@@ -274,6 +278,7 @@ program test_net
     type(net_request_t) :: req, req2
     type(net_stream_t) :: ev
     type(fake_transport_t) :: fake
+    type(http_response_t) :: resp
     character(:), allocatable :: data, got, strings, error
     interface
         integer(c_int) function usleep(us) bind(C, name='usleep')
@@ -358,7 +363,21 @@ program test_net
     ! A printer's strings file, as the print dialog fetches it.
     call ipp_get('127.0.0.1', port, '/len', strings, error, 2000)
     call check(error == '' .and. strings == 'hello', 'ipp_get returns the file')
+    ! Blocking requests for tools that may wait.
+    call http_request('GET', 'http://127.0.0.1:' // itoa(port) // '/len', resp)
+    call check(resp%error == '' .and. resp%code == 200 .and. resp%body == 'hello', &
+        'blocking: Content-Length answer')
+    call http_request('POST', 'http://127.0.0.1:' // itoa(port) // '/chunk', resp, body='wxyz')
+    call check(resp%code == 200 .and. resp%body == 'abcwxyz', 'blocking: chunked answer to a POST')
+    call http_request('POST', 'http://127.0.0.1:' // itoa(port) // '/created', resp, &
+        body='<x/>', content_type='text/xml')
+    call check(resp%code == 201 .and. resp%location == '/jobs/7' .and. &
+        resp%content_type == 'text/xml', 'blocking: status and headers of a created resource')
     call stop_child(pid)
+    call http_request('GET', 'http://127.0.0.1:1/', resp, timeout_ms=2000)
+    call check(resp%code == 0 .and. len(resp%error) > 0, 'blocking: refused connection fails')
+    call http_request('GET', 'https://example.org/', resp)
+    call check(resp%code == 0 .and. index(resp%error, 'TLS') > 0, 'blocking: https needs TLS')
     call net_fetch(req, 'http://127.0.0.1:1/')
     call wait_for(req)
     call check(req%status == NET_FAILED .and. len(req%message) > 0, 'socket: refused connection fails')

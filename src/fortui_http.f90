@@ -17,6 +17,8 @@ module fortui_http
     type, public :: http_reader_t
         !! Bytes not yet consumed, then the decoded body as it grows.
         character(:), allocatable :: pending, body
+        ! Location and Content-Type headers of the response, "" if absent.
+        character(:), allocatable :: location, content_type
         logical :: head_done = .false., chunked = .false.
         logical :: complete = .false., failed = .false.
         integer :: code = 0, length = -1
@@ -101,6 +103,8 @@ contains
         type(http_reader_t), intent(out) :: r
         r%pending = ''
         r%body = ''
+        r%location = ''
+        r%content_type = ''
     end subroutine http_reader_reset
 
     subroutine http_feed(r, bytes)
@@ -208,6 +212,10 @@ contains
                 if (ios /= 0) r%length = -1
             else if (name == 'transfer-encoding') then
                 r%chunked = index(lower(value), 'chunked') > 0
+            else if (name == 'location') then
+                r%location = value
+            else if (name == 'content-type') then
+                r%content_type = value
             end if
         end do
         r%head_done = .true.
