@@ -17,7 +17,7 @@ module fortui_gui
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t
     use fortui_net_transport, only: net_transport_t
     use fortui_net_posix, only: posix_transport
-    use fortui_frame, only: ui_frame_t, ui_layer_ref_t, LAYER_POINTS, LAYER_IMAGE, LAYER_CELLS, LAYER_MESH, &
+    use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, LAYER_POINTS, LAYER_IMAGE, LAYER_CELLS, LAYER_MESH, &
         CELL_UNDERLINE, CELL_STRIKE, CELL_CONT, CELL_WIDE, CELL_CURSOR, CELL_BAR
     use fortui_canvas, only: canvas_layer_t, canvas_store_t
     use fortui_mesh, only: canvas_camera_t, mesh_raster
@@ -31,6 +31,7 @@ module fortui_gui
     use fortui_theme, only: theme, FACE_REGULAR, FACE_MONO, FACE_CELL, cell_font_family
     use fortui_text, only: text_use_measurement, text_use_cell_measure
     use fortui_fonts, only: font_for, font_lookup
+    use fortui_measure, only: ui_font_used
     use fortui_error, only: report_error
     use fortwin, only: window_t, win_event_t, win_open, win_close, win_next_event, win_wait, &
         win_wake, win_set_title, win_set_size, win_set_visible, win_set_background, &
@@ -64,8 +65,15 @@ module fortui_gui
         "DejaVu Sans Mono", "Noto Sans Symbols 2", "Noto Color Emoji"]
 
     type :: face_slot_t
-        !! A theme face at a pixel size: its font, the fallbacks, metrics.
+        !! A theme face at a pixel size, or a family of canvas runs (face
+        !! FACE_RUN): its font, the fallbacks, metrics.
         integer :: face = 0, px = 0
+        character(len=64) :: family = ""
+        logical :: bold = .false., italic = .false.
+        ! Slots are reused; the epoch tells a glyph of an earlier occupant apart.
+        integer :: epoch = 0
+        ! Atlas entries of code points 0..255 drawn so far (0: not yet).
+        integer :: glyph_of(0:255) = 0
         type(font_t) :: font
         type(font_t) :: fallback(3)
         logical :: has_fallback(3) = .false., tried_fallback(3) = .false.
@@ -79,8 +87,8 @@ module fortui_gui
     end type face_slot_t
 
     type :: glyph_entry_t
-        !! A glyph placed in an atlas page (key: slot and code point).
-        integer :: slot = 0, cp = -1
+        !! A glyph placed in an atlas page (key: slot, its epoch and code point).
+        integer :: slot = 0, cp = -1, epoch = 0
         integer :: page = 0, x = 0, y = 0, w = 0, h = 0
         integer :: left = 0, top = 0
         logical :: colour = .false.
@@ -100,6 +108,8 @@ module fortui_gui
         !! `offscreen` renders frames of the configured size without a window
         !! (tests read them with gui_read_pixels); on the GPU when there is one.
         logical :: offscreen = .false.
+        !! Draw on the CPU even where a GPU is available (tests compare both).
+        logical :: cpu_only = .false.
         !! The window is shown once a frame was drawn, never empty; until then it
         !! has the frame's background colour, which the X server paints.
         logical :: show_pending = .false., drawn = .false.
@@ -156,8 +166,9 @@ module fortui_gui
     end type gui_backend_t
 
     ! Fonts, shared with text measurement (one backend at a time).
-    type(face_slot_t), save, target :: slots(48)
-    integer, save :: nslots = 0
+    type(face_slot_t), save, target :: slots(64)
+    integer, save :: nslots = 0, slot_epoch = 0
+    integer, parameter :: FACE_RUN = -1
     character(len=192), save :: slots_theme = ""
     real, save :: px_scale = 1.0
     logical, save :: measuring = .false.
@@ -306,7 +317,7 @@ contains
             self%pw = max(1, self%config%width)
             self%ph = max(1, self%config%height)
             self%scale = 1.0
-            self%gpu = gpu_open_offscreen(self%dev, self%pw, self%ph)
+            if (.not. self%cpu_only) self%gpu = gpu_open_offscreen(self%dev, self%pw, self%ph)
         else
             if (.not. win_open(self%win, trim(self%config%title), self%config%width, &
                 self%config%height, visible=.false., class=program_name())) then
@@ -362,6 +373,7 @@ contains
         self%cpu = gfx_cpu_t()
         deallocate(self%layers, self%glyphs, self%pages, self%queue)
         nslots = 0
+        slot_epoch = slot_epoch + 1
         measuring = .false.
     end subroutine gb_shutdown
 
@@ -680,6 +692,7 @@ contains
         integer :: size_px, idx, j
         if (slots_theme /= slots_key()) then
             nslots = 0
+            slot_epoch = slot_epoch + 1
             slots_theme = slots_key()
         end if
         size_px = max(1, px)
@@ -690,7 +703,10 @@ contains
                 return
             end if
         end do
-        if (nslots == size(slots)) nslots = 0
+        if (nslots == size(slots)) then
+            nslots = 0
+            slot_epoch = slot_epoch + 1
+        end if
         pixel = .false.
         path = ""
         idx = 0
@@ -707,7 +723,7 @@ contains
             size_px, theme%name, path, pixel, idx)
         k = nslots + 1
         nslots = k
-        slots(k) = face_slot_t(face=face, px=size_px)
+        slots(k) = face_slot_t(face=face, px=size_px, epoch=slot_epoch)
         slots(k)%ok = len(path) > 0
         if (slots(k)%ok) slots(k)%ok = font_open_file(slots(k)%font, path, size_px, idx)
         if (.not. slots(k)%ok) then
@@ -725,6 +741,125 @@ contains
         slots(k)%height = slots(k)%font%height
         slots(k)%ascent = slots(k)%font%ascent
     end function font_slot
+
+    integer function run_slot(family, bold, italic, px) result(k)
+        !! The font of a canvas run's family at `px` pixels: the same family
+        !! that measured the layout (fortui_measure), unhinted, so glyphs sit
+        !! where the fractional advances put them.
+        character(*), intent(in) :: family
+        logical, intent(in) :: bold, italic
+        integer, intent(in) :: px
+        character(len=:), allocatable :: path, style, used
+        integer :: idx, j
+        do j = 1, nslots
+            if (slots(j)%face == FACE_RUN .and. slots(j)%px == px .and. slots(j)%family == family &
+                .and. (slots(j)%bold .eqv. bold) .and. (slots(j)%italic .eqv. italic)) then
+                k = j
+                if (.not. slots(j)%ok) k = 0
+                return
+            end if
+        end do
+        if (nslots == size(slots)) then
+            nslots = 0
+            slot_epoch = slot_epoch + 1
+        end if
+        used = ui_font_used(family, bold, italic)
+        style = trim(adjustl(trim(merge("Bold  ", "      ", bold)) // " " // &
+            trim(merge("Italic", "      ", italic))))
+        call font_lookup(used, style, 0, path, index=idx)
+        if (len(path) == 0) call font_lookup(used, "", 0, path, index=idx)
+        k = nslots + 1
+        nslots = k
+        slots(k) = face_slot_t(face=FACE_RUN, px=px, epoch=slot_epoch, family=family, bold=bold, &
+            italic=italic)
+        slots(k)%ok = len(path) > 0
+        if (slots(k)%ok) slots(k)%ok = font_open_file(slots(k)%font, path, px, idx)
+        if (.not. slots(k)%ok) then
+            k = 0
+            return
+        end if
+        slots(k)%light = .true.
+        slots(k)%height = slots(k)%font%height
+        slots(k)%ascent = slots(k)%font%ascent
+    end function run_slot
+
+    subroutine add_glyphs(self, str, x, base, slot, colour, width)
+        !! Glyph quads of `str` with the pen starting at x on baseline `base`;
+        !! `width` is the advance drawn, in pixels.
+        type(gui_backend_t), intent(inout) :: self
+        character(*), intent(in) :: str
+        real, intent(in) :: x
+        integer, intent(in) :: base, slot
+        integer(int32), intent(in) :: colour
+        real, intent(out) :: width
+        integer :: pos, cp, g, pen, pen26, adv26, left, w
+        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4)
+        call unpack(colour, c)
+        white = [1.0, 1.0, 1.0, c(4)]
+        pen26 = 0
+        pos = 1
+        do while (pos <= len(str))
+            cp = next_codepoint(str, pos)
+            g = glyph_index(self, slot, cp)
+            call layout_metrics(slot, cp, adv26, left, w)
+            pen = nint(x) + floor26(pen26)
+            associate (e => self%glyphs(g))
+                if (e%page > 0) then
+                    x0 = real(pen + e%left)
+                    y0 = real(base - e%top)
+                    x1 = x0 + real(e%w)
+                    y1 = y0 + real(e%h)
+                    u0 = real(e%x) / ATLAS
+                    v0 = real(e%y) / ATLAS
+                    u1 = real(e%x + e%w) / ATLAS
+                    v1 = real(e%y + e%h) / ATLAS
+                    call gfx_add_quad(self%list, self%clip, self%pages(e%page)%texture, .false., &
+                        reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4]), &
+                        reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), &
+                        merge(white, c, e%colour))
+                end if
+            end associate
+            pen26 = pen26 + adv26
+        end do
+        width = real(pen26) / 64.0
+    end subroutine add_glyphs
+
+    subroutine record_runs(self, frame, node, ox, oy, z)
+        !! A canvas's rectangles, then its runs, at zoom z (pixels per world unit).
+        type(gui_backend_t), intent(inout) :: self
+        type(ui_frame_t), intent(in) :: frame
+        type(ui_node_t), intent(in) :: node
+        real, intent(in) :: ox, oy, z
+        integer :: j, slot, px, base
+        real :: c(4), width, thick
+        do j = node%rect_first, node%rect_first + node%rect_count - 1
+            associate (r => frame%rects(j))
+                call unpack(r%rgba, c)
+                call gfx_add_shape(self%list, self%clip, [ox + r%x * z, oy + r%y * z, &
+                    max(1.0, r%w * z), max(1.0, r%h * z)], c, c, [0.0, 0.0, 0.0, 0.0])
+            end associate
+        end do
+        do j = node%run_first, node%run_first + node%run_count - 1
+            associate (r => frame%runs(j))
+                px = nint(r%size * z)
+                if (px < 3) cycle
+                base = nint(oy + r%y * z)
+                if (real(base) + px < real(self%clip(2)) .or. &
+                    real(base) - 2 * px > real(self%clip(2) + self%clip(4))) cycle
+                slot = run_slot(r%family, r%bold, r%italic, px)
+                if (slot == 0) cycle
+                call add_glyphs(self, r%text, ox + r%x * z, base, slot, r%rgba, width)
+                if (r%underline .or. r%strike) then
+                    call unpack(r%rgba, c)
+                    thick = max(1.0, real(px) / 16.0)
+                    if (r%underline) call gfx_add_shape(self%list, self%clip, [ox + r%x * z, &
+                        real(base) + max(1.0, 0.12 * px), width, thick], c, c, [0.0, 0.0, 0.0, 0.0])
+                    if (r%strike) call gfx_add_shape(self%list, self%clip, [ox + r%x * z, &
+                        real(base) - 0.28 * px, width, thick], c, c, [0.0, 0.0, 0.0, 0.0])
+                end if
+            end associate
+        end do
+    end subroutine record_runs
 
     subroutine pick(slot, cp, which)
         !! Which font draws a code point: 0 the face, 1..3 a fallback (the face's
@@ -829,6 +964,7 @@ contains
         measuring = .true.
         px_scale = self%scale
         nslots = 0
+        slot_epoch = slot_epoch + 1
         self%nglyphs = 0
         call release_pages(self)
         call text_use_measurement(measure_width, measure_advance, theme%line_factor)
@@ -920,9 +1056,15 @@ contains
         integer(int8), allocatable :: rgba(:, :, :)
         integer :: which, page, x, y
         logical :: found
-        do g = self%nglyphs, 1, -1
-            if (self%glyphs(g)%cp == cp .and. self%glyphs(g)%slot == slot) return
-        end do
+        if (cp >= 0 .and. cp <= 255) then
+            g = slots(slot)%glyph_of(cp)
+            if (g > 0) return
+        else
+            do g = self%nglyphs, 1, -1
+                if (self%glyphs(g)%cp == cp .and. self%glyphs(g)%slot == slot .and. &
+                    self%glyphs(g)%epoch == slots(slot)%epoch) return
+            end do
+        end if
         call pick(slot, cp, which)
         if (which == 0) then
             found = font_glyph(slots(slot)%font, cp, gl)
@@ -936,8 +1078,9 @@ contains
         end if
         g = self%nglyphs + 1
         self%nglyphs = g
-        self%glyphs(g) = glyph_entry_t(slot=slot, cp=cp, w=gl%width, h=gl%height, &
-            left=gl%left, top=gl%top, colour=gl%colour)
+        self%glyphs(g) = glyph_entry_t(slot=slot, cp=cp, epoch=slots(slot)%epoch, w=gl%width, &
+            h=gl%height, left=gl%left, top=gl%top, colour=gl%colour)
+        if (cp >= 0 .and. cp <= 255) slots(slot)%glyph_of(cp) = g
         if (gl%width == 0 .or. gl%height == 0) return
         call place(self, gl%width, gl%height, page, x, y)
         if (page == 0) return
@@ -1006,6 +1149,13 @@ contains
         end do
         self%npages = 0
         self%nglyphs = 0
+        do k = 1, nslots
+            slots(k)%glyph_of = 0
+        end do
+        slot_epoch = slot_epoch + 1
+        do k = 1, nslots
+            slots(k)%epoch = slot_epoch
+        end do
     end subroutine release_pages
 
     ! --- renderer resources (GPU, else CPU) --------------------------------------------------------------
@@ -1310,6 +1460,7 @@ contains
                     end if
                 end associate
             end do
+            call record_runs(self, frame, node, ox, oy, z)
             do j = node%label_first, node%label_first + node%label_count - 1
                 associate (lab => frame%labels(j))
                     call add_label(self, lab%text, ox + lab%x * z, oy + lab%y * z, lab%size, &

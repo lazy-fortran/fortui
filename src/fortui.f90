@@ -22,13 +22,17 @@ module fortui
         split_next, split_end
     use fortui_widgets, only: text, button, link, slider, checkbox, tabs, list_box, scroll_text, &
         text_input, canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_mesh, &
-        canvas_lines, canvas_label, canvas_image, canvas_cells, canvas_keys, ui_cell_metrics, &
+        canvas_lines, canvas_label, canvas_run, canvas_rect, canvas_image, canvas_cells, canvas_keys, &
+        ui_cell_metrics, &
         ui_set_cell_font, ui_focus, &
         ui_reveal
     use fortui_controls, only: icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour, toast, &
         modal_begin, modal_end, scroll_begin, scroll_end, virtual_list_begin, virtual_list_end, &
         grid_state_t, data_grid
     use fortui_icons, only: icon_names
+    use fortui_measure, only: ui_text_advance, ui_font_metrics, ui_font_used
+    use fortui_pages, only: page_view_t, page_view_begin, page_view_end, page_view_origin, &
+        page_view_go, page_view_zoom
     use fortui_commands, only: command_history_t, command_record, command_undo, command_redo, &
         command_undo_label, command_redo_label, command_shortcuts, command_clear
     use fortui_mesh, only: canvas_camera_t, camera_orbit, camera_project, mesh_grid, mesh_tube
@@ -85,6 +89,9 @@ module fortui
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
     public :: canvas_camera_t, camera_orbit, camera_project, mesh_grid, mesh_tube
     public :: canvas_label, canvas_image, canvas_view_t, canvas_events_t, ui_rgba
+    public :: canvas_run, canvas_rect, ui_text_advance, ui_font_metrics, ui_font_used
+    public :: page_view_t, page_view_begin, page_view_end, page_view_origin, page_view_go, &
+        page_view_zoom
     public :: canvas_to_world, canvas_to_local, canvas_zoom_at
     public :: UI_BODY, UI_CAPTION, UI_HEADING, UI_TITLE, UI_FILL, UI_CODE
     public :: UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, UI_TONE_ACCENT
