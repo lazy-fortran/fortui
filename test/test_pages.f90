@@ -5,6 +5,7 @@ program test_pages
     !! - the view fits the page width, builds only the pages in view, goes to a
     !!   page, and the page's white rectangle and a run's glyphs land where the
     !!   view's transform puts them;
+    !! - an image lies above rectangles (the page), not under them;
     !! - the CPU renderer and Vulkan (where there is a GPU) draw the same page;
     !! - a frame that uses more font sizes than there are font slots leaves the
     !!   next frame's glyphs as they were.
@@ -73,6 +74,8 @@ contains
             call page_view_origin(pv, k, x0, y0)
             call canvas_rect(x0 + 20.0, y0 + 100.0, 60.0, 4.0, ui_rgba(200, 0, 0))
             call canvas_run(x0 + 20.0, y0 + 40.0, "Ag", 20.0, "Carlito")
+            call canvas_image("pic", 1, reshape([(ui_rgba(0, 160, 0), j = 1, 16)], [4, 4]), &
+                x0 + 120.0, y0 + 30.0, 40.0, 40.0)
             if (sizes > 1) then
                 do j = 1, 80
                     call canvas_run(x0 + 100.0, y0 + 200.0, "x", 4.0 + 0.25 * j, "Carlito")
@@ -137,6 +140,8 @@ contains
             if (is_rgb(cpu, x, nint(oy + 102.0 * z), 200, 0, 0)) red = red + 1
         end do
         call check(red > 50, "the rectangle is drawn at its world position")
+        call check(is_rgb(cpu, nint(ox + 140.0 * z), nint(oy + 50.0 * z), 0, 160, 0), &
+            "an image on a page shows above the page's rectangle")
         call check(is_rgb(cpu, nint(0.5 * (400.0 - pv%width)) + 2, nint(oy) - 4, int(z'E6'), &
             int(z'E6'), int(z'E6')), "workspace around the pages")
         call check(pv%view%pan_y > 0.0, "a gap shows above the first page")
