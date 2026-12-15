@@ -111,23 +111,36 @@ and fluent-dark.
 - [ ] U1 Icons. Names follow the freedesktop Icon Naming Specification
       (`document-open`, `edit-undo`, `format-text-bold`, `zoom-in`), and the
       current 40 names and their consumers move to them without aliases.
-      Icon art is never committed or compiled in (Chris, 2026-12-15). As with
-      fonts, FortUI finds installed icon themes at run time by the freedesktop
-      Icon Theme Specification (`$XDG_DATA_DIRS/icons`, `~/.local/share/icons`,
-      and on macOS `~/Library/Application Support/fortui/icons`):
-      - Classic: the Chicago95 theme (GPL-3.0+, PNG at 16, 22, 24, 32 and
-        48 px), scaled by whole factors on high-density screens. Disabled icons
-        are embossed in grey and white as Windows 95 drew them.
-      - Fluent: Fluent UI System Icons (MIT), regular and filled SVG. A table
-        in FortUI's code maps each freedesktop name to its Fluent file. Painted
-        hosts fill the SVG paths with the exact-area coverage rasteriser of
-        fortfont into the glyph atlas, once per size, scale and colour.
-        Browsers get the SVG.
+      No icon art is committed to our repositories (Chris, 2026-12-15). The
+      repository holds only a name table and a pinned upstream commit with its
+      SHA-256 for each set.
+      - Fluent, the default look, is compiled in. `fo build` and CMake
+        (`FetchContent`) fetch Fluent UI System Icons (MIT) at the pinned
+        commit, and a generator writes the SVG path text of the mapped icons,
+        regular and filled at 20 px, into a module in the build directory, so
+        an application is one executable without extra files. The MIT notice
+        is compiled in as well: `ui_licenses()` returns it, every application
+        prints it with `--licenses` and shows it in its About dialog. A plain
+        fpm build, which cannot fetch, gets the built-in stroke symbols.
+        Painted hosts fill the paths with the exact-area coverage rasteriser
+        of fortfont into the glyph atlas, once per size, scale and colour.
+      - Classic is loaded at run time and never compiled in: the Chicago95
+        theme (GPL-3.0+, PNG at 16 to 48 px) found by the freedesktop Icon
+        Theme Specification in `$XDG_DATA_DIRS/icons` and
+        `~/.local/share/icons` (on macOS also
+        `~/Library/Application Support/fortui/icons`). `fortui icons fetch
+        chicago95` downloads the pinned commit, checks it and installs it
+        there. Icons scale by whole factors on high-density screens, and
+        disabled icons are embossed in grey and white as Windows 95 drew them.
+        Without the theme, classic falls back to Fluent in the classic palette.
+      - Browsers: the WebAssembly module carries the same compiled-in Fluent
+        paths, and the JavaScript host puts them into the DOM as inline SVG.
+        Classic in the browser loads Chicago95 PNGs from an `icons/` folder
+        that the deployment serves next to the application, installed there by
+        `fortui icons fetch chicago95 --dest`, together with its licence and a
+        link to the pinned upstream source.
       - Terminal: one character, as today.
-      - Fallback: the built-in stroke symbols, when no theme is installed.
-      `fortui icons fetch` downloads both themes at pinned upstream commits,
-      checks their SHA-256 and installs them in the user's icon folder. `fo
-      install` of an application does the same. Tests use icons they generate.
+      Tests use icons they generate.
 - [ ] U2 Commands. An application declares each command once (id, label,
       icon, shortcut, tooltip, enabled, checked, group) and composes a menu
       bar, toolbars, context menus and the status bar from them. Classic
