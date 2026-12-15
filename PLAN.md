@@ -110,20 +110,24 @@ and fluent-dark.
 
 - [ ] U1 Icons. Names follow the freedesktop Icon Naming Specification
       (`document-open`, `edit-undo`, `format-text-bold`, `zoom-in`), and the
-      current 40 names and their consumers move to them without aliases. Each
-      name has three drawings, and a test fails when one is missing:
-      - Fluent: Fluent UI System Icons (MIT), regular and filled, in their
-        16, 20 and 24 px designs. A converter turns the SVG paths of the icons
-        in use into a committed Fortran module with the MIT notice. Painted
-        hosts fill them with the exact-area coverage rasteriser of fortfont
-        into the glyph atlas, once per size, scale and colour. Browsers get
-        SVG.
-      - Classic: pixel icons of our own in the Windows 95 manner (16 and 32 px,
-        the 16-colour palette, black outlines, light from the top left),
-        stored as text pixel maps in Fortran source and scaled by whole
-        factors on high-density screens. Disabled icons are embossed in grey
-        and white as Windows 95 drew them.
+      current 40 names and their consumers move to them without aliases.
+      Icon art is never committed or compiled in (Chris, 2026-12-15). As with
+      fonts, FortUI finds installed icon themes at run time by the freedesktop
+      Icon Theme Specification (`$XDG_DATA_DIRS/icons`, `~/.local/share/icons`,
+      and on macOS `~/Library/Application Support/fortui/icons`):
+      - Classic: the Chicago95 theme (GPL-3.0+, PNG at 16, 22, 24, 32 and
+        48 px), scaled by whole factors on high-density screens. Disabled icons
+        are embossed in grey and white as Windows 95 drew them.
+      - Fluent: Fluent UI System Icons (MIT), regular and filled SVG. A table
+        in FortUI's code maps each freedesktop name to its Fluent file. Painted
+        hosts fill the SVG paths with the exact-area coverage rasteriser of
+        fortfont into the glyph atlas, once per size, scale and colour.
+        Browsers get the SVG.
       - Terminal: one character, as today.
+      - Fallback: the built-in stroke symbols, when no theme is installed.
+      `fortui icons fetch` downloads both themes at pinned upstream commits,
+      checks their SHA-256 and installs them in the user's icon folder. `fo
+      install` of an application does the same. Tests use icons they generate.
 - [ ] U2 Commands. An application declares each command once (id, label,
       icon, shortcut, tooltip, enabled, checked, group) and composes a menu
       bar, toolbars, context menus and the status bar from them. Classic
