@@ -12,7 +12,7 @@ headless tests, termbox2 TUI, and optional raylib GUI. The documentation redesig
 adds contracts and a delivery sequence; it does not implement native/DOM/mobile,
 commands, transaction scheduling, text services, or incremental invalidation.
 
-Next implementation task: the open items of B1 to B7 (native TLS, XInput2 pen and touch, depth-tested lines, the dark-theme browser check) and M1.
+Next implementation task: U1 to U3 for fortoffice's Word reader, then the open items of B1 to B7 (native TLS, XInput2 pen and touch, depth-tested lines, the dark-theme browser check) and M1.
 
 ## B: best-of-breed through a demanding application (Chris, 2026-11-27)
 
@@ -99,6 +99,48 @@ ours and move with the change.
       `web_browser_test.mjs` (address, Back, local storage, undo, avatars).
       Who is present is the application's (its server); stellim shows it
       with these primitives. M1's dispatcher and transaction items stay open.
+
+## U: icons, commands and page views (Chris, 2026-12-15)
+
+Goal: applications that look finished in both first-class looks, classic
+(Windows 95) and Fluent, instead of text on buttons. The acceptance
+applications are fortphoto and fortoffice's Word reader. Each item lands with
+headless tests and offscreen renders of the theme gallery in classic, fluent
+and fluent-dark.
+
+- [ ] U1 Icons. Names follow the freedesktop Icon Naming Specification
+      (`document-open`, `edit-undo`, `format-text-bold`, `zoom-in`), and the
+      current 40 names and their consumers move to them without aliases. Each
+      name has three drawings, and a test fails when one is missing:
+      - Fluent: Fluent UI System Icons (MIT), regular and filled, in their
+        16, 20 and 24 px designs. A converter turns the SVG paths of the icons
+        in use into a committed Fortran module with the MIT notice. Painted
+        hosts fill them with the exact-area coverage rasteriser of fortfont
+        into the glyph atlas, once per size, scale and colour. Browsers get
+        SVG.
+      - Classic: pixel icons of our own in the Windows 95 manner (16 and 32 px,
+        the 16-colour palette, black outlines, light from the top left),
+        stored as text pixel maps in Fortran source and scaled by whole
+        factors on high-density screens. Disabled icons are embossed in grey
+        and white as Windows 95 drew them.
+      - Terminal: one character, as today.
+- [ ] U2 Commands. An application declares each command once (id, label,
+      icon, shortcut, tooltip, enabled, checked, group) and composes a menu
+      bar, toolbars, context menus and the status bar from them. Classic
+      realises a Windows 95 menu bar with underlined access keys, toolbars of
+      flat 23 x 22 buttons that rise on hover with etched separators, yellow
+      tooltips and a status bar of sunken panels. Fluent realises a command bar
+      (20 px icons, labels on the main commands, overflow into a menu), menus
+      with icons and shortcuts, rounded corners and light and dark tones.
+      macOS puts the menu bar into the system menu. Browsers use DOM buttons
+      and menus. Evidence: fortphoto with icons in both looks, reviewed by
+      Chris against the gallery.
+- [ ] U3 Glyph runs on canvases: positioned text in a named face, size and
+      colour, drawn from the same glyph atlas as labels, with selection
+      rectangles and hit testing by character. Browsers draw them as canvas
+      text. Consumers: fortoffice's page view and tx's page view.
+      Evidence: a page of mixed faces and sizes renders identically through
+      the CPU and Vulkan paths within the existing tolerance.
 
 ## Consumer slice: canvas resources, text, idle (branch `canvas-resources`)
 
@@ -312,8 +354,8 @@ bounded work for a large collection, and no unsupported performance claims.
       renders unhinted where FreeType hinted lightly).
 - [ ] Wayland, Windows (Win32, Vulkan) and macOS (Cocoa, Metal) in fortwin and fortgfx.
 - [ ] Light hinting in fortfont, so Fluent text matches FreeType's antialiasing.
-- [ ] Fluent density (compact for dense scientific views) and Fluent system icons
-      (MIT) with an icon widget.
+- [ ] Fluent density (compact for dense scientific views). Fluent system icons
+      are U1.
 - [x] Terminal look (`tui_theme = auto|light|dark`, auto from the terminal's
       background): push buttons, entry fields, `[X]` check boxes, tabs on a
       band, scroll bars and the function key line from labelled shortcuts.
