@@ -1189,8 +1189,8 @@ contains
     end subroutine canvas_run
 
     subroutine canvas_rect(x, y, width, height, rgba)
-        !! A filled rectangle in world coordinates, drawn after the canvas's
-        !! layers and before its runs.
+        !! A filled rectangle in world coordinates, drawn under the canvas's
+        !! layers and runs (backgrounds, shading, rules).
         real, intent(in) :: x, y, width, height
         integer(int32), intent(in) :: rgba
         type(fortui_context_t), pointer :: ctx
