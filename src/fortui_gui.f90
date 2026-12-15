@@ -824,14 +824,15 @@ contains
         width = real(pen26) / 64.0
     end subroutine add_glyphs
 
-    subroutine record_runs(self, frame, node, ox, oy, z)
-        !! A canvas's rectangles, then its runs, at zoom z (pixels per world unit).
+    subroutine record_rects(self, frame, node, ox, oy, z)
+        !! A canvas's rectangles at zoom z (pixels per world unit), under its
+        !! layers and runs: page backgrounds, shading, rules.
         type(gui_backend_t), intent(inout) :: self
         type(ui_frame_t), intent(in) :: frame
         type(ui_node_t), intent(in) :: node
         real, intent(in) :: ox, oy, z
-        integer :: j, slot, px, base
-        real :: c(4), width, thick
+        integer :: j
+        real :: c(4)
         do j = node%rect_first, node%rect_first + node%rect_count - 1
             associate (r => frame%rects(j))
                 call unpack(r%rgba, c)
@@ -839,6 +840,16 @@ contains
                     max(1.0, r%w * z), max(1.0, r%h * z)], c, c, [0.0, 0.0, 0.0, 0.0])
             end associate
         end do
+    end subroutine record_rects
+
+    subroutine record_runs(self, frame, node, ox, oy, z)
+        !! A canvas's runs at zoom z (pixels per world unit).
+        type(gui_backend_t), intent(inout) :: self
+        type(ui_frame_t), intent(in) :: frame
+        type(ui_node_t), intent(in) :: node
+        real, intent(in) :: ox, oy, z
+        integer :: j, slot, px, base
+        real :: c(4), width, thick
         do j = node%run_first, node%run_first + node%run_count - 1
             associate (r => frame%runs(j))
                 px = nint(r%size * z)
@@ -1404,8 +1415,9 @@ contains
     end subroutine free_layer
 
     subroutine record_canvas(self, frame, store, index, x, y, w, h, fill)
-        !! A canvas: fill, then its layers in order (images as textured quads,
-        !! points and lines from their retained buffers), then its labels.
+        !! A canvas: fill, its rectangles, its layers in order (images as
+        !! textured quads, points and lines from their retained buffers), its
+        !! runs, then its labels.
         type(gui_backend_t), intent(inout) :: self
         type(ui_frame_t), intent(in) :: frame
         type(canvas_store_t), intent(in), target :: store
@@ -1425,6 +1437,7 @@ contains
             z = node%canvas_view%zoom * self%scale
             ox = (node%x + node%canvas_view%pan_x) * self%scale
             oy = (node%y + node%canvas_view%pan_y) * self%scale
+            call record_rects(self, frame, node, ox, oy, z)
             do j = node%layer_first, node%layer_first + node%layer_count - 1
                 associate (ref => frame%layers(j))
                     if (ref%vertex_slot > 0) upload = self%canvas%vertices(store, &
