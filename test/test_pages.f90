@@ -1,0 +1,179 @@
+program test_pages
+    !! Text runs, rectangles and the page view offscreen:
+    !! - measured widths add up over a string and scale with the size;
+    !! - Office families resolve to metric-compatible substitutes;
+    !! - the view fits the page width, builds only the pages in view, goes to a
+    !!   page, and the page's white rectangle and a run's glyphs land where the
+    !!   view's transform puts them;
+    !! - the CPU renderer and Vulkan (where there is a GPU) draw the same page;
+    !! - a frame that uses more font sizes than there are font slots leaves the
+    !!   next frame's glyphs as they were.
+    use iso_fortran_env, only: int8, int32
+    use fortui
+    use fortui_measure, only: ui_font_substitute
+    use fortui_gui, only: gui_backend_t, gui_read_pixels
+    use fortui_context, only: fortui_context_t, get_default_context
+    implicit none
+    integer :: failures = 0
+    type(page_view_t) :: pv
+    integer(int8), allocatable :: cpu(:, :, :), gpu(:, :, :), before(:, :, :), after(:, :, :)
+    logical :: have_gpu
+
+    call test_measure()
+    call render(.true., cpu, 1)
+    call test_view_and_pixels()
+    call render(.false., gpu, 1, have_gpu)
+    if (have_gpu) then
+        call check(similar(cpu, gpu), "CPU and Vulkan draw the same page")
+    else
+        print '(a)', " no GPU: the Vulkan comparison was skipped"
+    end if
+    call render(.true., before, 1)
+    call render(.true., after, 2)
+    call check(similar(before, after, 0), "glyphs unchanged after a frame with more sizes than slots")
+    if (failures > 0) then
+        print '(i0,a)', failures, " page checks failed"
+        error stop 1
+    end if
+    print '(a)', " fortui page tests passed"
+
+contains
+
+    subroutine check(ok, what)
+        logical, intent(in) :: ok
+        character(*), intent(in) :: what
+        if (ok) return
+        failures = failures + 1
+        print '(a)', "FAIL: " // what
+    end subroutine check
+
+    subroutine test_measure()
+        real :: a, b, ab, big, asc, desc, h
+        a = ui_text_advance("Carlito", .false., .false., 11.0, "A")
+        b = ui_text_advance("Carlito", .false., .false., 11.0, "g")
+        ab = ui_text_advance("Carlito", .false., .false., 11.0, "Ag")
+        big = ui_text_advance("Carlito", .false., .false., 22.0, "Ag")
+        call check(a > 0.0 .and. abs(ab - (a + b)) < 1.0e-4, "widths add up")
+        call check(abs(big - 2.0 * ab) < 1.0e-3, "widths scale with the size")
+        call check(ui_font_substitute("Calibri") == "Carlito" .and. &
+            ui_font_substitute("Times New Roman") == "Liberation Serif", "Office substitutes")
+        call ui_font_metrics("Carlito", .false., .false., 11.0, asc, desc, h)
+        call check(asc > 0.0 .and. desc > 0.0 .and. h >= asc + desc - 1.0e-4, "line metrics")
+        call check(ui_text_advance("Calibri", .true., .false., 11.0, "Bold") > 0.0, &
+            "an absent family still measures")
+    end subroutine test_measure
+
+    subroutine compose(sizes)
+        integer, intent(in) :: sizes
+        integer :: k, j
+        real :: x0, y0
+        call ui_frame_begin()
+        call page_view_begin("doc", pv, [200.0, 200.0, 200.0], [280.0, 280.0, 280.0])
+        do k = pv%first, pv%last
+            call page_view_origin(pv, k, x0, y0)
+            call canvas_rect(x0 + 20.0, y0 + 100.0, 60.0, 4.0, ui_rgba(200, 0, 0))
+            call canvas_run(x0 + 20.0, y0 + 40.0, "Ag", 20.0, "Carlito")
+            if (sizes > 1) then
+                do j = 1, 80
+                    call canvas_run(x0 + 100.0, y0 + 200.0, "x", 4.0 + 0.25 * j, "Carlito")
+                end do
+            end if
+        end do
+        call page_view_end(pv)
+        call ui_present()
+    end subroutine compose
+
+    subroutine render(cpu_only, px, sizes, gpu_used)
+        logical, intent(in) :: cpu_only
+        integer(int8), allocatable, intent(out) :: px(:, :, :)
+        integer, intent(in) :: sizes
+        logical, intent(out), optional :: gpu_used
+        type(gui_backend_t) :: b
+        type(fortui_context_t), pointer :: ctx
+        integer :: stat, w, h
+        b%offscreen = .true.
+        b%cpu_only = cpu_only
+        pv = page_view_t()
+        call ui_init(b, 400, 300, "pages", stat=stat, theme_name="fluent")
+        call check(stat == 0, "offscreen init")
+        allocate (px(4, 0, 0))
+        if (present(gpu_used)) gpu_used = .false.
+        if (stat /= 0) return
+        call ui_set_theme("fluent")
+        call compose(1)
+        if (sizes > 1) call compose(sizes)
+        call compose(1)
+        ctx => get_default_context()
+        call gui_read_pixels(ctx%backend, px, w, h)
+        select type (be => ctx%backend)
+        type is (gui_backend_t)
+            if (present(gpu_used)) gpu_used = be%gpu
+        end select
+        call ui_shutdown()
+    end subroutine render
+
+    subroutine test_view_and_pixels()
+        !! Window pixels: the canvas starts inside the theme's window margin.
+        integer :: x, y, dark, red
+        real :: z, ox, oy
+        call check(pv%count == 3 .and. pv%first == 1 .and. pv%last == 1, "only the first page is built")
+        z = pv%zoom
+        call check(abs(z - (pv%width - 2.0 * pv%gap) / 200.0) < 1.0e-3, "zoom fits the width")
+        if (size(cpu, 2) < 400) return
+        ox = 0.5 * (400.0 - pv%width) + pv%view%pan_x
+        oy = 0.5 * (400.0 - pv%width) + pv%view%pan_y
+        ! the page is white between the run and the rectangle
+        call check(is_rgb(cpu, nint(ox + 150.0 * z), nint(oy + 70.0 * z), 255, 255, 255), &
+            "the page is white")
+        dark = 0
+        do y = nint(oy + 20.0 * z), nint(oy + 46.0 * z)
+            do x = nint(ox + 18.0 * z), nint(ox + 50.0 * z)
+                if (iand(int(cpu(1, x + 1, y + 1)), 255) < 96) dark = dark + 1
+            end do
+        end do
+        call check(dark > 40, "the run's glyphs are drawn at its baseline")
+        red = 0
+        do x = nint(ox + 22.0 * z), nint(ox + 78.0 * z)
+            if (is_rgb(cpu, x, nint(oy + 102.0 * z), 200, 0, 0)) red = red + 1
+        end do
+        call check(red > 50, "the rectangle is drawn at its world position")
+        call check(is_rgb(cpu, nint(0.5 * (400.0 - pv%width)) + 2, nint(oy) - 4, int(z'E6'), &
+            int(z'E6'), int(z'E6')), "workspace around the pages")
+        call check(pv%view%pan_y > 0.0, "a gap shows above the first page")
+        call page_view_go(pv, 3)
+        call check(pv%scroll > 2.0 * 280.0, "going to page 3 scrolls past the first two")
+    end subroutine test_view_and_pixels
+
+    logical function is_rgb(px, x, y, r, g, b)
+        integer(int8), intent(in) :: px(:, :, :)
+        integer, intent(in) :: x, y, r, g, b
+        is_rgb = abs(iand(int(px(1, x + 1, y + 1)), 255) - r) <= 2 .and. &
+            abs(iand(int(px(2, x + 1, y + 1)), 255) - g) <= 2 .and. &
+            abs(iand(int(px(3, x + 1, y + 1)), 255) - b) <= 2
+    end function is_rgb
+
+    logical function similar(a, b, tolerance)
+        !! At most 0.5 % of pixels differ by more than `tolerance` (default 64) in a channel.
+        integer(int8), intent(in) :: a(:, :, :), b(:, :, :)
+        integer, intent(in), optional :: tolerance
+        integer :: x, y, c, off, tol
+        tol = 64
+        if (present(tolerance)) tol = tolerance
+        similar = all(shape(a) == shape(b))
+        if (.not. similar .or. size(a) == 0) return
+        off = 0
+        do y = 1, size(a, 3)
+            do x = 1, size(a, 2)
+                do c = 1, 3
+                    if (abs(iand(int(a(c, x, y)), 255) - iand(int(b(c, x, y)), 255)) > tol) then
+                        off = off + 1
+                        exit
+                    end if
+                end do
+            end do
+        end do
+        similar = off * 200 <= size(a, 2) * size(a, 3)
+        if (present(tolerance)) similar = off == 0
+    end function similar
+
+end program test_pages

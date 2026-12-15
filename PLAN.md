@@ -174,6 +174,12 @@ and fluent-dark.
       the CPU and Vulkan paths within the existing tolerance, and the same
       generated paragraphs break into the same lines in Chromium as on the
       desktop.
+      Delivered on the desktop: `canvas_run`, `canvas_rect`, `ui_text_advance`
+      and `ui_font_metrics` (fortui_measure), runs drawn from the label atlas
+      with family slots, the glyph cache keyed by slot epoch with a table per
+      slot (`test_pages`: CPU and Vulkan agree, a frame with more sizes than
+      slots leaves later glyphs intact). Open: glyph runs, the browser's DOM
+      spans and browser measurement, terminals.
 - [ ] U4 Application shell for standalone hosts: one running instance that
       takes over files from later starts, Open With, desktop entries on Linux,
       document types in a macOS application, recent files and session restore
@@ -189,6 +195,10 @@ and fluent-dark.
       Word reader and WYSIWYM pages, fortedit's read-only preview and
       fortphoto's print preview. Evidence: a generated document of 500 pages
       scrolls at the display's refresh rate on the desktop and in Chromium.
+      Delivered: `page_view_begin/end/origin/go/zoom` (fortui_pages) with fit
+      to width, wheel scrolling, Ctrl+wheel zoom around the pointer, visible
+      pages only and clicks in page coordinates (`test_pages`). Open: the
+      500-page timing, selection and find.
 
 Native sockets and HTTP (`fortui_net_posix`, the native side of `fortui_http`)
 move to [fortweb](https://github.com/lazy-fortran/fortweb), which gains a

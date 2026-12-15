@@ -9,9 +9,9 @@ module fortui_widgets
     !! A widget that reports consumed input (activation, toggle, changed value,
     !! canvas click) schedules one follow-up frame, so state changed by the inline
     !! handler becomes visible without the application requesting a frame.
-    use iso_fortran_env, only: int32
+    use iso_fortran_env, only: int32, int64
     use fortui_context, only: fortui_context_t, get_default_context
-    use fortui_frame, only: ui_node_t, canvas_view_t, ui_label_t, UI_TEXT, UI_BUTTON, UI_LINK, &
+    use fortui_frame, only: ui_node_t, canvas_view_t, ui_label_t, ui_run_t, ui_rect_t, UI_TEXT, UI_BUTTON, UI_LINK, &
         UI_SLIDER, UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, &
         LAYER_VERTICES, ui_scroll_padding, ui_scrollbar_width, ui_input_padding, &
         ui_control_padding, ui_control_height, ui_control_min_width, ui_check_size, &
@@ -57,6 +57,7 @@ module fortui_widgets
 
     public :: text, button, link, slider, checkbox, tabs, list_box
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
+    public :: canvas_run, canvas_rect
     public :: canvas_label, canvas_image, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal
 
     ! Space on each side of a tab's label.
@@ -814,6 +815,8 @@ contains
 
         node%layer_first = ctx%current_frame%layer_count + 1
         node%label_first = ctx%current_frame%label_count + 1
+        node%run_first = ctx%current_frame%run_count + 1
+        node%rect_first = ctx%current_frame%rect_count + 1
         call layout_node_view(node%clip, node%layer)
         node%box = layout_note_node()
         ctx%canvas_node = ctx%current_frame%append(node)
@@ -1152,6 +1155,52 @@ contains
         real, intent(out) :: cell_width, cell_height
         call text_cell_size(size, cell_width, cell_height)
     end subroutine ui_cell_metrics
+
+    subroutine canvas_run(x, y, text, size, family, rgba, bold, italic, underline, strike, anchor)
+        !! Text whose baseline starts at world point (x, y), `size` in world
+        !! units (it scales with the zoom), in `family` (any installed family;
+        !! Office families fall back to metric-compatible ones). Measure it
+        !! with ui_text_advance; `anchor` is returned by nothing and kept for
+        !! the application's hit tests.
+        real, intent(in) :: x, y, size
+        character(*), intent(in) :: text, family
+        integer(int32), intent(in), optional :: rgba
+        logical, intent(in), optional :: bold, italic, underline, strike
+        integer(int64), intent(in), optional :: anchor
+        type(fortui_context_t), pointer :: ctx
+        type(ui_run_t) :: run
+        ctx => get_default_context()
+        if (.not. canvas_ready(ctx, "canvas_run")) return
+        run%x = x
+        run%y = y
+        run%size = size
+        run%text = text
+        run%family = family
+        if (present(rgba)) run%rgba = rgba
+        if (present(bold)) run%bold = bold
+        if (present(italic)) run%italic = italic
+        if (present(underline)) run%underline = underline
+        if (present(strike)) run%strike = strike
+        if (present(anchor)) run%anchor = anchor
+        call ctx%current_frame%append_run(run)
+        associate(node => ctx%current_frame%nodes(ctx%canvas_node))
+            node%run_count = node%run_count + 1
+        end associate
+    end subroutine canvas_run
+
+    subroutine canvas_rect(x, y, width, height, rgba)
+        !! A filled rectangle in world coordinates, drawn after the canvas's
+        !! layers and before its runs.
+        real, intent(in) :: x, y, width, height
+        integer(int32), intent(in) :: rgba
+        type(fortui_context_t), pointer :: ctx
+        ctx => get_default_context()
+        if (.not. canvas_ready(ctx, "canvas_rect")) return
+        call ctx%current_frame%append_rect(ui_rect_t(x=x, y=y, w=width, h=height, rgba=rgba))
+        associate(node => ctx%current_frame%nodes(ctx%canvas_node))
+            node%rect_count = node%rect_count + 1
+        end associate
+    end subroutine canvas_rect
 
     subroutine canvas_label(x, y, value, size, rgba)
         !! Text label centred horizontally below world point (x, y), at a fixed
