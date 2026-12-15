@@ -12,7 +12,7 @@ headless tests, termbox2 TUI, and optional raylib GUI. The documentation redesig
 adds contracts and a delivery sequence; it does not implement native/DOM/mobile,
 commands, transaction scheduling, text services, or incremental invalidation.
 
-Next implementation task: the open items of B1 to B7 (native TLS, XInput2 pen and touch, depth-tested lines, the dark-theme browser check) and M1.
+Next implementation task: U1 to U3 for fortoffice's Word reader, then the open items of B1 to B7 (native TLS, XInput2 pen and touch, depth-tested lines, the dark-theme browser check) and M1.
 
 ## B: best-of-breed through a demanding application (Chris, 2026-11-27)
 
@@ -99,6 +99,65 @@ ours and move with the change.
       `web_browser_test.mjs` (address, Back, local storage, undo, avatars).
       Who is present is the application's (its server); stellim shows it
       with these primitives. M1's dispatcher and transaction items stay open.
+
+## U: icons, commands and page views (Chris, 2026-12-15)
+
+Goal: applications that look finished in both first-class looks, classic
+(Windows 95) and Fluent, instead of text on buttons. The acceptance
+applications are fortphoto and fortoffice's Word reader. Each item lands with
+headless tests and offscreen renders of the theme gallery in classic, fluent
+and fluent-dark.
+
+- [ ] U1 Icons. Names follow the freedesktop Icon Naming Specification
+      (`document-open`, `edit-undo`, `format-text-bold`, `zoom-in`), and the
+      current 40 names and their consumers move to them without aliases.
+      No icon art is committed to our repositories (Chris, 2026-12-15). The
+      repository holds only a name table and a pinned upstream commit with its
+      SHA-256 for each set.
+      - Fluent, the default look, is compiled in. `fo build` and CMake
+        (`FetchContent`) fetch Fluent UI System Icons (MIT) at the pinned
+        commit, and a generator writes the SVG path text of the mapped icons,
+        regular and filled at 20 px, into a module in the build directory, so
+        an application is one executable without extra files. The MIT notice
+        is compiled in as well: `ui_licenses()` returns it, every application
+        prints it with `--licenses` and shows it in its About dialog. A plain
+        fpm build, which cannot fetch, gets the built-in stroke symbols.
+        Painted hosts fill the paths with the exact-area coverage rasteriser
+        of fortfont into the glyph atlas, once per size, scale and colour.
+      - Classic is loaded at run time and never compiled in: the Chicago95
+        theme (GPL-3.0+, PNG at 16 to 48 px) found by the freedesktop Icon
+        Theme Specification in `$XDG_DATA_DIRS/icons` and
+        `~/.local/share/icons` (on macOS also
+        `~/Library/Application Support/fortui/icons`). `fortui icons fetch
+        chicago95` downloads the pinned commit, checks it and installs it
+        there. Icons scale by whole factors on high-density screens, and
+        disabled icons are embossed in grey and white as Windows 95 drew them.
+        Without the theme, classic falls back to Fluent in the classic palette.
+      - Browsers: the WebAssembly module carries the same compiled-in Fluent
+        paths, and the JavaScript host puts them into the DOM as inline SVG.
+        Classic in the browser loads Chicago95 PNGs from an `icons/` folder
+        that the deployment serves next to the application, installed there by
+        `fortui icons fetch chicago95 --dest`, together with its licence and a
+        link to the pinned upstream source.
+      - Terminal: one character, as today.
+      Tests use icons they generate.
+- [ ] U2 Commands. An application declares each command once (id, label,
+      icon, shortcut, tooltip, enabled, checked, group) and composes a menu
+      bar, toolbars, context menus and the status bar from them. Classic
+      realises a Windows 95 menu bar with underlined access keys, toolbars of
+      flat 23 x 22 buttons that rise on hover with etched separators, yellow
+      tooltips and a status bar of sunken panels. Fluent realises a command bar
+      (20 px icons, labels on the main commands, overflow into a menu), menus
+      with icons and shortcuts, rounded corners and light and dark tones.
+      macOS puts the menu bar into the system menu. Browsers use DOM buttons
+      and menus. Evidence: fortphoto with icons in both looks, reviewed by
+      Chris against the gallery.
+- [ ] U3 Glyph runs on canvases: positioned text in a named face, size and
+      colour, drawn from the same glyph atlas as labels, with selection
+      rectangles and hit testing by character. Browsers draw them as canvas
+      text. Consumers: fortoffice's page view and tx's page view.
+      Evidence: a page of mixed faces and sizes renders identically through
+      the CPU and Vulkan paths within the existing tolerance.
 
 ## Consumer slice: canvas resources, text, idle (branch `canvas-resources`)
 
@@ -312,8 +371,8 @@ bounded work for a large collection, and no unsupported performance claims.
       renders unhinted where FreeType hinted lightly).
 - [ ] Wayland, Windows (Win32, Vulkan) and macOS (Cocoa, Metal) in fortwin and fortgfx.
 - [ ] Light hinting in fortfont, so Fluent text matches FreeType's antialiasing.
-- [ ] Fluent density (compact for dense scientific views) and Fluent system icons
-      (MIT) with an icon widget.
+- [ ] Fluent density (compact for dense scientific views). Fluent system icons
+      are U1.
 - [x] Terminal look (`tui_theme = auto|light|dark`, auto from the terminal's
       background): push buttons, entry fields, `[X]` check boxes, tabs on a
       band, scroll bars and the function key line from labelled shortcuts.
