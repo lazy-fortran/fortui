@@ -114,6 +114,25 @@ module fortui_frame
         character(len=:), allocatable :: text
     end type ui_label_t
 
+    type, public :: ui_run_t
+        !! Text placed by the application on a canvas: the baseline starts at
+        !! world point (x, y), `size` is in world units, so the run scales with
+        !! the canvas zoom. `anchor` is the application's reference for hit
+        !! tests and edits.
+        real :: x = 0.0, y = 0.0, size = 12.0
+        integer(int32) :: rgba = int(z'FF000000', int32)
+        character(len=64) :: family = ""
+        logical :: bold = .false., italic = .false., underline = .false., strike = .false.
+        integer(int64) :: anchor = 0
+        character(len=:), allocatable :: text
+    end type ui_run_t
+
+    type, public :: ui_rect_t
+        !! A filled rectangle in world coordinates on a canvas.
+        real :: x = 0.0, y = 0.0, w = 0.0, h = 0.0
+        integer(int32) :: rgba = int(z'FF000000', int32)
+    end type ui_rect_t
+
     type, public :: ui_node_t
         integer :: kind = UI_NONE
         character(len=96) :: id = ""
@@ -169,6 +188,7 @@ module fortui_frame
         integer :: layer_count = 0
         integer :: label_first = 0
         integer :: label_count = 0
+        integer :: run_first = 0, run_count = 0, rect_first = 0, rect_count = 0
         ! What of the node may show (x, y, w, h; w < 0: all), e.g. inside a
         ! scroll container, and its layer (LAYER_* of fortui_layout).
         real :: clip(4) = [0.0, 0.0, -1.0, -1.0]
@@ -188,6 +208,10 @@ module fortui_frame
         integer :: layer_count = 0
         type(ui_label_t), allocatable :: labels(:)
         integer :: label_count = 0
+        type(ui_run_t), allocatable :: runs(:)
+        integer :: run_count = 0
+        type(ui_rect_t), allocatable :: rects(:)
+        integer :: rect_count = 0
         ! Open-addressing index of node ids (0 = empty bucket).
         integer, allocatable :: buckets(:)
         ! Shortcuts the application named this frame (ui_shortcut label=), for
@@ -201,6 +225,8 @@ module fortui_frame
         procedure :: find => frame_find
         procedure :: append_layer => frame_append_layer
         procedure :: append_label => frame_append_label
+        procedure :: append_run => frame_append_run
+        procedure :: append_rect => frame_append_rect
     end type ui_frame_t
 
     public :: style_size, style_weight, label_size
@@ -281,6 +307,8 @@ contains
         self%box_count = 0
         self%layer_count = 0
         self%label_count = 0
+        self%run_count = 0
+        self%rect_count = 0
         self%hint_count = 0
         self%buckets = 0
     end subroutine frame_reset
@@ -300,6 +328,34 @@ contains
         self%layers(self%layer_count) = layer
         index = self%layer_count
     end function frame_append_layer
+
+    subroutine frame_append_run(self, run)
+        class(ui_frame_t), intent(inout) :: self
+        type(ui_run_t), intent(in) :: run
+        type(ui_run_t), allocatable :: grown(:)
+        if (.not. allocated(self%runs)) allocate(self%runs(256))
+        if (self%run_count >= size(self%runs)) then
+            allocate(grown(2 * size(self%runs)))
+            grown(1:self%run_count) = self%runs(1:self%run_count)
+            call move_alloc(grown, self%runs)
+        end if
+        self%run_count = self%run_count + 1
+        self%runs(self%run_count) = run
+    end subroutine frame_append_run
+
+    subroutine frame_append_rect(self, rect)
+        class(ui_frame_t), intent(inout) :: self
+        type(ui_rect_t), intent(in) :: rect
+        type(ui_rect_t), allocatable :: grown(:)
+        if (.not. allocated(self%rects)) allocate(self%rects(64))
+        if (self%rect_count >= size(self%rects)) then
+            allocate(grown(2 * size(self%rects)))
+            grown(1:self%rect_count) = self%rects(1:self%rect_count)
+            call move_alloc(grown, self%rects)
+        end if
+        self%rect_count = self%rect_count + 1
+        self%rects(self%rect_count) = rect
+    end subroutine frame_append_rect
 
     integer function frame_append_label(self, label) result(index)
         class(ui_frame_t), intent(inout) :: self
