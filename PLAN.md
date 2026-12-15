@@ -12,7 +12,8 @@ headless tests, termbox2 TUI, and optional raylib GUI. The documentation redesig
 adds contracts and a delivery sequence; it does not implement native/DOM/mobile,
 commands, transaction scheduling, text services, or incremental invalidation.
 
-Next implementation task: U1 to U3 for fortoffice's Word reader, then the open items of B1 to B7 (native TLS, XInput2 pen and touch, depth-tested lines, the dark-theme browser check) and M1.
+Next implementation task: U3 and U5 for fortoffice's Word reader (on its
+critical path), then U1, U2 and U4, then the open items of B1 to B7 (native TLS, XInput2 pen and touch, depth-tested lines, the dark-theme browser check) and M1.
 
 ## B: best-of-breed through a demanding application (Chris, 2026-11-27)
 
@@ -104,7 +105,7 @@ ours and move with the change.
 
 Goal: applications that look finished in both first-class looks, classic
 (Windows 95) and Fluent, instead of text on buttons. The acceptance
-applications are fortphoto and fortoffice's Word reader. Each item lands with
+applications are fortphoto, fortedit and fortoffice's Word reader. Each item lands with
 headless tests and offscreen renders of the theme gallery in classic, fluent
 and fluent-dark.
 
@@ -141,9 +142,12 @@ and fluent-dark.
         link to the pinned upstream source.
       - Terminal: one character, as today.
       Tests use icons they generate.
-- [ ] U2 Commands. An application declares each command once (id, label,
-      icon, shortcut, tooltip, enabled, checked, group) and composes a menu
-      bar, toolbars, context menus and the status bar from them. Classic
+- [ ] U2 Commands. The one command registry of the ecosystem: an application
+      or a forthost kind declares each command once (stable id such as
+      `edit.undo`, label, icon, shortcut, tooltip, enabled, checked, group).
+      Hosts bind commands to input: menu bars, toolbars, context menus, the
+      status bar, key maps and fortedit's command palette all invoke commands
+      by id. fortedit's planned registry is this one. Classic
       realises a Windows 95 menu bar with underlined access keys, toolbars of
       flat 23 x 22 buttons that rise on hover with etched separators, yellow
       tooltips and a status bar of sunken panels. Fluent realises a command bar
@@ -152,12 +156,44 @@ and fluent-dark.
       macOS puts the menu bar into the system menu. Browsers use DOM buttons
       and menus. Evidence: fortphoto with icons in both looks, reviewed by
       Chris against the gallery.
-- [ ] U3 Glyph runs on canvases: positioned text in a named face, size and
-      colour, drawn from the same glyph atlas as labels, with selection
-      rectangles and hit testing by character. Browsers draw them as canvas
-      text. Consumers: fortoffice's page view and tx's page view.
+- [ ] U3 Runs on canvases, a semantic node in two forms, each with an anchor
+      that its producer defines:
+      - text runs: a string in a face, size and colour at a position, measured
+        through `ui_text_advance` of the host,
+      - glyph runs: glyph ids at positions fixed by a typesetter (tx math and
+        shaped text).
+      The desktop records both as glyph quads from the label atlas, extended
+      to any face, size and glyph, into the fortgfx list, which Vulkan draws
+      and `cpu_render` draws without a GPU, on macOS, offscreen and for
+      printing. Browsers stay on DOM and browser fonts (Chris, 2026-12-15):
+      text runs become absolutely positioned spans measured by the browser
+      with the same font files (served as web fonts, kerning and ligatures
+      off until fortfont F2), glyph runs become inline SVG of fortfont
+      outlines. Consumers: U5 and, later, proportional text in fortedit.
       Evidence: a page of mixed faces and sizes renders identically through
-      the CPU and Vulkan paths within the existing tolerance.
+      the CPU and Vulkan paths within the existing tolerance, and the same
+      generated paragraphs break into the same lines in Chromium as on the
+      desktop.
+- [ ] U4 Application shell for standalone hosts: one running instance that
+      takes over files from later starts, Open With, desktop entries on Linux,
+      document types in a macOS application, recent files and session restore
+      with unsaved work. fortedit's launch code (`fortedit_launch`,
+      `fortedit_sys`), fortphoto's and fortscan's desktop entries and
+      fortoffice move onto it, without copies left behind. Evidence: opening
+      a second file from the file manager and from Finder adds it to the
+      running instance.
+- [ ] U5 `page_view`: pages of U3 runs, rules and images, with scrolling,
+      zoom (runs scale during the gesture and are drawn sharp at the new size
+      once it ends), only the visible pages built, hit tests that return the
+      producer's anchor, selection, copy and find. Consumers: fortoffice's
+      Word reader and WYSIWYM pages, fortedit's read-only preview and
+      fortphoto's print preview. Evidence: a generated document of 500 pages
+      scrolls at the display's refresh rate on the desktop and in Chromium.
+
+Native sockets and HTTP (`fortui_net_posix`, the native side of `fortui_http`)
+move to [fortweb](https://github.com/lazy-fortran/fortweb), which gains a
+client. FortUI keeps the asynchronous request interface and the browser's
+`fetch` and `EventSource` path.
 
 ## Consumer slice: canvas resources, text, idle (branch `canvas-resources`)
 
