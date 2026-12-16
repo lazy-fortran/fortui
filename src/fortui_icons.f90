@@ -12,18 +12,21 @@ module fortui_icons
     public :: icon_path, icon_svg, icon_polylines, icon_glyph, icon_names
 
     ! Names, each with its path and the character terminals show.
-    integer, parameter :: N_ICONS = 41
+    integer, parameter :: N_ICONS = 63
     character(len=*), parameter :: NAMES(N_ICONS) = [character(len=14) :: &
         'check', 'close', 'add', 'remove', 'chevron-down', 'chevron-up', 'chevron-left', &
         'chevron-right', 'search', 'menu', 'more', 'filter', 'arrow-up', 'arrow-down', &
         'arrow-left', 'arrow-right', 'undo', 'redo', 'info', 'warning', 'error', 'send', &
         'pen', 'eraser', 'eye', 'lock', 'person', 'people', 'chat', 'globe', 'branch', &
         'merge', 'refresh', 'delete', 'settings', 'home', 'star', 'cube', 'gate', 'translate', &
-        'document']
+        'document', 'save', 'folder', 'bold', 'italic', 'underline', 'align-left', &
+        'align-center', 'align-right', 'align-justify', 'list-bullet', 'list-number', 'indent', 'outdent', &
+        'image', 'table', 'zoom-in', 'zoom-out', 'export', 'page-break', 'cut', 'copy', 'paste']
     character(len=*), parameter :: GLYPHS(N_ICONS) = [character(len=4) :: &
         '✓', '✕', '+', '−', '▾', '▴', '‹', '›', '⌕', '≡', '⋯', '⏷', '↑', '↓', '←', '→', &
         '↶', '↷', 'ⓘ', '⚠', '⊗', '➤', '✎', '⌫', '◉', '⚿', '☺', '☻', '✉', '◍', '⑂', '⑃', &
-        '⟳', '⌦', '⚙', '⌂', '★', '◫', '⛩', '文', '▤']
+        '⟳', '⌦', '⚙', '⌂', '★', '◫', '⛩', '文', '▤', '⎙', '⌸', 'B', 'I', 'U', '⇤', '⇹', '⇥', '☰', '•', '#', &
+        '⇥', '⇤', '▣', '▦', '⊕', '⊖', '⇪', '⤓', '✂', '⎘', '⎗']
 
 contains
 
@@ -93,6 +96,46 @@ contains
         case ('gate'); path = 'M3 6 L21 6 M5 10 L19 10 M6 6 L6 21 M18 6 L18 21 M12 6 L12 10'
         case ('translate'); path = 'M3 5 L13 5 M8 3 L8 5 M5 9 L8 13 L11 9 M6 5 L10 15 M12 21 L16.5 11 L21 21 M13.5 18 L19.5 18'
         case ('document'); path = 'M5 3 L14 3 L19 8 L19 21 L5 21 Z M14 3 L14 8 L19 8 M8 12 L16 12 M8 15.5 L16 15.5 M8 18.5 L13 18.5'
+        case ('save')
+            path = 'M4 4 L16 4 L20 8 L20 20 L4 20 Z M8 4 L8 9 L15 9 L15 4 M7 20 ' // &
+                'L7 14 L17 14 L17 20'
+        case ('folder'); path = 'M3 6 L10 6 L12 8.5 L21 8.5 L21 19 L3 19 Z M3 11 L21 11'
+        case ('bold')
+            path = 'M7 4.5 L7 19.5 L14 19.5 L16 18.8 L17.3 17.3 L17.6 15.7 ' // &
+                'L17.2 14 L16 12.8 L14 12 L7 12 M7 4.5 L13 4.5 L15 5.2 L16 6.7 L16 8.6 L15 10.6 L13.2 12'
+        case ('italic'); path = 'M10 4.5 L18 4.5 M6 19.5 L14 19.5 M14 4.5 L10 19.5'
+        case ('underline')
+            path = 'M7 4 L7 11 L7.8 13.8 L9.6 15.5 L12 16 L14.4 15.5 L16.2 13.8 ' // &
+                'L17 11 L17 4 M5 20.5 L19 20.5'
+        case ('align-left'); path = 'M4 6 L20 6 M4 10 L14 10 M4 14 L20 14 M4 18 L14 18'
+        case ('align-center'); path = 'M4 6 L20 6 M7 10 L17 10 M4 14 L20 14 M7 18 L17 18'
+        case ('align-right'); path = 'M4 6 L20 6 M10 10 L20 10 M4 14 L20 14 M10 18 L20 18'
+        case ('align-justify'); path = 'M4 6 L20 6 M4 10 L20 10 M4 14 L20 14 M4 18 L20 18 M4 6 L4 18'
+        case ('list-bullet'); path = 'O5 7 1 O5 12 1 O5 17 1 M9 7 L20 7 M9 12 L20 12 M9 17 L20 17'
+        case ('list-number')
+            path = 'M4 5 L5.5 4 L5.5 9 M3.5 12.5 L6.5 12.5 L3.5 16 L6.5 16 M9 7 ' // &
+                'L20 7 M9 12 L20 12 M9 17 L20 17'
+        case ('indent')
+            path = 'M4 5 L20 5 M11 10 L20 10 M11 14 L20 14 M4 19 L20 19 M4 9 ' // &
+                'L7.5 12 L4 15'
+        case ('outdent')
+            path = 'M4 5 L20 5 M11 10 L20 10 M11 14 L20 14 M4 19 L20 19 M7.5 9 ' // &
+                'L4 12 L7.5 15'
+        case ('image'); path = 'M3 5 L21 5 L21 19 L3 19 Z M3 16 L8 11 L13 16 L16 13 L21 18 O16 9 1.5'
+        case ('table')
+            path = 'M3 5 L21 5 L21 19 L3 19 Z M3 10 L21 10 M3 14.5 L21 14.5 M9 ' // &
+                '5 L9 19 M15 5 L15 19'
+        case ('zoom-in'); path = 'O10.5 10.5 6.5 M15.5 15.5 L20 20 M8 10.5 L13 10.5 M10.5 8 L10.5 13'
+        case ('zoom-out'); path = 'O10.5 10.5 6.5 M15.5 15.5 L20 20 M8 10.5 L13 10.5'
+        case ('export'); path = 'M12 3 L12 15 M7.5 7.5 L12 3 L16.5 7.5 M5 12 L5 20 L19 20 L19 12'
+        case ('page-break')
+            path = 'M5 3 L5 9 L19 9 L19 3 M5 21 L5 15 L19 15 L19 21 M3 12 L6 12 ' // &
+                'M9 12 L11 12 M13 12 L15 12 M18 12 L21 12'
+        case ('cut'); path = 'O6.5 17.5 2.5 O17.5 17.5 2.5 M8.5 16 L17 4 M15.5 16 L7 4'
+        case ('copy'); path = 'M8 8 L20 8 L20 20 L8 20 Z M16 8 L16 4 L4 4 L4 16 L8 16'
+        case ('paste')
+            path = 'M6 5 L4 5 L4 21 L20 21 L20 5 L18 5 M8 3 L16 3 L16 7 L8 7 Z ' // &
+                'M8 12 L16 12 M8 16 L14 16'
         case default; path = ''
         end select
     end function icon_path
