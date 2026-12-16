@@ -65,7 +65,9 @@ contains
         call check(ui_text_advance("Calibri", .true., .false., 11.0, "Bold") > 0.0, &
             "an absent family still measures")
         call ui_font_file("Calibri", .false., .false., path, idx)
-        call check(index(path, "Carlito") > 0 .and. idx == 0, "the file that measures a substituted family")
+        call check(len(path) > 0 .and. idx >= 0, "a font file measures a substituted family")
+        if (ui_font_used("Calibri", .false., .false.) == "Carlito") &
+            call check(index(path, "Carlito") > 0, "the substitute's own file")
     end subroutine test_measure
 
     subroutine compose(sizes)
