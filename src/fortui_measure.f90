@@ -4,7 +4,8 @@ module fortui_measure
     !! in the units of `size` and do not depend on zoom or display scale, so a
     !! layout made once draws the same at every zoom. Fonts the system lacks
     !! are replaced by metric-compatible ones where they exist (Carlito for
-    !! Calibri, Liberation for Arial and Times New Roman), else by the default
+    !! Calibri, Caladea for Cambria, Selawik for Segoe UI, Liberation for Arial
+    !! and Times New Roman), else by the default
     !! sans-serif, serif or monospace family.
     use fortfont, only: font_t, font_open_file, font_advance26
     use fortui_fonts, only: font_lookup
@@ -42,7 +43,9 @@ contains
             sub = "Carlito"
         case ("cambria", "cambria math")
             sub = "Caladea"
-        case ("arial", "helvetica", "segoe ui", "tahoma", "verdana")
+        case ("segoe ui", "segoe ui light", "segoe ui semibold")
+            sub = "Selawik"
+        case ("arial", "helvetica", "tahoma", "verdana")
             sub = "Liberation Sans"
         case ("times new roman", "times", "georgia", "garamond", "book antiqua")
             sub = "Liberation Serif"
@@ -82,6 +85,12 @@ contains
         if (len(path) == 0) then
             sub = ui_font_substitute(family)
             if (len(sub) > 0) then
+                call font_lookup(sub, style, 0, path, index=idx)
+                faces(k)%used = sub
+            end if
+            ! Selawik, Segoe UI's metric twin, may be missing too
+            if (len(path) == 0 .and. sub == "Selawik") then
+                sub = "Liberation Sans"
                 call font_lookup(sub, style, 0, path, index=idx)
                 faces(k)%used = sub
             end if
