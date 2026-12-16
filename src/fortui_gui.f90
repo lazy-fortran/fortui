@@ -155,6 +155,7 @@ module fortui_gui
         procedure :: poll => gb_poll
         procedure :: present => gb_present
         procedure :: should_close => gb_should_close
+        procedure :: keep_open => gb_keep_open
         procedure :: install_text_metrics => gb_metrics
         procedure :: capabilities => gb_caps
         procedure :: clipboard_set => gb_clipboard_set
@@ -393,6 +394,11 @@ contains
         class(gui_backend_t), intent(in) :: self
         gb_should_close = self%close_requested
     end function gb_should_close
+
+    subroutine gb_keep_open(self)
+        class(gui_backend_t), intent(inout) :: self
+        self%close_requested = .false.
+    end subroutine gb_keep_open
 
     ! --- platform services --------------------------------------------------------------------------
 

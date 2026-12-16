@@ -38,7 +38,7 @@ module fortui_core
 
     public :: ui_init, ui_init_backend, ui_shutdown, ui_frame_begin, ui_present
     public :: ui_window_open, ui_window_open_backend, ui_window_use, ui_window_close, &
-        ui_window_alive, ui_window_should_close, ui_window_poll
+        ui_window_alive, ui_window_should_close, ui_window_poll, ui_window_keep_open
     public :: ui_should_close, ui_request_quit, ui_is_initialized, ui_get_backend
     public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale
     public :: ui_time, ui_wake_after
@@ -220,6 +220,15 @@ contains
         if (.not. ui_window_alive(win)) return
         ui_window_should_close = win%ctx%should_quit .or. win%ctx%backend%should_close()
     end function ui_window_should_close
+
+    subroutine ui_window_keep_open(win)
+        !! Keep `win` open after a close request, for an app that asks about
+        !! unsaved changes first; a later request closes it again.
+        type(ui_window_t), intent(inout) :: win
+        if (.not. ui_window_alive(win)) return
+        win%ctx%should_quit = .false.
+        call win%ctx%backend%keep_open()
+    end subroutine ui_window_keep_open
 
     logical function ui_window_poll(win, wait) result(ready)
         !! Poll one window's backend; returns .true. when the window has events,
