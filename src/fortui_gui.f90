@@ -712,6 +712,9 @@ contains
         idx = 0
         if (face == FACE_CELL .and. len_trim(cell_font_family) > 0) then
             call font_lookup(trim(cell_font_family), "", 0, path, index=idx)
+            ! a bitmap-only family is found at its pixel size, not at any size
+            if (len(path) == 0) call font_lookup(trim(cell_font_family), "", size_px, path, &
+                index=idx)
             if (len(path) == 0) call report_error("fortui_gui", "font", "cell font '" // &
                 trim(cell_font_family) // "' is not installed; using the theme's")
             ! A pixel design at a whole multiple of its grid is drawn crisp.
