@@ -9,6 +9,7 @@ module fortui_measure
     !! sans-serif, serif or monospace family.
     use fortfont, only: font_t, font_open_file, font_advance26
     use fortui_fonts, only: font_lookup
+    use fortfont_find, only: font_substitutes, font_find_office
     implicit none
     private
 
@@ -35,25 +36,13 @@ contains
 
     function ui_font_substitute(family) result(sub)
         !! The installed family that stands in for `family`, metric-compatible
-        !! where possible ("" when `family` itself is installed).
+        !! where possible ("" when there is none), by fortfont's office list.
         character(*), intent(in) :: family
         character(len=:), allocatable :: sub
-        select case (lower(trim(family)))
-        case ("calibri", "calibri light", "aptos", "aptos display")
-            sub = "Carlito"
-        case ("cambria", "cambria math")
-            sub = "Caladea"
-        case ("segoe ui", "segoe ui light", "segoe ui semibold")
-            sub = "Selawik"
-        case ("arial", "helvetica", "tahoma", "verdana")
-            sub = "Liberation Sans"
-        case ("times new roman", "times", "georgia", "garamond", "book antiqua")
-            sub = "Liberation Serif"
-        case ("courier new", "courier", "consolas", "lucida console")
-            sub = "Liberation Mono"
-        case default
-            sub = ""
-        end select
+        character(len=24), allocatable :: list(:)
+        list = font_substitutes(family)
+        sub = ""
+        if (size(list) > 0) sub = trim(list(1))
     end function ui_font_substitute
 
     integer function face_of(family, bold, italic) result(k)
@@ -61,7 +50,7 @@ contains
         character(*), intent(in) :: family
         logical, intent(in) :: bold, italic
         type(face_t), allocatable :: grown(:)
-        character(len=:), allocatable :: path, style, sub
+        character(len=:), allocatable :: path, style, used
         integer :: idx
         if (.not. allocated(faces)) allocate (faces(16))
         do k = 1, n_faces
@@ -80,45 +69,18 @@ contains
         faces(k)%italic = italic
         style = trim(merge("Bold  ", "      ", bold) // " " // merge("Italic", "      ", italic))
         style = trim(adjustl(style))
-        call font_lookup(family, style, 0, path, index=idx)
-        faces(k)%used = family
-        if (len(path) == 0) then
-            sub = ui_font_substitute(family)
-            if (len(sub) > 0) then
-                call font_lookup(sub, style, 0, path, index=idx)
-                faces(k)%used = sub
-            end if
-            ! Selawik, Segoe UI's metric twin, may be missing too
-            if (len(path) == 0 .and. sub == "Selawik") then
-                sub = "Liberation Sans"
-                call font_lookup(sub, style, 0, path, index=idx)
-                faces(k)%used = sub
-            end if
-        end if
-        if (len(path) == 0) then
-            sub = generic(family)
-            call font_lookup(sub, style, 0, path, index=idx)
-            if (len(path) == 0) call font_lookup(sub, "", 0, path, index=idx)
-            faces(k)%used = sub
+        call font_find_office(family, style, path, idx, used)
+        faces(k)%used = used
+        if (len(path) == 0 .and. len(style) > 0) then
+            ! the regular face where the asked style is missing everywhere
+            call font_find_office(family, "", path, idx, used)
+            faces(k)%used = used
         end if
         if (len(path) == 0) return
         faces(k)%path = path
         faces(k)%index = idx
         faces(k)%ok = font_open_file(faces(k)%font, path, REF_PX, idx)
     end function face_of
-
-    function generic(family) result(g)
-        !! "monospace" or "sans-serif" for a family name (serif families map
-        !! to sans-serif when no serif default exists).
-        character(*), intent(in) :: family
-        character(len=:), allocatable :: g, f
-        f = lower(family)
-        if (index(f, "mono") > 0 .or. index(f, "courier") > 0 .or. index(f, "consol") > 0) then
-            g = "monospace"
-        else
-            g = "sans-serif"
-        end if
-    end function generic
 
     real function ui_text_advance(family, bold, italic, size, text) result(w)
         !! Width of UTF-8 `text` at `size` (unhinted, fractional advances).
