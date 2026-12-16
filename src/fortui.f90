@@ -6,11 +6,13 @@ module fortui
     !! their own modules (fortui_backend_headless, fortui_tui, fortui_gui_raylib);
     !! fortui_backends adds ui_init(name, ...); fortui_testing adds automation.
     use fortui_core, only: ui_init, ui_shutdown, ui_frame_begin, ui_present, &
+        ui_window_t, ui_window_open, ui_window_use, ui_window_close, ui_window_alive, &
+        ui_window_should_close, ui_window_poll, &
         ui_should_close, ui_request_quit, ui_is_initialized, ui_get_backend, &
         ui_request_frame, ui_set_continuous, ui_window_size, ui_scale, ui_key_pressed, &
         ui_time, ui_wake_after, ui_shortcut, ui_clipboard_set, ui_clipboard_text, ui_set_title, &
         ui_waker, ui_set_window_margin, ui_set_window_size, ui_set_window_visible, &
-        ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_primary_set, &
+        ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
         ui_primary_text, ui_text_width, ui_backend_capabilities, ui_backend_caps_t, ui_backend_description, &
         ui_run, ui_run_step, ui_frame_proc, ui_set_theme, ui_theme_name, ui_locale, ui_url_param, &
         ui_width_class, UI_COMPACT, UI_MEDIUM, UI_EXPANDED, UI_LARGE, ui_set_url_param, ui_location, &
@@ -62,6 +64,8 @@ module fortui
         folder_dialog_open, folder_open_button, file_dialog_poll, file_dialog_cancel
     public :: FILE_IDLE, FILE_PENDING, FILE_ACCEPTED, FILE_CANCELLED
     public :: ui_init, ui_shutdown, ui_frame_begin, ui_present, ui_should_close
+    public :: ui_window_t, ui_window_open, ui_window_use, ui_window_close, ui_window_alive, &
+        ui_window_should_close, ui_window_poll
     public :: ui_locale, ui_url_param, ui_width_class, UI_COMPACT, UI_MEDIUM, UI_EXPANDED, UI_LARGE
     public :: ui_set_url_param, ui_location, ui_store_get, ui_store_set, ui_store_use
     public :: POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH
@@ -74,7 +78,7 @@ module fortui
     public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale
     public :: ui_time, ui_wake_after, ui_clipboard_set, ui_clipboard_text, ui_set_title, ui_waker
     public :: ui_set_window_margin, ui_set_window_size, ui_set_window_visible
-    public :: ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_primary_set, &
+    public :: ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
         ui_primary_text
     public :: ui_key_pressed, ui_text_width, ui_str
     public :: ui_shortcut, ui_focus, ui_reveal

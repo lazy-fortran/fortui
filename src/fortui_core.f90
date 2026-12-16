@@ -6,7 +6,7 @@ module fortui_core
         get_default_context, set_default_context
     use fortui_input, only: input_begin_frame, input_route, input_update_pointer, input_pointer_event, &
         input_scroll, input_set_key, input_type_text, input_set_time, input_key_arrived, &
-        KEY_ESCAPE, input_apply_host, input_host_event, input_key_press, &
+        input_has_events, KEY_ESCAPE, input_apply_host, input_host_event, input_key_press, &
         input_sort_presses, input_shortcut, input_commit_chords, input_presses_wait, FOCUS_PLAIN, &
         FOCUS_CONTROL, FOCUS_RANGE, FOCUS_FIELD, FOCUS_EDITOR, FOCUS_TERMINAL
     use fortui_layout, only: layout_reset, layout_check_balance, layout_boxes
@@ -21,17 +21,30 @@ module fortui_core
     implicit none
     private
 
+    type, public :: ui_window_t
+        !! Handle to one FortUI window context (for multi-window applications).
+        type(fortui_context_t), pointer :: ctx => null()
+    end type ui_window_t
+
     interface ui_init
         !! Start FortUI with an injected backend (see also fortui_backends).
         module procedure ui_init_backend
     end interface ui_init
 
+    interface ui_window_open
+        !! Open an additional FortUI window with an injected backend.
+        module procedure ui_window_open_backend
+    end interface ui_window_open
+
     public :: ui_init, ui_init_backend, ui_shutdown, ui_frame_begin, ui_present
+    public :: ui_window_open, ui_window_open_backend, ui_window_use, ui_window_close, &
+        ui_window_alive, ui_window_should_close, ui_window_poll
     public :: ui_should_close, ui_request_quit, ui_is_initialized, ui_get_backend
     public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale
     public :: ui_time, ui_wake_after
     public :: ui_clipboard_set, ui_clipboard_text, ui_set_title, ui_waker, ui_set_window_margin
     public :: ui_set_window_size, ui_set_window_visible, ui_maximize_window, ui_open_url, ui_offer_file
+    public :: ui_pop_open_file
     public :: ui_set_window_background
     public :: ui_primary_set, ui_primary_text
     public :: ui_key_pressed, ui_text_width, ui_backend_capabilities, ui_backend_caps_t
@@ -52,8 +65,91 @@ module fortui_core
     ! The application's frame procedure while a host drives the frames.
     procedure(ui_frame_proc), pointer, save :: driven_frame => null()
     double precision, save :: appearance_checked = -1d9
+    integer, save :: open_contexts = 0
 
 contains
+
+    subroutine init_context(ctx, backend, width, height, title, target_fps, vsync, stat, &
+            theme_name, hidden)
+        !! Shared context initialization for single-window ui_init and multi-window ui_window_open.
+        type(fortui_context_t), pointer, intent(out) :: ctx
+        class(ui_backend_t), intent(in) :: backend
+        integer, intent(in) :: width, height
+        character(*), intent(in) :: title
+        integer, intent(in), optional :: target_fps
+        logical, intent(in), optional :: vsync
+        integer, intent(out), optional :: stat
+        character(*), intent(in), optional :: theme_name
+        logical, intent(in), optional :: hidden
+        character(len=:), allocatable :: wanted
+        logical :: ok
+        type(ui_backend_caps_t) :: caps
+        type(ui_window_config_t) :: config
+
+        nullify(ctx)
+        if (present(stat)) stat = 0
+
+        config%width = max(1, width)
+        config%height = max(1, height)
+        config%title = title
+        if (present(target_fps)) config%target_fps = max(0, target_fps)
+        if (present(vsync)) config%vsync = vsync
+        if (present(hidden)) config%hidden = hidden
+
+        caps = backend%capabilities()
+        if (open_contexts == 0) then
+            if (caps%host_driven) then
+                ok = .false.
+                if (present(theme_name)) call theme_select(theme_name, ok)
+                if (.not. ok) call theme_set(theme_plain())
+            else if (caps%graphical) then
+                wanted = "fluent"
+                if (present(theme_name)) wanted = theme_name
+                wanted = theme_requested(wanted)
+                call theme_select(wanted, ok)
+                if (.not. ok) then
+                    write (0, '(a)') "fortui: unknown theme '" // wanted // "' (fluent, " // &
+                        "fluent-dark, classic); using fluent"
+                    call theme_select("fluent", ok)
+                end if
+            else
+                call theme_set(theme_plain())
+            end if
+        end if
+        ctx => create_context()
+        allocate(ctx%backend, source=backend)
+        ctx%backend%config = config
+        ctx%input%width = config%width
+        ctx%input%height = config%height
+        if (.not. ctx%backend%init()) then
+            call report_error("fortui_core", "ui_init", "backend '" // &
+                ctx%backend%name() // "' could not be initialized")
+            call destroy_context(ctx)
+            nullify(ctx)
+            if (present(stat)) stat = 2
+            return
+        end if
+        ctx%backend_name = ctx%backend%name()
+        call ctx%backend%install_text_metrics()
+        if (open_contexts == 0) appearance_checked = -1d9
+        ctx%initialized = .true.
+        open_contexts = open_contexts + 1
+        call set_default_context(ctx)
+        call ctx%backend%network(ctx%net)
+    end subroutine init_context
+
+    subroutine shutdown_context(ctx)
+        !! Shared context teardown for ui_shutdown and ui_window_close.
+        type(fortui_context_t), pointer, intent(inout) :: ctx
+        if (.not. associated(ctx)) return
+        if (allocated(ctx%backend)) call ctx%backend%shutdown()
+        open_contexts = max(0, open_contexts - 1)
+        if (open_contexts == 0) then
+            call text_use_fixed_metrics()
+            call layout_reset()
+        end if
+        call destroy_context(ctx)
+    end subroutine shutdown_context
 
     subroutine ui_init_backend(backend, width, height, title, target_fps, vsync, stat, &
             theme_name, hidden)
@@ -75,63 +171,83 @@ contains
         !! Create the window hidden (ui_set_window_visible shows it), so a
         !! program can start ahead of time and appear at once later.
         logical, intent(in), optional :: hidden
-        character(len=:), allocatable :: wanted
-        logical :: ok
-        type(ui_backend_caps_t) :: caps
-
         type(fortui_context_t), pointer :: ctx
-        type(ui_window_config_t) :: config
 
-        if (present(stat)) stat = 0
         ctx => get_default_context()
         if (associated(ctx)) call ui_shutdown()
+        call init_context(ctx, backend, width, height, title, target_fps, vsync, stat, &
+            theme_name, hidden)
+    end subroutine ui_init_backend
 
-        config%width = max(1, width)
-        config%height = max(1, height)
-        config%title = title
-        if (present(target_fps)) config%target_fps = max(0, target_fps)
-        if (present(vsync)) config%vsync = vsync
-        if (present(hidden)) config%hidden = hidden
+    subroutine ui_window_open_backend(win, backend, width, height, title, target_fps, vsync, &
+            stat, theme_name, hidden)
+        !! Open a window context without closing existing windows, and make it current.
+        type(ui_window_t), intent(out) :: win
+        class(ui_backend_t), intent(in) :: backend
+        integer, intent(in) :: width, height
+        character(*), intent(in) :: title
+        integer, intent(in), optional :: target_fps
+        logical, intent(in), optional :: vsync
+        integer, intent(out), optional :: stat
+        character(*), intent(in), optional :: theme_name
+        logical, intent(in), optional :: hidden
 
-        caps = backend%capabilities()
-        if (caps%host_driven) then
-            ! The browser: a theme only when the application asks for one; else the
-            ! page keeps its own look.
-            ok = .false.
-            if (present(theme_name)) call theme_select(theme_name, ok)
-            if (.not. ok) call theme_set(theme_plain())
-        else if (caps%graphical) then
-            wanted = "fluent"
-            if (present(theme_name)) wanted = theme_name
-            wanted = theme_requested(wanted)
-            call theme_select(wanted, ok)
-            if (.not. ok) then
-                write (0, '(a)') "fortui: unknown theme '" // wanted // "' (fluent, " // &
-                    "fluent-dark, classic); using fluent"
-                call theme_select("fluent", ok)
-            end if
-        else
-            call theme_set(theme_plain())
-        end if
-        ctx => create_context()
-        allocate(ctx%backend, source=backend)
-        ctx%backend%config = config
-        ctx%input%width = config%width
-        ctx%input%height = config%height
-        if (.not. ctx%backend%init()) then
-            call report_error("fortui_core", "ui_init", "backend '" // &
-                ctx%backend%name() // "' could not be initialized")
-            call destroy_context(ctx)
-            if (present(stat)) stat = 2
+        call init_context(win%ctx, backend, width, height, title, target_fps, vsync, stat, &
+            theme_name, hidden)
+    end subroutine ui_window_open_backend
+
+    subroutine ui_window_use(win)
+        !! Select `win` as the current FortUI context for subsequent UI calls.
+        type(ui_window_t), intent(in) :: win
+        if (associated(win%ctx)) call set_default_context(win%ctx)
+    end subroutine ui_window_use
+
+    subroutine ui_window_close(win)
+        !! Shut down and release one window context.
+        type(ui_window_t), intent(inout) :: win
+        call shutdown_context(win%ctx)
+    end subroutine ui_window_close
+
+    logical function ui_window_alive(win)
+        type(ui_window_t), intent(in) :: win
+        ui_window_alive = associated(win%ctx)
+        if (ui_window_alive) ui_window_alive = win%ctx%initialized
+    end function ui_window_alive
+
+    logical function ui_window_should_close(win)
+        type(ui_window_t), intent(in) :: win
+        ui_window_should_close = .true.
+        if (.not. ui_window_alive(win)) return
+        ui_window_should_close = win%ctx%should_quit .or. win%ctx%backend%should_close()
+    end function ui_window_should_close
+
+    logical function ui_window_poll(win, wait) result(ready)
+        !! Poll one window's backend; returns .true. when the window has events,
+        !! needs a frame, or was asked to close. When .true., the polled input is
+        !! held for the next ui_frame_begin on `win`.
+        type(ui_window_t), intent(inout) :: win
+        logical, intent(in), optional :: wait
+        type(fortui_context_t), pointer :: ctx
+        logical :: do_wait, due
+        ready = .false.
+        if (.not. ui_window_alive(win)) return
+        ctx => win%ctx
+        call set_default_context(ctx)
+        if (ctx%polled) then
+            ready = .true.
             return
         end if
-        ctx%backend_name = ctx%backend%name()
-        call ctx%backend%install_text_metrics()
-        appearance_checked = -1d9
-        ctx%initialized = .true.
-        call set_default_context(ctx)
-        call ctx%backend%network(ctx%net)
-    end subroutine ui_init_backend
+        do_wait = .false.
+        if (present(wait)) do_wait = wait
+        call input_begin_frame(ctx%input)
+        call ctx%backend%poll(ctx%input, do_wait)
+        due = ctx%wake_at >= 0d0 .and. ui_time() >= ctx%wake_at
+        ready = ctx%frame_count == 0 .or. input_has_events(ctx%input) .or. &
+            ctx%continuous .or. ctx%frame_requested .or. ctx%followup .or. &
+            .not. ctx%wait_next .or. due .or. ctx%should_quit .or. &
+            ctx%backend%should_close()
+        if (ready) ctx%polled = .true.
+    end function ui_window_poll
 
     subroutine ui_set_theme(name, stat)
         !! Switch to the built-in theme `name` at run time (fluent, fluent-dark,
@@ -173,8 +289,11 @@ contains
             return
         end if
 
-        call input_begin_frame(ctx%input)
-        call ctx%backend%poll(ctx%input, ctx%wait_next)
+        if (.not. ctx%polled) then
+            call input_begin_frame(ctx%input)
+            call ctx%backend%poll(ctx%input, ctx%wait_next)
+        end if
+        ctx%polled = .false.
         ! Synthetic events (automation/tests) are normalized input for any backend.
         call apply_injected(ctx)
 
@@ -638,6 +757,16 @@ contains
         if (ctx%initialized) call ctx%backend%set_window_visible(visible)
     end subroutine ui_set_window_visible
 
+    function ui_pop_open_file() result(path)
+        !! Next file path handed to the app by the OS (e.g. Finder/Dock open), or "".
+        character(len=:), allocatable :: path
+        type(fortui_context_t), pointer :: ctx
+        path = ""
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        if (ctx%initialized) path = ctx%backend%pop_open_file()
+    end function ui_pop_open_file
+
     subroutine ui_set_title(title)
         !! The window title (the terminal's title on a terminal host).
         character(*), intent(in) :: title
@@ -683,10 +812,7 @@ contains
         ! A host-driven application keeps running after ui_run returned.
         if (associated(driven_frame)) return
 
-        if (allocated(ctx%backend)) call ctx%backend%shutdown()
-        call text_use_fixed_metrics()
-        call layout_reset()
-        call destroy_context(ctx)
+        call shutdown_context(ctx)
     end subroutine ui_shutdown
 
     logical function ui_is_initialized()

@@ -44,6 +44,7 @@ module fortui_context
     type, public :: fortui_context_t
         logical :: initialized = .false.
         logical :: in_frame = .false.
+        logical :: polled = .false.
         logical :: should_quit = .false.
         ! Free space around the window's content; negative: the theme's.
         real :: window_margin = -1.0
