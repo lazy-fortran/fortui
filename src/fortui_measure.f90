@@ -158,7 +158,9 @@ contains
         end if
         ascent = real(faces(k)%font%ascent) * size / real(REF_PX)
         descent = real(abs(faces(k)%font%descent)) * size / real(REF_PX)
-        height = max(real(faces(k)%font%height), real(faces(k)%font%ascent - &
+        ! with the line gap, as Word spaces single lines (Times New Roman and
+        ! Arial at 1.15 times their size)
+        height = max(real(faces(k)%font%line_skip), real(faces(k)%font%ascent - &
             faces(k)%font%descent)) * size / real(REF_PX)
     end subroutine ui_font_metrics
 
