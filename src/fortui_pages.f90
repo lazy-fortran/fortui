@@ -13,7 +13,8 @@ module fortui_pages
     !!     end do
     !!     call page_view_end(pv)
     use iso_fortran_env, only: int32
-    use fortui_frame, only: canvas_view_t
+    use fortui_frame, only: canvas_view_t, UI_CURSOR_TEXT
+    use fortui_core, only: ui_set_cursor
     use fortui_canvas, only: canvas_events_t
     use fortui_widgets, only: canvas_begin, canvas_end, canvas_rect
     use fortui_input, only: MOD_CTRL, MOD_META, MOD_PRIMARY
@@ -38,6 +39,8 @@ module fortui_pages
         ! The press, drag and release of this frame are in `events`.
         integer :: pointer_page = 0
         real :: pointer_x = 0.0, pointer_y = 0.0
+        ! True when the pointer lies inside a page's rectangle (not the workspace).
+        logical :: pointer_on_page = .false.
         ! The view's size in logical pixels, from the last frame.
         real :: width = 800.0, height = 600.0
         real, allocatable :: top(:), w(:), h(:)
@@ -107,6 +110,7 @@ contains
             end do
         end if
         pv%pointer_page = 0
+        pv%pointer_on_page = .false.
         if (pv%events%hovered .or. pv%events%captured) then
             wx = (pv%events%local_x - pv%view%pan_x) / pv%view%zoom
             wy = (pv%events%local_y - pv%view%pan_y) / pv%view%zoom
@@ -119,7 +123,13 @@ contains
                 k = pv%pointer_page
                 pv%pointer_x = min(max(wx, 0.0), pv%w(k))
                 pv%pointer_y = min(max(wy - pv%top(k), 0.0), pv%h(k))
+                pv%pointer_on_page = pv%events%hovered .and. wx >= 0.0 .and. wx <= pv%w(k) .and. &
+                    wy >= pv%top(k) .and. wy <= pv%top(k) + pv%h(k)
             end if
+        end if
+        if (present(keyboard)) then
+            if (keyboard .and. (pv%pointer_on_page .or. pv%events%captured)) &
+                call ui_set_cursor(UI_CURSOR_TEXT)
         end if
         pv%first = pv%count + 1
         pv%last = 0

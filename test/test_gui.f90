@@ -12,7 +12,7 @@ program test_gui
     use iso_c_binding
     use iso_fortran_env, only: int8, int32
     use fortui
-    use fortui_gui, only: gui_backend_t, gui_read_pixels, gui_inject, gui_is_available
+    use fortui_gui, only: gui_backend_t, gui_read_pixels, gui_inject, gui_is_available, gui_frame_cursor
     use fortui_context, only: fortui_context_t, get_default_context
     use fortwin, only: win_event_t, WIN_EV_MOTION, WIN_EV_BUTTON_DOWN, WIN_EV_BUTTON_UP
     implicit none
@@ -31,6 +31,7 @@ program test_gui
     call test_startup_frame()
     call test_failed_window_render()
     call test_keep_open()
+    call test_cursor()
 
     if (failures > 0) then
         print '(i0,a)', failures, " gui checks failed"
@@ -48,6 +49,24 @@ contains
         call b%keep_open()
         call check(.not. b%should_close(), "a close request withdrawn")
     end subroutine test_keep_open
+
+    subroutine test_cursor()
+        !! Automatic cursor from hovered controls and explicit ui_set_cursor.
+        use fortui_frame, only: ui_frame_t, UI_TEXT_INPUT, UI_LINK, UI_BUTTON
+        type(ui_frame_t) :: f
+        call f%reset()
+        call check(gui_frame_cursor(f) == UI_CURSOR_DEFAULT, "empty frame uses default cursor")
+        f%count = 1
+        f%nodes(1)%kind = UI_TEXT_INPUT
+        f%nodes(1)%hovered = .true.
+        call check(gui_frame_cursor(f) == UI_CURSOR_TEXT, "hovered text input uses text cursor")
+        f%nodes(1)%kind = UI_LINK
+        call check(gui_frame_cursor(f) == UI_CURSOR_POINTER, "hovered link uses pointer cursor")
+        f%nodes(1)%kind = UI_BUTTON
+        call check(gui_frame_cursor(f) == UI_CURSOR_DEFAULT, "hovered button uses default cursor")
+        f%cursor = UI_CURSOR_TEXT
+        call check(gui_frame_cursor(f) == UI_CURSOR_TEXT, "explicit cursor overrides automatic")
+    end subroutine test_cursor
 
     subroutine check(ok, what)
         logical, intent(in) :: ok
