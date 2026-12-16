@@ -18,7 +18,8 @@ module fortui_gui
     use fortui_net_transport, only: net_transport_t
     use fortui_net_posix, only: posix_transport
     use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, LAYER_POINTS, LAYER_IMAGE, LAYER_CELLS, LAYER_MESH, &
-        CELL_UNDERLINE, CELL_STRIKE, CELL_CONT, CELL_WIDE, CELL_CURSOR, CELL_BAR
+        CELL_UNDERLINE, CELL_STRIKE, CELL_CONT, CELL_WIDE, CELL_CURSOR, CELL_BAR, &
+        UI_TEXT_INPUT, UI_TEXT_AREA, UI_LINK
     use fortui_canvas, only: canvas_layer_t, canvas_store_t
     use fortui_mesh, only: canvas_camera_t, mesh_raster
     use fortui_input, only: input_state_t, input_update_pointer, input_scroll, input_pinch, &
@@ -35,11 +36,12 @@ module fortui_gui
     use fortui_error, only: report_error
     use fortwin, only: window_t, win_event_t, win_open, win_close, win_next_event, win_wait, &
         win_wake, win_set_title, win_set_size, win_set_visible, win_set_background, &
-        win_maximize, &
+        win_maximize, win_set_cursor, &
         win_clipboard_set, win_clipboard_get, win_primary_set, win_primary_get, win_flush, &
         win_mods_down, win_time, win_native_handle, WIN_EV_CLOSE, WIN_EV_RESIZE, WIN_EV_EXPOSE, WIN_EV_MOTION, &
         WIN_EV_BUTTON_DOWN, WIN_EV_BUTTON_UP, WIN_EV_WHEEL, WIN_EV_PINCH, WIN_EV_KEY_DOWN, WIN_EV_TEXT, &
-        WIN_EV_LEAVE, WIN_MOD_SHIFT, WIN_MOD_CTRL, WIN_MOD_ALT, WIN_MOD_META
+        WIN_EV_LEAVE, WIN_MOD_SHIFT, WIN_MOD_CTRL, WIN_MOD_ALT, WIN_MOD_META, &
+        WIN_CURSOR_DEFAULT, WIN_CURSOR_TEXT, WIN_CURSOR_POINTER
     use fortwin, only: win_present_pixels, win_pop_open_file
     use fortwin_keys, only: WIN_KEY_NONE, WIN_KEY_ENTER, WIN_KEY_ESCAPE, WIN_KEY_BACKSPACE, &
         WIN_KEY_TAB, WIN_KEY_SPACE, WIN_KEY_DELETE, WIN_KEY_RIGHT, WIN_KEY_LEFT, WIN_KEY_DOWN, &
@@ -58,7 +60,7 @@ module fortui_gui
     implicit none
     private
 
-    public :: gui_backend_t, gui_is_available, gui_read_pixels, gui_inject
+    public :: gui_backend_t, gui_is_available, gui_read_pixels, gui_inject, gui_frame_cursor
 
     integer, parameter :: ATLAS = 1024 ! side of an atlas page in pixels
     integer, parameter :: MAX_SLOTS = 256
@@ -1410,9 +1412,48 @@ contains
                 self%show_pending = .false.
                 call win_set_visible(self%win, .true.)
             end if
+            call win_set_cursor(self%win, gui_frame_cursor(frame))
             call win_flush(self%win)
         end if
     end subroutine gb_present
+
+    integer function gui_frame_cursor(frame) result(kind)
+        !! Pointer shape for `frame`: explicit ui_set_cursor, else derived from
+        !! the active or hovered widget.
+        type(ui_frame_t), intent(in) :: frame
+        integer :: k
+        if (frame%cursor >= 0) then
+            kind = frame%cursor
+            return
+        end if
+        kind = WIN_CURSOR_DEFAULT
+        do k = frame%count, 1, -1
+            if (frame%nodes(k)%disabled) cycle
+            if (frame%nodes(k)%active) then
+                kind = node_cursor(frame%nodes(k)%kind)
+                return
+            end if
+        end do
+        do k = frame%count, 1, -1
+            if (frame%nodes(k)%disabled) cycle
+            if (frame%nodes(k)%hovered) then
+                kind = node_cursor(frame%nodes(k)%kind)
+                return
+            end if
+        end do
+    contains
+        integer function node_cursor(node_kind) result(c)
+            integer, intent(in) :: node_kind
+            select case (node_kind)
+            case (UI_TEXT_INPUT, UI_TEXT_AREA)
+                c = WIN_CURSOR_TEXT
+            case (UI_LINK)
+                c = WIN_CURSOR_POINTER
+            case default
+                c = WIN_CURSOR_DEFAULT
+            end select
+        end function node_cursor
+    end function gui_frame_cursor
 
     subroutine record(self, frame, store, k)
         !! One display-list command into the frame's batches.

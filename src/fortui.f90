@@ -10,6 +10,7 @@ module fortui
         ui_window_should_close, ui_window_poll, ui_window_keep_open, &
         ui_should_close, ui_request_quit, ui_is_initialized, ui_get_backend, &
         ui_request_frame, ui_set_continuous, ui_window_size, ui_scale, ui_key_pressed, &
+        ui_set_cursor, &
         ui_time, ui_wake_after, ui_shortcut, ui_clipboard_set, ui_clipboard_text, ui_set_title, &
         ui_waker, ui_set_window_margin, ui_set_window_size, ui_set_window_visible, &
         ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
@@ -48,7 +49,9 @@ module fortui
         UI_TONE_KEYWORD, UI_TONE_STRING, UI_TONE_COMMENT, UI_TONE_NUMBER, UI_TONE_TYPE, &
         UI_TONE_PREPROC, UI_TONE_ADDED, UI_TONE_REMOVED, UI_TONE_HUNK, UI_TONE_LINK, &
         UI_TONE_STRONG, UI_TONE_EMPHASIS, UI_TONE_ATTENTION, UI_EMPHASIS_NORMAL, &
-        UI_EMPHASIS_PRIMARY, UI_EMPHASIS_QUIET
+        UI_EMPHASIS_PRIMARY, UI_EMPHASIS_QUIET, &
+        UI_CURSOR_DEFAULT, UI_CURSOR_TEXT, UI_CURSOR_POINTER, UI_CURSOR_CROSSHAIR, &
+        UI_CURSOR_MOVE, UI_CURSOR_RESIZE_EW, UI_CURSOR_RESIZE_NS
     use fortui_text, only: ui_str
     use fortui_input, only: POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH
     use fortui_input, only: KEY_ENTER, KEY_ESCAPE, KEY_TAB, KEY_BACKSPACE, KEY_DELETE, &
@@ -75,7 +78,7 @@ module fortui
     public :: ui_run, ui_run_step, ui_frame_proc, ui_set_theme, ui_theme_name
     public :: ui_request_quit, ui_is_initialized, ui_get_backend
     public :: ui_backend_capabilities, ui_backend_caps_t, ui_backend_description
-    public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale
+    public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale, ui_set_cursor
     public :: ui_time, ui_wake_after, ui_clipboard_set, ui_clipboard_text, ui_set_title, ui_waker
     public :: ui_set_window_margin, ui_set_window_size, ui_set_window_visible
     public :: ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
@@ -103,6 +106,8 @@ module fortui
     public :: UI_TONE_PREPROC, UI_TONE_ADDED, UI_TONE_REMOVED, UI_TONE_HUNK, UI_TONE_LINK
     public :: UI_TONE_STRONG, UI_TONE_EMPHASIS, UI_TONE_ATTENTION
     public :: UI_EMPHASIS_NORMAL, UI_EMPHASIS_PRIMARY, UI_EMPHASIS_QUIET
+    public :: UI_CURSOR_DEFAULT, UI_CURSOR_TEXT, UI_CURSOR_POINTER, UI_CURSOR_CROSSHAIR, &
+        UI_CURSOR_MOVE, UI_CURSOR_RESIZE_EW, UI_CURSOR_RESIZE_NS
     public :: KEY_ENTER, KEY_ESCAPE, KEY_TAB, KEY_BACKSPACE, KEY_DELETE, KEY_HOME
     public :: KEY_END, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN
     public :: KEY_PAGE_UP, KEY_PAGE_DOWN, KEY_SPACE, KEY_INSERT, KEY_F1, KEY_F12

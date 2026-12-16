@@ -79,6 +79,12 @@ module fortui_frame
     ! Width that fills the remaining space of the current container.
     real, parameter, public :: UI_FILL = -1.0
 
+    ! Pointer shapes: default arrow, text I-beam, pointing hand, crosshair,
+    ! move, horizontal/vertical resize.
+    integer, parameter, public :: UI_CURSOR_DEFAULT = 0, UI_CURSOR_TEXT = 1, &
+        UI_CURSOR_POINTER = 2, UI_CURSOR_CROSSHAIR = 3, UI_CURSOR_MOVE = 4, &
+        UI_CURSOR_RESIZE_EW = 5, UI_CURSOR_RESIZE_NS = 6
+
 
     type, public :: canvas_view_t
         !! Canvas transform: local = world * zoom + pan (logical units from canvas origin).
@@ -219,6 +225,8 @@ module fortui_frame
         character(len=32) :: hint_keys(24) = ""
         character(len=40) :: hint_labels(24) = ""
         integer :: hint_count = 0
+        ! Explicit pointer shape requested this frame (UI_CURSOR_*; -1: automatic).
+        integer :: cursor = -1
     contains
         procedure :: reset => frame_reset
         procedure :: append => frame_append
@@ -310,6 +318,7 @@ contains
         self%run_count = 0
         self%rect_count = 0
         self%hint_count = 0
+        self%cursor = -1
         self%buckets = 0
     end subroutine frame_reset
 

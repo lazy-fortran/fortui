@@ -40,7 +40,7 @@ module fortui_core
     public :: ui_window_open, ui_window_open_backend, ui_window_use, ui_window_close, &
         ui_window_alive, ui_window_should_close, ui_window_poll, ui_window_keep_open
     public :: ui_should_close, ui_request_quit, ui_is_initialized, ui_get_backend
-    public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale
+    public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale, ui_set_cursor
     public :: ui_time, ui_wake_after
     public :: ui_clipboard_set, ui_clipboard_text, ui_set_title, ui_waker, ui_set_window_margin
     public :: ui_set_window_size, ui_set_window_visible, ui_maximize_window, ui_open_url, ui_offer_file
@@ -436,6 +436,15 @@ contains
         ctx => get_default_context()
         if (associated(ctx)) ctx%continuous = enabled
     end subroutine ui_set_continuous
+
+    subroutine ui_set_cursor(kind)
+        !! Pointer shape for the current frame (UI_CURSOR_*). Without a call,
+        !! the host chooses the shape from the hovered or active control.
+        integer, intent(in) :: kind
+        type(fortui_context_t), pointer :: ctx
+        ctx => get_default_context()
+        if (associated(ctx)) ctx%current_frame%cursor = kind
+    end subroutine ui_set_cursor
 
     logical function ui_key_pressed(key) result(pressed)
         !! Application shortcut query: `key` (KEY_*) arrived in the current frame and
