@@ -21,7 +21,7 @@ module fortui_gui
         CELL_UNDERLINE, CELL_STRIKE, CELL_CONT, CELL_WIDE, CELL_CURSOR, CELL_BAR
     use fortui_canvas, only: canvas_layer_t, canvas_store_t
     use fortui_mesh, only: canvas_camera_t, mesh_raster
-    use fortui_input, only: input_state_t, input_update_pointer, input_scroll, &
+    use fortui_input, only: input_state_t, input_update_pointer, input_scroll, input_pinch, &
         input_type_text, input_set_time, input_key_press, KEY_NONE, &
         KEY_ENTER, KEY_ESCAPE, KEY_TAB, KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, &
         KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_PAGE_UP, &
@@ -38,9 +38,9 @@ module fortui_gui
         win_maximize, &
         win_clipboard_set, win_clipboard_get, win_primary_set, win_primary_get, win_flush, &
         win_mods_down, win_time, win_native_handle, WIN_EV_CLOSE, WIN_EV_RESIZE, WIN_EV_EXPOSE, WIN_EV_MOTION, &
-        WIN_EV_BUTTON_DOWN, WIN_EV_BUTTON_UP, WIN_EV_WHEEL, WIN_EV_KEY_DOWN, WIN_EV_TEXT, &
+        WIN_EV_BUTTON_DOWN, WIN_EV_BUTTON_UP, WIN_EV_WHEEL, WIN_EV_PINCH, WIN_EV_KEY_DOWN, WIN_EV_TEXT, &
         WIN_EV_LEAVE, WIN_MOD_SHIFT, WIN_MOD_CTRL, WIN_MOD_ALT, WIN_MOD_META
-    use fortwin, only: win_present_pixels
+    use fortwin, only: win_present_pixels, win_pop_open_file
     use fortwin_keys, only: WIN_KEY_NONE, WIN_KEY_ENTER, WIN_KEY_ESCAPE, WIN_KEY_BACKSPACE, &
         WIN_KEY_TAB, WIN_KEY_SPACE, WIN_KEY_DELETE, WIN_KEY_RIGHT, WIN_KEY_LEFT, WIN_KEY_DOWN, &
         WIN_KEY_UP, WIN_KEY_HOME, WIN_KEY_END, WIN_KEY_PAGE_UP, WIN_KEY_PAGE_DOWN, &
@@ -61,6 +61,7 @@ module fortui_gui
     public :: gui_backend_t, gui_is_available, gui_read_pixels, gui_inject
 
     integer, parameter :: ATLAS = 1024 ! side of an atlas page in pixels
+    integer, parameter :: MAX_SLOTS = 256
     character(len=*), parameter :: FALLBACK_FAMILIES(3) = [character(len=20) :: &
         "DejaVu Sans Mono", "Noto Sans Symbols 2", "Noto Color Emoji"]
 
@@ -72,8 +73,6 @@ module fortui_gui
         logical :: bold = .false., italic = .false.
         ! Slots are reused; the epoch tells a glyph of an earlier occupant apart.
         integer :: epoch = 0
-        ! Atlas entries of code points 0..255 drawn so far (0: not yet).
-        integer :: glyph_of(0:255) = 0
         type(font_t) :: font
         type(font_t) :: fallback(3)
         logical :: has_fallback(3) = .false., tried_fallback(3) = .false.
@@ -130,6 +129,12 @@ module fortui_gui
         type(gpu_layer_t), allocatable :: layers(:)
         type(glyph_entry_t), allocatable :: glyphs(:)
         integer :: nglyphs = 0
+        ! Per-backend atlas lookup for code points 0..255 per font slot.
+        integer :: glyph_of(0:255, MAX_SLOTS) = 0
+        integer :: slot_epochs(MAX_SLOTS) = -1
+        ! Smooth zooming: reuse cached glyph atlases while zoom changes, then sharpen.
+        real :: last_run_z = -1.0
+        double precision :: zoom_settled_at = -1d0
         type(page_t), allocatable :: pages(:)
         integer :: npages = 0
         type(win_event_t), allocatable :: queue(:)
@@ -161,13 +166,14 @@ module fortui_gui
         procedure :: set_window_visible => gb_set_window_visible
         procedure :: maximize_window => gb_maximize_window
         procedure :: open_url => gb_open_url
+        procedure :: pop_open_file => gb_pop_open_file
         procedure :: primary_set => gb_primary_set
         procedure :: primary_get => gb_primary_get
     end type gui_backend_t
 
-    ! Fonts, shared with text measurement (one backend at a time).
-    type(face_slot_t), save, target :: slots(64)
-    integer, save :: nslots = 0, slot_epoch = 0
+    ! Fonts, shared with text measurement across active GUI windows.
+    type(face_slot_t), save, target :: slots(MAX_SLOTS)
+    integer, save :: nslots = 0, slot_epoch = 0, active_backends = 0
     integer, parameter :: FACE_RUN = -1
     character(len=192), save :: slots_theme = ""
     real, save :: px_scale = 1.0
@@ -312,6 +318,8 @@ contains
         self%nqueue = 0
         self%redraw = .false.
         self%retry_delay = 0.0
+        self%last_run_z = -1.0
+        self%zoom_settled_at = -1d0
         allocate(self%dev)
         if (self%offscreen) then
             self%pw = max(1, self%config%width)
@@ -345,6 +353,7 @@ contains
         allocate (self%layers(8), self%glyphs(4096), self%pages(4), self%queue(256))
         call gfx_list_reset(self%list, self%pw, self%ph, [0.0, 0.0, 0.0, 1.0])
         self%active = .true.
+        active_backends = active_backends + 1
         gb_init = .true.
     end function gb_init
 
@@ -372,9 +381,12 @@ contains
         self%active = .false.
         self%cpu = gfx_cpu_t()
         deallocate(self%layers, self%glyphs, self%pages, self%queue)
-        nslots = 0
-        slot_epoch = slot_epoch + 1
-        measuring = .false.
+        active_backends = max(0, active_backends - 1)
+        if (active_backends == 0) then
+            nslots = 0
+            slot_epoch = slot_epoch + 1
+            measuring = .false.
+        end if
     end subroutine gb_shutdown
 
     logical function gb_should_close(self)
@@ -445,15 +457,28 @@ contains
     end subroutine gb_maximize_window
 
     subroutine gb_open_url(self, url)
-        !! The desktop's handler (xdg-open), not waited for.
+        !! The desktop's handler (open on macOS, xdg-open elsewhere), not waited for.
         class(gui_backend_t), intent(inout) :: self
         character(*), intent(in) :: url
         integer :: st
         if (self%offscreen) return
         if (index(url, "'") > 0) return
+#ifdef __APPLE__
+        call execute_command_line("open '" // url // "' >/dev/null 2>&1 &", wait=.false., &
+            exitstat=st)
+#else
         call execute_command_line("xdg-open '" // url // "' >/dev/null 2>&1 &", wait=.false., &
             exitstat=st)
+#endif
     end subroutine gb_open_url
+
+    function gb_pop_open_file(self) result(path)
+        class(gui_backend_t), intent(inout) :: self
+        character(len=:), allocatable :: path
+        path = ""
+        if (.not. self%active .or. self%offscreen) return
+        path = win_pop_open_file()
+    end function gb_pop_open_file
 
     function gb_waker(self) result(fn)
         class(gui_backend_t), intent(in) :: self
@@ -471,11 +496,17 @@ contains
         type(input_state_t), intent(inout) :: input
         logical, intent(in) :: wait
         type(win_event_t) :: ev
-        real :: timeout
+        real :: timeout, rem
+        double precision :: now
         logical :: file_ready
         integer :: previous_status
         if (.not. self%active) return
-        call input_set_time(input, real(win_time(), kind(1.0d0)))
+        now = real(win_time(), kind(1.0d0))
+        call input_set_time(input, now)
+        if (self%zoom_settled_at > 0d0 .and. now >= self%zoom_settled_at) then
+            self%zoom_settled_at = -1d0
+            self%redraw = .true.
+        end if
         if (c_associated(self%gpu_start)) then
             if (gpu_start_ready(self%gpu_start) /= 0) then
                 self%gpu = gpu_start_finish(self%gpu_start)
@@ -519,12 +550,22 @@ contains
                     if (timeout < 0.0) timeout = 0.01
                     timeout = min(timeout, 0.01)
                 end if
+                if (self%zoom_settled_at > 0d0) then
+                    rem = real(max(0d0, self%zoom_settled_at - now))
+                    if (timeout < 0.0) timeout = rem
+                    timeout = min(timeout, rem)
+                end if
                 self%waits = self%waits + 1
                 call win_wait(self%win, timeout)
                 do while (win_next_event(self%win, ev))
                     call enqueue(self, ev)
                 end do
-                call input_set_time(input, real(win_time(), kind(1.0d0)))
+                now = real(win_time(), kind(1.0d0))
+                call input_set_time(input, now)
+                if (self%zoom_settled_at > 0d0 .and. now >= self%zoom_settled_at) then
+                    self%zoom_settled_at = -1d0
+                    self%redraw = .true.
+                end if
             end if
         end if
         call apply_events(self, input)
@@ -539,6 +580,7 @@ contains
         input%width = max(1, nint(real(self%pw) / self%scale))
         input%height = max(1, nint(real(self%ph) / self%scale))
         input%scale = self%scale
+        px_scale = self%scale
     end subroutine gb_poll
 
     subroutine enqueue(self, ev)
@@ -565,6 +607,8 @@ contains
                 case (WIN_EV_RESIZE)
                     self%pw = max(1, self%win%width)
                     self%ph = max(1, self%win%height)
+                    if (self%win%scale > 0.0) self%scale = self%win%scale
+                    px_scale = self%scale
                     if (self%gpu) call gpu_resize(self%dev, self%pw, self%ph)
                     input%resized = .true.
                 case (WIN_EV_EXPOSE)
@@ -587,8 +631,15 @@ contains
                     if (.not. self%pointer_down) call input_update_pointer(input, -1.0, -1.0, &
                         .false.)
                 case (WIN_EV_WHEEL)
-                    if (abs(ev%wheel_y) > 0.0) call input_scroll(input, nint(sign(1.0, &
-                        ev%wheel_y)), ev%wheel_y)
+                    call input_update_pointer(input, ev%x / self%scale, ev%y / self%scale, &
+                        self%pointer_down)
+                    if (abs(ev%wheel_y) > 0.0 .or. abs(ev%wheel_x) > 0.0) &
+                        call input_scroll(input, merge(nint(sign(1.0, ev%wheel_y)), 0, &
+                            abs(ev%wheel_y) > 0.0), ev%wheel_y, ev%wheel_x)
+                case (WIN_EV_PINCH)
+                    call input_update_pointer(input, ev%x / self%scale, ev%y / self%scale, &
+                        self%pointer_down)
+                    call input_pinch(input, ev%x / self%scale, ev%y / self%scale, ev%pinch)
                 case (WIN_EV_KEY_DOWN)
                     call key_event(input, ev)
                 case (WIN_EV_TEXT)
@@ -786,45 +837,90 @@ contains
         slots(k)%ascent = slots(k)%font%ascent
     end function run_slot
 
-    subroutine add_glyphs(self, str, x, base, slot, colour, width)
-        !! Glyph quads of `str` with the pen starting at x on baseline `base`;
-        !! `width` is the advance drawn, in pixels.
+    integer function run_slot_near(family, bold, italic, exact_px) result(k)
+        !! During an active zoom gesture, reuse the closest already-open font
+        !! slot for (family, bold, italic) within 2x of `exact_px` so glyphs
+        !! scale smoothly without wobbling or re-rasterizing every pixel step.
+        character(*), intent(in) :: family
+        logical, intent(in) :: bold, italic
+        real, intent(in) :: exact_px
+        integer :: j, best
+        real :: ratio, score, best_score
+        best = 0
+        best_score = huge(1.0)
+        do j = 1, nslots
+            if (slots(j)%face /= FACE_RUN .or. .not. slots(j)%ok) cycle
+            if (slots(j)%family /= family .or. (slots(j)%bold .neqv. bold) .or. &
+                (slots(j)%italic .neqv. italic)) cycle
+            ratio = exact_px / real(max(1, slots(j)%px))
+            if (ratio < 0.5 .or. ratio > 2.0) cycle
+            score = abs(log(ratio))
+            if (slots(j)%px < nint(exact_px)) score = score + 0.05
+            if (score < best_score) then
+                best_score = score
+                best = j
+            end if
+        end do
+        if (best > 0) then
+            k = best
+        else
+            k = run_slot(family, bold, italic, max(3, nint(exact_px)))
+        end if
+    end function run_slot_near
+
+    subroutine add_glyphs(self, str, x, base_f, slot, exact_px, smooth, colour, width)
+        !! Glyph quads of `str` with the pen starting at x on baseline `base_f`;
+        !! `width` is the advance drawn, in pixels. When `smooth` is set (or
+        !! `exact_px` differs materially from the slot's rasterized size), quads
+        !! scale continuously with bilinear filtering so zooming never wobbles.
         type(gui_backend_t), intent(inout) :: self
         character(*), intent(in) :: str
-        real, intent(in) :: x
-        integer, intent(in) :: base, slot
+        real, intent(in) :: x, base_f, exact_px
+        integer, intent(in) :: slot
+        logical, intent(in) :: smooth
         integer(int32), intent(in) :: colour
         real, intent(out) :: width
-        integer :: pos, cp, g, pen, pen26, adv26, left, w
-        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4)
+        integer :: pos, cp, g, pen26, adv26, left, w, base_i
+        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4), ratio, pen_f
+        logical :: use_linear
         call unpack(colour, c)
         white = [1.0, 1.0, 1.0, c(4)]
+        ratio = exact_px / real(max(1, slots(slot)%px))
+        use_linear = smooth .or. abs(ratio - 1.0) > 0.02
+        base_i = nint(base_f)
         pen26 = 0
         pos = 1
         do while (pos <= len(str))
             cp = next_codepoint(str, pos)
             g = glyph_index(self, slot, cp)
             call layout_metrics(slot, cp, adv26, left, w)
-            pen = nint(x) + floor26(pen26)
+            pen_f = x + (real(pen26) / 64.0) * ratio
             associate (e => self%glyphs(g))
                 if (e%page > 0) then
-                    x0 = real(pen + e%left)
-                    y0 = real(base - e%top)
-                    x1 = x0 + real(e%w)
-                    y1 = y0 + real(e%h)
+                    if (use_linear) then
+                        x0 = pen_f + real(e%left) * ratio
+                        y0 = base_f - real(e%top) * ratio
+                        x1 = x0 + real(e%w) * ratio
+                        y1 = y0 + real(e%h) * ratio
+                    else
+                        x0 = real(nint(pen_f) + e%left)
+                        y0 = real(base_i - e%top)
+                        x1 = x0 + real(e%w)
+                        y1 = y0 + real(e%h)
+                    end if
                     u0 = real(e%x) / ATLAS
                     v0 = real(e%y) / ATLAS
                     u1 = real(e%x + e%w) / ATLAS
                     v1 = real(e%y + e%h) / ATLAS
-                    call gfx_add_quad(self%list, self%clip, self%pages(e%page)%texture, .false., &
-                        reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4]), &
+                    call gfx_add_quad(self%list, self%clip, self%pages(e%page)%texture, &
+                        use_linear, reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4]), &
                         reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), &
                         merge(white, c, e%colour))
                 end if
             end associate
             pen26 = pen26 + adv26
         end do
-        width = real(pen26) / 64.0
+        width = (real(pen26) / 64.0) * ratio
     end subroutine add_glyphs
 
     subroutine record_rects(self, frame, node, ox, oy, z)
@@ -851,25 +947,39 @@ contains
         type(ui_frame_t), intent(in) :: frame
         type(ui_node_t), intent(in) :: node
         real, intent(in) :: ox, oy, z
-        integer :: j, slot, px, base
-        real :: c(4), width, thick
+        integer :: j, slot
+        real :: c(4), width, thick, exact_px, base_f
+        double precision :: now
+        logical :: zooming
+        now = real(win_time(), kind(1.0d0))
+        if (self%last_run_z > 0.0 .and. abs(z - self%last_run_z) > 1.0e-4 * max(1.0, z)) then
+            self%zoom_settled_at = now + 0.12d0
+        end if
+        self%last_run_z = z
+        zooming = self%zoom_settled_at > 0d0 .and. now < self%zoom_settled_at
         do j = node%run_first, node%run_first + node%run_count - 1
             associate (r => frame%runs(j))
-                px = nint(r%size * z)
-                if (px < 3) cycle
-                base = nint(oy + r%y * z)
-                if (real(base) + px < real(self%clip(2)) .or. &
-                    real(base) - 2 * px > real(self%clip(2) + self%clip(4))) cycle
-                slot = run_slot(r%family, r%bold, r%italic, px)
+                exact_px = r%size * z
+                if (exact_px < 3.0) cycle
+                base_f = oy + r%y * z
+                if (base_f + exact_px < real(self%clip(2)) .or. &
+                    base_f - 2.0 * exact_px > real(self%clip(2) + self%clip(4))) cycle
+                if (zooming) then
+                    slot = run_slot_near(r%family, r%bold, r%italic, exact_px)
+                else
+                    slot = run_slot(r%family, r%bold, r%italic, nint(exact_px))
+                end if
                 if (slot == 0) cycle
-                call add_glyphs(self, r%text, ox + r%x * z, base, slot, r%rgba, width)
+                call add_glyphs(self, r%text, ox + r%x * z, base_f, slot, exact_px, zooming, &
+                    r%rgba, width)
                 if (r%underline .or. r%strike) then
                     call unpack(r%rgba, c)
-                    thick = max(1.0, real(px) / 16.0)
+                    thick = max(1.0, exact_px / 16.0)
                     if (r%underline) call gfx_add_shape(self%list, self%clip, [ox + r%x * z, &
-                        real(base) + max(1.0, 0.12 * px), width, thick], c, c, [0.0, 0.0, 0.0, 0.0])
+                        base_f + max(1.0, 0.12 * exact_px), width, thick], c, c, &
+                        [0.0, 0.0, 0.0, 0.0])
                     if (r%strike) call gfx_add_shape(self%list, self%clip, [ox + r%x * z, &
-                        real(base) - 0.28 * px, width, thick], c, c, [0.0, 0.0, 0.0, 0.0])
+                        base_f - 0.28 * exact_px, width, thick], c, c, [0.0, 0.0, 0.0, 0.0])
                 end if
             end associate
         end do
@@ -977,9 +1087,11 @@ contains
         class(gui_backend_t), intent(inout) :: self
         measuring = .true.
         px_scale = self%scale
-        nslots = 0
-        slot_epoch = slot_epoch + 1
-        self%nglyphs = 0
+        if (slots_theme /= slots_key()) then
+            nslots = 0
+            slot_epoch = slot_epoch + 1
+            slots_theme = slots_key()
+        end if
         call release_pages(self)
         call text_use_measurement(measure_width, measure_advance, theme%line_factor)
         call text_use_cell_measure(measure_cell)
@@ -1070,8 +1182,12 @@ contains
         integer(int8), allocatable :: rgba(:, :, :)
         integer :: which, page, x, y
         logical :: found
+        if (self%slot_epochs(slot) /= slots(slot)%epoch) then
+            self%glyph_of(:, slot) = 0
+            self%slot_epochs(slot) = slots(slot)%epoch
+        end if
         if (cp >= 0 .and. cp <= 255) then
-            g = slots(slot)%glyph_of(cp)
+            g = self%glyph_of(cp, slot)
             if (g > 0) return
         else
             do g = self%nglyphs, 1, -1
@@ -1094,7 +1210,7 @@ contains
         self%nglyphs = g
         self%glyphs(g) = glyph_entry_t(slot=slot, cp=cp, epoch=slots(slot)%epoch, w=gl%width, &
             h=gl%height, left=gl%left, top=gl%top, colour=gl%colour)
-        if (cp >= 0 .and. cp <= 255) slots(slot)%glyph_of(cp) = g
+        if (cp >= 0 .and. cp <= 255) self%glyph_of(cp, slot) = g
         if (gl%width == 0 .or. gl%height == 0) return
         call place(self, gl%width, gl%height, page, x, y)
         if (page == 0) return
@@ -1121,6 +1237,7 @@ contains
         integer, intent(in) :: w, h
         integer, intent(out) :: page, x, y
         type(page_t), allocatable :: grown(:)
+        integer(int8), allocatable :: blank(:, :, :)
         page = 0
         if (w + 2 > ATLAS .or. h + 2 > ATLAS) return
         if (self%npages > 0) then
@@ -1148,6 +1265,11 @@ contains
         self%npages = self%npages + 1
         page = self%npages
         self%pages(page) = page_t(texture=texture_create(self, ATLAS, ATLAS))
+        ! Initialize atlas to white-transparent so bilinear edge filtering has no dark fringe.
+        allocate (blank(4, ATLAS, ATLAS))
+        blank(1:3, :, :) = -1_int8
+        blank(4, :, :) = 0_int8
+        call texture_update(self, self%pages(page)%texture, 0, 0, blank)
         x = 0
         y = 0
         self%pages(page)%cursor_x = w + 1
@@ -1163,13 +1285,8 @@ contains
         end do
         self%npages = 0
         self%nglyphs = 0
-        do k = 1, nslots
-            slots(k)%glyph_of = 0
-        end do
-        slot_epoch = slot_epoch + 1
-        do k = 1, nslots
-            slots(k)%epoch = slot_epoch
-        end do
+        self%glyph_of = 0
+        self%slot_epochs = -1
     end subroutine release_pages
 
     ! --- renderer resources (GPU, else CPU) --------------------------------------------------------------
@@ -1240,6 +1357,7 @@ contains
         if (.not. self%active .or. self%close_requested) return
         self%frame_no = modulo(self%frame_no + 1, 2**30)
         measuring = .true.
+        px_scale = self%scale
         call self%canvas%sync(store)
         call sync_layers(self, store)
         if (self%own_background) then
@@ -1261,6 +1379,14 @@ contains
         do k = 1, self%paint%n
             call record(self, frame, store, k)
         end do
+        if (self%zoom_settled_at > 0d0) then
+            if (self%wake_in < 0.0) then
+                self%wake_in = real(max(0d0, self%zoom_settled_at - real(win_time(), kind(1.0d0))))
+            else
+                self%wake_in = min(self%wake_in, &
+                    real(max(0d0, self%zoom_settled_at - real(win_time(), kind(1.0d0)))))
+            end if
+        end if
         if (self%gpu) then
             if (.not. gpu_render(self%dev, self%list)) then
                 self%redraw = .true.

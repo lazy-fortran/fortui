@@ -21,7 +21,7 @@ module fortui_widgets
         layout_scope, layout_fill_width, layout_place, layout_note_node, row_begin, row_end, &
         layout_marks, layout_node_view
     use fortui_input, only: input_activated, input_focused, input_active, input_hovered, &
-        input_wheel_for, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN, &
+        input_wheel_for, input_wheel_x_for, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN, &
         KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, KEY_ENTER, KEY_PAGE_UP, KEY_PAGE_DOWN, &
         input_host_value, input_host_submitted, key_press_t
     use fortui_canvas, only: canvas_events_t, canvas_to_world
@@ -780,6 +780,7 @@ contains
             ev%double_clicked = len_trim(inp%double_click_id) > 0 .and. &
                 trim(inp%double_click_id) == full
             ev%wheel = input_wheel_for(inp, full)
+            ev%wheel_x = input_wheel_x_for(inp, full)
             ev%mods = inp%mods_down
             ev%middle_pressed = inp%middle_pressed .and. node%hovered
             ev%middle_released = inp%middle_released .and. node%hovered
@@ -800,7 +801,8 @@ contains
                 allocate (ev%samples(4, 0))
             end if
             ev%touches = inp%touch_count
-            if (inp%gesture .and. inp%gesture_x >= node%x .and. inp%gesture_x <= node%x + node%width .and. &
+            if ((inp%gesture .or. inp%pinch /= 1.0) .and. inp%gesture_x >= node%x .and. &
+                inp%gesture_x <= node%x + node%width .and. &
                 inp%gesture_y >= node%y .and. inp%gesture_y <= node%y + node%height) then
                 ev%pinch = inp%pinch
                 ev%pan_dx = inp%pan_dx
