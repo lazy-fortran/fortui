@@ -17,6 +17,9 @@ module fortui_measure
         character(len=64) :: family = ""
         logical :: bold = .false., italic = .false., ok = .false.
         character(len=:), allocatable :: used
+        ! the font file and its face in a collection
+        character(len=:), allocatable :: path
+        integer :: index = 0
         type(font_t) :: font
         ! Advances of code points 0..255 in 26.6 pixels at REF_PX.
         integer :: adv(0:255) = -1
@@ -25,7 +28,7 @@ module fortui_measure
     type(face_t), allocatable, save :: faces(:)
     integer, save :: n_faces = 0
 
-    public :: ui_text_advance, ui_font_metrics, ui_font_used, ui_font_substitute
+    public :: ui_text_advance, ui_font_metrics, ui_font_used, ui_font_substitute, ui_font_file
 
 contains
 
@@ -90,6 +93,8 @@ contains
             faces(k)%used = sub
         end if
         if (len(path) == 0) return
+        faces(k)%path = path
+        faces(k)%index = idx
         faces(k)%ok = font_open_file(faces(k)%font, path, REF_PX, idx)
     end function face_of
 
@@ -166,6 +171,22 @@ contains
         k = face_of(family, bold, italic)
         used = faces(k)%used
     end function ui_font_used
+
+    subroutine ui_font_file(family, bold, italic, path, index)
+        !! The font file that measures and draws `family` and its face in a
+        !! collection, for embedding it ("" when no font is installed).
+        character(*), intent(in) :: family
+        logical, intent(in) :: bold, italic
+        character(len=:), allocatable, intent(out) :: path
+        integer, intent(out) :: index
+        integer :: k
+        k = face_of(family, bold, italic)
+        path = ""
+        index = 0
+        if (.not. faces(k)%ok) return
+        path = faces(k)%path
+        index = faces(k)%index
+    end subroutine ui_font_file
 
     integer function next_cp(s, pos) result(cp)
         !! The code point at byte `pos` (U+FFFD for malformed bytes), advancing `pos`.

@@ -50,6 +50,8 @@ contains
 
     subroutine test_measure()
         real :: a, b, ab, big, asc, desc, h
+        character(len=:), allocatable :: path
+        integer :: idx
         a = ui_text_advance("Carlito", .false., .false., 11.0, "A")
         b = ui_text_advance("Carlito", .false., .false., 11.0, "g")
         ab = ui_text_advance("Carlito", .false., .false., 11.0, "Ag")
@@ -62,6 +64,10 @@ contains
         call check(asc > 0.0 .and. desc > 0.0 .and. h >= asc + desc - 1.0e-4, "line metrics")
         call check(ui_text_advance("Calibri", .true., .false., 11.0, "Bold") > 0.0, &
             "an absent family still measures")
+        call ui_font_file("Calibri", .false., .false., path, idx)
+        call check(len(path) > 0 .and. idx >= 0, "a font file measures a substituted family")
+        if (ui_font_used("Calibri", .false., .false.) == "Carlito") &
+            call check(index(path, "Carlito") > 0, "the substitute's own file")
     end subroutine test_measure
 
     subroutine compose(sizes)
