@@ -30,6 +30,7 @@ program test_gui
     call test_file_dialog_pixels()
     call test_startup_frame()
     call test_failed_window_render()
+    call test_keep_open()
 
     if (failures > 0) then
         print '(i0,a)', failures, " gui checks failed"
@@ -38,6 +39,15 @@ program test_gui
     print '(a)', " fortui gui tests passed"
 
 contains
+
+    subroutine test_keep_open()
+        !! A close request withdrawn: the window stays until asked again.
+        type(gui_backend_t) :: b
+        b%close_requested = .true.
+        call check(b%should_close(), "a close request")
+        call b%keep_open()
+        call check(.not. b%should_close(), "a close request withdrawn")
+    end subroutine test_keep_open
 
     subroutine check(ok, what)
         logical, intent(in) :: ok

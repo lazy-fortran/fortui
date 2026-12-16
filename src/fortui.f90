@@ -7,7 +7,7 @@ module fortui
     !! fortui_backends adds ui_init(name, ...); fortui_testing adds automation.
     use fortui_core, only: ui_init, ui_shutdown, ui_frame_begin, ui_present, &
         ui_window_t, ui_window_open, ui_window_use, ui_window_close, ui_window_alive, &
-        ui_window_should_close, ui_window_poll, &
+        ui_window_should_close, ui_window_poll, ui_window_keep_open, &
         ui_should_close, ui_request_quit, ui_is_initialized, ui_get_backend, &
         ui_request_frame, ui_set_continuous, ui_window_size, ui_scale, ui_key_pressed, &
         ui_time, ui_wake_after, ui_shortcut, ui_clipboard_set, ui_clipboard_text, ui_set_title, &
@@ -65,7 +65,7 @@ module fortui
     public :: FILE_IDLE, FILE_PENDING, FILE_ACCEPTED, FILE_CANCELLED
     public :: ui_init, ui_shutdown, ui_frame_begin, ui_present, ui_should_close
     public :: ui_window_t, ui_window_open, ui_window_use, ui_window_close, ui_window_alive, &
-        ui_window_should_close, ui_window_poll
+        ui_window_should_close, ui_window_poll, ui_window_keep_open
     public :: ui_locale, ui_url_param, ui_width_class, UI_COMPACT, UI_MEDIUM, UI_EXPANDED, UI_LARGE
     public :: ui_set_url_param, ui_location, ui_store_get, ui_store_set, ui_store_use
     public :: POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH
