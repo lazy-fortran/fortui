@@ -91,6 +91,7 @@ module fortui_backend
         procedure :: clipboard_set => backend_clipboard_set
         procedure :: clipboard_get => backend_clipboard_get
         procedure :: set_title => backend_set_title
+        procedure :: keep_open => backend_keep_open
         procedure :: waker => backend_waker
         procedure :: set_window_size => backend_set_window_size
         procedure :: set_window_visible => backend_set_window_visible
@@ -307,6 +308,12 @@ contains
         text = ""
         if (self%presents < 0) continue
     end subroutine backend_clipboard_get
+
+    subroutine backend_keep_open(self)
+        !! Withdraw the host's close request (the app asked first and the user
+        !! chose to stay); backends without one ignore it.
+        class(ui_backend_t), intent(inout) :: self
+    end subroutine backend_keep_open
 
     subroutine backend_set_title(self, title)
         !! The window title.
