@@ -33,6 +33,11 @@ module fortui_pages
         logical :: clicked = .false.
         integer :: click_page = 0
         real :: click_x = 0.0, click_y = 0.0
+        ! The pointer over the view: the nearest page and the position on it in
+        ! world units, clamped to that page, for selecting text by dragging.
+        ! The press, drag and release of this frame are in `events`.
+        integer :: pointer_page = 0
+        real :: pointer_x = 0.0, pointer_y = 0.0
         ! The view's size in logical pixels, from the last frame.
         real :: width = 800.0, height = 600.0
         real, allocatable :: top(:), w(:), h(:)
@@ -97,6 +102,21 @@ contains
                     pv%click_y = wy - pv%top(k)
                 end if
             end do
+        end if
+        pv%pointer_page = 0
+        if (pv%events%hovered .or. pv%events%captured) then
+            wx = (pv%events%local_x - pv%view%pan_x) / pv%view%zoom
+            wy = (pv%events%local_y - pv%view%pan_y) / pv%view%zoom
+            do k = 1, pv%count
+                ! the page the pointer is on, or the last one whose top is above it
+                if (k > 1 .and. wy < pv%top(k)) exit
+                pv%pointer_page = k
+            end do
+            if (pv%pointer_page > 0) then
+                k = pv%pointer_page
+                pv%pointer_x = min(max(wx, 0.0), pv%w(k))
+                pv%pointer_y = min(max(wy - pv%top(k), 0.0), pv%h(k))
+            end if
         end if
         pv%first = pv%count + 1
         pv%last = 0
