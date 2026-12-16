@@ -266,6 +266,14 @@ program test_keys_focus
     call check(n_canvas == 2, "the canvas receives the keys the host was told about")
     call ui_shutdown()
 
+    ! --- a page view that takes the keyboard receives typed text ---------------
+    call ui_init(headless_backend_t(), 600, 400, "page keys", stat=stat)
+    call page_frame(.true.)
+    call ui_inject_text("x")
+    call page_frame(.false.)
+    call check(n_canvas == 1, "a focused page view with keyboard receives typed text")
+    call ui_shutdown()
+
     print *, "fortui keys and focus tests passed"
 
 contains
@@ -283,6 +291,21 @@ contains
         call ui_present()
     end subroutine canvas_frame
 
+
+    subroutine page_frame(focus)
+        logical, intent(in) :: focus
+        type(page_view_t), save :: pv
+        type(key_press_t), allocatable :: presses(:)
+        integer :: n
+        call ui_frame_begin()
+        if (focus) call ui_focus("pages")
+        call page_view_begin("pages", pv, [200.0], [280.0], keyboard=.true.)
+        call canvas_keys(presses, n)
+        n_canvas = n
+        if (n > 0) n_canvas = merge(1, -1, presses(1)%code == iachar('x'))
+        call page_view_end(pv)
+        call ui_present()
+    end subroutine page_frame
 
     subroutine frame()
         call ui_frame_begin()
