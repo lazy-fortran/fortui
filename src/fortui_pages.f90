@@ -49,12 +49,15 @@ module fortui_pages
 
 contains
 
-    subroutine page_view_begin(id, pv, widths, heights, width, height)
+    subroutine page_view_begin(id, pv, widths, heights, width, height, keyboard)
         !! The canvas of the view; pages `widths(k)` by `heights(k)` world units.
+        !! With `keyboard` it takes the keys while focused (canvas_keys), for
+        !! typing into the pages.
         character(*), intent(in) :: id
         type(page_view_t), intent(inout) :: pv
         real, intent(in) :: widths(:), heights(:)
         real, intent(in), optional :: width, height
+        logical, intent(in), optional :: keyboard
         real :: total, wx, wy
         integer :: k
         pv%count = size(widths)
@@ -66,7 +69,7 @@ contains
             pv%zoom = max(0.05, (pv%width - 2.0 * pv%gap) / maxval(widths))
         call stack(pv, total)
         call place(pv, total)
-        call canvas_begin(id, pv%view, pv%events, width, height, fill=workspace())
+        call canvas_begin(id, pv%view, pv%events, width, height, fill=workspace(), keyboard=keyboard)
         if (pv%events%width /= pv%width .or. pv%events%height /= pv%height) then
             pv%width = pv%events%width
             pv%height = pv%events%height
