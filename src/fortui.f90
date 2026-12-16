@@ -32,7 +32,7 @@ module fortui
         modal_begin, modal_end, scroll_begin, scroll_end, virtual_list_begin, virtual_list_end, &
         grid_state_t, data_grid
     use fortui_icons, only: icon_names
-    use fortui_measure, only: ui_text_advance, ui_font_metrics, ui_font_used
+    use fortui_measure, only: ui_text_advance, ui_font_metrics, ui_font_used, ui_font_file
     use fortui_pages, only: page_view_t, page_view_begin, page_view_end, page_view_origin, &
         page_view_go, page_view_zoom
     use fortui_commands, only: command_history_t, command_record, command_undo, command_redo, &
@@ -93,7 +93,7 @@ module fortui
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
     public :: canvas_camera_t, camera_orbit, camera_project, mesh_grid, mesh_tube
     public :: canvas_label, canvas_image, canvas_view_t, canvas_events_t, ui_rgba
-    public :: canvas_run, canvas_rect, ui_text_advance, ui_font_metrics, ui_font_used
+    public :: canvas_run, canvas_rect, ui_text_advance, ui_font_metrics, ui_font_used, ui_font_file
     public :: page_view_t, page_view_begin, page_view_end, page_view_origin, page_view_go, &
         page_view_zoom
     public :: canvas_to_world, canvas_to_local, canvas_zoom_at
