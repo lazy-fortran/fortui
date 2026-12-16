@@ -27,8 +27,8 @@ cpp.directories = ["src", "app", "test", "example"]
 fortzip = { git = "https://github.com/lazy-fortran/fortzip.git", rev = "4353df1767953a8d38ce68fec04c98098a13a5ff" }
 fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "22716c3ed5424e1e463bde5e6bc0daf40d78cb2e" }
 fortfont = { git = "https://github.com/lazy-fortran/fortfont.git", rev = "4562fd4cd2e0f374b19783d74b180f5497ebde8b" }
-fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "9cd4d3dcb3cafc5fca2f757a8f0ce31d0ab8c8f8" }
-fortgfx = { git = "https://github.com/lazy-fortran/fortgfx.git", rev = "d17e004319c53679a2463a65c68e16366df8bff9" }
+fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "7008de70ef7f7d481399cfa6ea9ca1f0ef05ce4a" }
+fortgfx = { git = "https://github.com/lazy-fortran/fortgfx.git", rev = "e07065f00496360691eaa00bce5fa3de4332d91b" }
 
 [features]
 platform.macos.preprocess.cpp.macros = ["__APPLE__"]

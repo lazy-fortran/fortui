@@ -96,6 +96,7 @@ module fortui_backend
         procedure :: set_window_visible => backend_set_window_visible
         procedure :: maximize_window => backend_maximize_window
         procedure :: open_url => backend_open_url
+        procedure :: pop_open_file => backend_pop_open_file
         procedure :: offer_file => backend_offer_file
         procedure :: primary_set => backend_primary_set
         procedure :: primary_get => backend_primary_get
@@ -358,6 +359,14 @@ contains
         character(*), intent(in) :: url
         if (len(url) < 0 .or. self%presents < 0) continue
     end subroutine backend_open_url
+
+    function backend_pop_open_file(self) result(path)
+        !! Next file path handed to the app by the OS (Finder/Dock open), or "".
+        class(ui_backend_t), intent(inout) :: self
+        character(len=:), allocatable :: path
+        path = ""
+        if (self%presents < 0) continue
+    end function backend_pop_open_file
 
     subroutine backend_maximize_window(self)
         !! Fill the screen's work area with the window.

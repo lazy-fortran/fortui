@@ -144,6 +144,7 @@ module fortui_input
         ! that take the mouse).
         logical :: middle_pressed = .false., middle_released = .false.
         real :: wheel = 0.0
+        real :: wheel_x = 0.0
         integer :: key_count = 0
         integer :: keys(MAX_FRAME_KEYS) = KEY_NONE
         ! Typed-text length when each key arrived, preserving key/text ordering.
@@ -182,11 +183,11 @@ module fortui_input
         type(key_track_t) :: track
     end type input_state_t
 
-    public :: input_begin_frame, input_update_pointer, input_scroll, input_set_key
+    public :: input_begin_frame, input_update_pointer, input_scroll, input_pinch, input_set_key
     public :: input_pointer_event
     public :: input_route, input_activated, input_focused, input_active
     public :: input_hovered, input_key_arrived
-    public :: input_type_text, input_set_time, input_wheel_for, input_has_events
+    public :: input_type_text, input_set_time, input_wheel_for, input_wheel_x_for, input_has_events
     public :: input_host_event, input_apply_host, input_host_value, input_host_submitted
     public :: input_host_dismissed
     public :: input_key_press, input_widget_key, input_sort_presses, input_shortcut, input_commit_chords
@@ -210,6 +211,7 @@ contains
         input%pointer_released = .false.
         input%scroll_y = 0
         input%wheel = 0.0
+        input%wheel_x = 0.0
         input%key_count = 0
         input%text_len = 0
         input%resized = .false.
@@ -232,6 +234,7 @@ contains
         input_has_events = abs(input%pointer_dx) > 0.0 .or. &
             abs(input%pointer_dy) > 0.0 .or. input%pointer_pressed .or. &
             input%pointer_released .or. abs(input%wheel) > 0.0 .or. &
+            abs(input%wheel_x) > 0.0 .or. input%pinch /= 1.0 .or. &
             input%key_count > 0 .or. input%text_len > 0 .or. input%resized .or. &
             input%host_count > 0 .or. input%press_count > 0
     end function input_has_events
@@ -275,6 +278,15 @@ contains
         if (len_trim(input%scroll_id) > 0 .and. trim(input%scroll_id) == trim(id)) &
             input_wheel_for = input%wheel
     end function input_wheel_for
+
+    real function input_wheel_x_for(input, id)
+        type(input_state_t), intent(in) :: input
+        character(*), intent(in) :: id
+
+        input_wheel_x_for = 0.0
+        if (len_trim(input%scroll_id) > 0 .and. trim(input%scroll_id) == trim(id)) &
+            input_wheel_x_for = input%wheel_x
+    end function input_wheel_x_for
 
     subroutine input_update_pointer(input, x, y, down, pressed)
         type(input_state_t), intent(inout) :: input
@@ -395,18 +407,29 @@ contains
         input%samples(:, input%sample_count) = [x, y, pressure, real(input%time)]
     end subroutine add_sample
 
-    subroutine input_scroll(input, amount, wheel)
+    subroutine input_scroll(input, amount, wheel, wheel_x)
         !! Record wheel motion: integer notches and, optionally, precise wheel steps.
         type(input_state_t), intent(inout) :: input
         integer, intent(in) :: amount
-        real, intent(in), optional :: wheel
+        real, intent(in), optional :: wheel, wheel_x
         input%scroll_y = input%scroll_y + amount
         if (present(wheel)) then
             input%wheel = input%wheel + wheel
         else
             input%wheel = input%wheel + real(amount)
         end if
+        if (present(wheel_x)) input%wheel_x = input%wheel_x + wheel_x
     end subroutine input_scroll
+
+    subroutine input_pinch(input, x, y, factor)
+        !! Record a trackpad/touch magnification gesture centred at (x, y).
+        type(input_state_t), intent(inout) :: input
+        real, intent(in) :: x, y, factor
+        if (factor <= 0.0 .or. factor == 1.0) return
+        input%pinch = input%pinch * factor
+        input%gesture_x = x
+        input%gesture_y = y
+    end subroutine input_pinch
 
     subroutine input_set_key(input, key)
         !! Record a named key (KEY_*); KEY_NONE and unknown values are ignored.
@@ -939,7 +962,7 @@ contains
             input%activated_id = input%focus_id
         end if
 
-        if (input%scroll_y /= 0) then
+        if (input%scroll_y /= 0 .or. abs(input%wheel) > 0.0 .or. abs(input%wheel_x) > 0.0) then
             hit = hit_test(previous, input%pointer_x, input%pointer_y, .false.)
             if (hit > 0) input%scroll_id = previous%nodes(hit)%id
         end if

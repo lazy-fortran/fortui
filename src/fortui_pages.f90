@@ -16,7 +16,7 @@ module fortui_pages
     use fortui_frame, only: canvas_view_t
     use fortui_canvas, only: canvas_events_t
     use fortui_widgets, only: canvas_begin, canvas_end, canvas_rect
-    use fortui_input, only: MOD_CTRL, MOD_PRIMARY
+    use fortui_input, only: MOD_CTRL, MOD_META, MOD_PRIMARY
     use fortui_theme, only: theme, theme_rgb, STYLE_CLASSIC
     implicit none
     private
@@ -24,6 +24,7 @@ module fortui_pages
     type, public :: page_view_t
         real :: zoom = 1.0           ! logical pixels per world unit
         real :: scroll = -1.0e30     ! world y at the top of the view (start: above page 1)
+        real :: scroll_x = 0.0       ! world x at the left of the view when wider than view
         logical :: fit_width = .true.
         real :: gap = 12.0           ! logical pixels between pages
         ! Pages built this frame, the page at the middle of the view, its count.
@@ -49,7 +50,7 @@ contains
         type(page_view_t), intent(inout) :: pv
         real, intent(in) :: widths(:), heights(:)
         real, intent(in), optional :: width, height
-        real :: total, wx, wy, before
+        real :: total, wx, wy
         integer :: k
         pv%count = size(widths)
         if (allocated(pv%top)) deallocate (pv%top, pv%w, pv%h)
@@ -61,24 +62,26 @@ contains
         call stack(pv, total)
         call place(pv, total)
         call canvas_begin(id, pv%view, pv%events, width, height, fill=workspace())
-        pv%width = pv%events%width
-        pv%height = pv%events%height
+        if (pv%events%width /= pv%width .or. pv%events%height /= pv%height) then
+            pv%width = pv%events%width
+            pv%height = pv%events%height
+            if (pv%fit_width .and. pv%count > 0) &
+                pv%zoom = max(0.05, (pv%width - 2.0 * pv%gap) / maxval(widths))
+            call stack(pv, total)
+            call place(pv, total)
+        end if
         pv%clicked = .false.
         pv%click_page = 0
-        if (pv%events%hovered .and. pv%events%wheel /= 0.0) then
-            if (iand(pv%events%mods, MOD_CTRL + MOD_PRIMARY) /= 0) then
-                ! zoom around the pointer, keeping the world point under it
-                wy = pv%scroll + pv%events%local_y / pv%zoom
-                before = pv%zoom
-                pv%zoom = min(8.0, max(0.1, pv%zoom * 1.1**pv%events%wheel))
-                pv%fit_width = .false.
-                if (before /= pv%zoom) then
-                    call stack(pv, total)
-                    pv%scroll = wy - pv%events%local_y / pv%zoom
-                    call place(pv, total)
-                end if
+        if (pv%events%pinch /= 1.0) then
+            call zoom_at(pv, total, pv%events%pinch, pv%events%gesture_x, pv%events%gesture_y)
+        end if
+        if (pv%events%hovered .and. (pv%events%wheel /= 0.0 .or. pv%events%wheel_x /= 0.0)) then
+            if (pv%events%wheel /= 0.0 .and. &
+                iand(pv%events%mods, MOD_CTRL + MOD_META + MOD_PRIMARY) /= 0) then
+                call zoom_at(pv, total, 1.1**pv%events%wheel, pv%events%local_x, pv%events%local_y)
             else
                 pv%scroll = pv%scroll - 48.0 * pv%events%wheel / pv%zoom
+                pv%scroll_x = pv%scroll_x - 48.0 * pv%events%wheel_x / pv%zoom
                 call place(pv, total)
             end if
         end if
@@ -108,7 +111,9 @@ contains
             if (pv%top(k) <= pv%scroll + 0.5 * pv%height / pv%zoom) pv%page = k
         end do
         do k = pv%first, pv%last
-            call canvas_rect(2.0 / pv%zoom, pv%top(k) + 2.0 / pv%zoom, pv%w(k), pv%h(k), shadow())
+            call canvas_rect(pv%w(k), pv%top(k) + 2.0 / pv%zoom, 2.0 / pv%zoom, pv%h(k), shadow())
+            if (pv%w(k) > 2.0 / pv%zoom) call canvas_rect(2.0 / pv%zoom, pv%top(k) + pv%h(k), &
+                pv%w(k) - 2.0 / pv%zoom, 2.0 / pv%zoom, shadow())
             call canvas_rect(0.0, pv%top(k), pv%w(k), pv%h(k), int(z'FFFFFFFF', int32))
         end do
     end subroutine page_view_begin
@@ -125,8 +130,27 @@ contains
         end do
     end subroutine stack
 
+    subroutine zoom_at(pv, total, factor, local_x, local_y)
+        !! Zoom around (local_x, local_y), keeping the world point under the pointer.
+        type(page_view_t), intent(inout) :: pv
+        real, intent(inout) :: total
+        real, intent(in) :: factor, local_x, local_y
+        real :: wx, wy, before
+        wx = (local_x - pv%view%pan_x) / pv%zoom
+        wy = pv%scroll + local_y / pv%zoom
+        before = pv%zoom
+        pv%zoom = min(8.0, max(0.1, pv%zoom * factor))
+        pv%fit_width = .false.
+        if (before /= pv%zoom) then
+            call stack(pv, total)
+            pv%scroll_x = wx - local_x / pv%zoom
+            pv%scroll = wy - local_y / pv%zoom
+            call place(pv, total)
+        end if
+    end subroutine zoom_at
+
     subroutine place(pv, total)
-        !! Scroll kept inside the pages, the transform that shows them centred.
+        !! Scroll kept inside the pages, centred horizontally when they fit.
         type(page_view_t), intent(inout) :: pv
         real, intent(in) :: total
         real :: widest
@@ -136,7 +160,14 @@ contains
             pv%gap / pv%zoom))
         if (total * pv%zoom < pv%height) pv%scroll = -pv%gap / pv%zoom
         pv%view%zoom = pv%zoom
-        pv%view%pan_x = max(pv%gap, 0.5 * (pv%width - widest * pv%zoom))
+        if (widest * pv%zoom + 2.0 * pv%gap <= pv%width) then
+            pv%view%pan_x = 0.5 * (pv%width - widest * pv%zoom)
+            pv%scroll_x = -pv%view%pan_x / pv%zoom
+        else
+            pv%scroll_x = max(-pv%gap / pv%zoom, min(pv%scroll_x, widest - pv%width / pv%zoom + &
+                pv%gap / pv%zoom))
+            pv%view%pan_x = -pv%scroll_x * pv%zoom
+        end if
         pv%view%pan_y = -pv%scroll * pv%zoom
     end subroutine place
 

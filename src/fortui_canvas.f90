@@ -43,6 +43,7 @@ module fortui_canvas
         real :: drag_dx = 0.0
         real :: drag_dy = 0.0
         real :: wheel = 0.0
+        real :: wheel_x = 0.0
         real :: width = 0.0
         real :: height = 0.0
         !! Pointer position uncertainty (logical units, e.g. half a terminal cell).

@@ -12,17 +12,18 @@ module fortui_icons
     public :: icon_path, icon_svg, icon_polylines, icon_glyph, icon_names
 
     ! Names, each with its path and the character terminals show.
-    integer, parameter :: N_ICONS = 40
+    integer, parameter :: N_ICONS = 41
     character(len=*), parameter :: NAMES(N_ICONS) = [character(len=14) :: &
         'check', 'close', 'add', 'remove', 'chevron-down', 'chevron-up', 'chevron-left', &
         'chevron-right', 'search', 'menu', 'more', 'filter', 'arrow-up', 'arrow-down', &
         'arrow-left', 'arrow-right', 'undo', 'redo', 'info', 'warning', 'error', 'send', &
         'pen', 'eraser', 'eye', 'lock', 'person', 'people', 'chat', 'globe', 'branch', &
-        'merge', 'refresh', 'delete', 'settings', 'home', 'star', 'cube', 'gate', 'translate']
+        'merge', 'refresh', 'delete', 'settings', 'home', 'star', 'cube', 'gate', 'translate', &
+        'document']
     character(len=*), parameter :: GLYPHS(N_ICONS) = [character(len=4) :: &
         '✓', '✕', '+', '−', '▾', '▴', '‹', '›', '⌕', '≡', '⋯', '⏷', '↑', '↓', '←', '→', &
         '↶', '↷', 'ⓘ', '⚠', '⊗', '➤', '✎', '⌫', '◉', '⚿', '☺', '☻', '✉', '◍', '⑂', '⑃', &
-        '⟳', '⌦', '⚙', '⌂', '★', '◫', '⛩', '文']
+        '⟳', '⌦', '⚙', '⌂', '★', '◫', '⛩', '文', '▤']
 
 contains
 
@@ -91,6 +92,7 @@ contains
         case ('cube'); path = 'M12 2.5 L20.5 7.2 L20.5 16.8 L12 21.5 L3.5 16.8 L3.5 7.2 Z M3.5 7.2 L12 12 L20.5 7.2 M12 12 L12 21.5'
         case ('gate'); path = 'M3 6 L21 6 M5 10 L19 10 M6 6 L6 21 M18 6 L18 21 M12 6 L12 10'
         case ('translate'); path = 'M3 5 L13 5 M8 3 L8 5 M5 9 L8 13 L11 9 M6 5 L10 15 M12 21 L16.5 11 L21 21 M13.5 18 L19.5 18'
+        case ('document'); path = 'M5 3 L14 3 L19 8 L19 21 L5 21 Z M14 3 L14 8 L19 8 M8 12 L16 12 M8 15.5 L16 15.5 M8 18.5 L13 18.5'
         case default; path = ''
         end select
     end function icon_path

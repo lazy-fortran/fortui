@@ -12,7 +12,7 @@ module fortui_backends
     !! A requested backend that is unavailable is an error, never a fallback.
     !! Applications that inject a backend value do not need this module.
     use fortui_backend, only: ui_backend_t
-    use fortui_core, only: ui_init_backend
+    use fortui_core, only: ui_init_backend, ui_window_t, ui_window_open_backend
     use fortui_backend_headless, only: headless_backend_t
     use fortui_tui, only: tui_backend_t, tui_is_available
     use fortui_gui, only: gui_backend_t, gui_is_available
@@ -24,7 +24,11 @@ module fortui_backends
         module procedure ui_init_named
     end interface ui_init
 
-    public :: ui_init, ui_init_named, create_backend
+    interface ui_window_open
+        module procedure ui_window_open_named
+    end interface ui_window_open
+
+    public :: ui_init, ui_init_named, ui_window_open, ui_window_open_named, create_backend
 
 contains
 
@@ -64,6 +68,34 @@ contains
         end if
         if (present(stat)) stat = st
     end subroutine ui_init_named
+
+    subroutine ui_window_open_named(win, name, width, height, title, target_fps, vsync, stat, &
+            theme, hidden)
+        !! Open an additional window with the backend called `name`.
+        type(ui_window_t), intent(out) :: win
+        character(*), intent(in) :: name
+        integer, intent(in) :: width, height
+        character(*), intent(in) :: title
+        integer, intent(in), optional :: target_fps
+        logical, intent(in), optional :: vsync
+        integer, intent(out), optional :: stat
+        character(*), intent(in), optional :: theme
+        logical, intent(in), optional :: hidden
+        class(ui_backend_t), allocatable :: backend
+        integer :: st
+        character(len=64) :: choice
+
+        call create_backend(name, backend, choice)
+        if (.not. allocated(backend)) then
+            call report_error("fortui_backends", "ui_window_open", "backend '" // trim(name) // &
+                "' is unknown or unavailable")
+            if (present(stat)) stat = 1
+            return
+        end if
+        call ui_window_open_backend(win, backend, width, height, title, target_fps, vsync, st, &
+            theme, hidden)
+        if (present(stat)) stat = st
+    end subroutine ui_window_open_named
 
     subroutine create_backend(requested, backend, chosen)
         !! Allocate the backend for `requested` (FORTUI_BACKEND overrides it).
