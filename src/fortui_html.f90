@@ -4,7 +4,7 @@ module fortui_html
     !! first frame of a page (with the headless backend) and sends this HTML, so
     !! the page shows before any script runs; the browser backend then adopts the
     !! elements by key instead of rebuilding them.
-    use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, &
+    use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, UI_MENU_ITEM, UI_SEPARATOR, &
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, &
         UI_CHIP, UI_ICON, UI_SELECT, &
         WIDTH_FIXED, &
@@ -207,6 +207,21 @@ contains
                     if (allocated(n%tooltip)) a = ' title="'//html_escape(n%tooltip)// &
                         '" aria-label="'//html_escape(n%tooltip)//'"'//a
                     s = '<button type="button"'//a//'>'//symbol(n)//labelled(text)//'</button>'
+                case (UI_MENU_ITEM)
+                    if (n%look == 'fui-menubar') then
+                        a = ' aria-haspopup="menu" aria-expanded="'// &
+                            trim(merge('true ', 'false', n%checked))//'"'//a
+                    else if (n%toggle) then
+                        a = ' role="menuitemcheckbox" aria-checked="'// &
+                            trim(merge('true ', 'false', n%checked))//'"'//a
+                    else
+                        a = ' role="menuitem"'//a
+                    end if
+                    s = '<button type="button"'//a//'>'//symbol(n)//'<span>'//text//'</span>'
+                    if (len(body) > 0) s = s//'<kbd>'//body//'</kbd>'
+                    s = s//'</button>'
+                case (UI_SEPARATOR)
+                    s = '<hr role="separator">'
                 case (UI_CHIP)
                     if (n%focusable) then
                         s = '<button type="button" aria-pressed="'// &

@@ -68,7 +68,7 @@ module fortui_widgets
     ! For the modules of further controls (fortui_controls).
     public :: scoped_id, claim, composing, resolve_width, width_mode, set_enabled
     public :: decorate_from_input, place_and_emit, emit_at_current_position, icon_size
-    public :: parse_number
+    public :: parse_number, style_weight_label
 
 contains
 

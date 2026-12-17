@@ -1,6 +1,6 @@
 module fortui_input
     !! Backend-neutral input snapshot and routing against the previous semantic frame.
-    use fortui_frame, only: ui_frame_t
+    use fortui_frame, only: ui_frame_t, UI_MENU_ITEM, UI_SEPARATOR
     use fortui_text, only: utf8_decode
     implicit none
     private
@@ -189,7 +189,7 @@ module fortui_input
     public :: input_hovered, input_key_arrived
     public :: input_type_text, input_set_time, input_wheel_for, input_wheel_x_for, input_has_events
     public :: input_host_event, input_apply_host, input_host_value, input_host_submitted
-    public :: input_host_dismissed
+    public :: input_host_dismissed, input_swallow_keys
     public :: input_key_press, input_widget_key, input_sort_presses, input_shortcut, input_commit_chords
     public :: input_host_key, input_claims, chord_parse, input_presses_wait
 
@@ -1005,9 +1005,13 @@ contains
         do layer = top, lowest, -1
             do i = frame%count, 1, -1
                 if (frame%nodes(i)%layer /= layer) cycle
-                if (interactive_only .and. .not. frame%nodes(i)%focusable) cycle
                 if (len_trim(frame%nodes(i)%id) == 0) cycle
-                if (frame%nodes(i)%disabled) cycle
+                ! Menus take every press on them, also on disabled items and
+                ! separators, without taking the focus.
+                if (frame%nodes(i)%kind /= UI_MENU_ITEM .and. frame%nodes(i)%kind /= UI_SEPARATOR) then
+                    if (interactive_only .and. .not. frame%nodes(i)%focusable) cycle
+                    if (frame%nodes(i)%disabled) cycle
+                end if
                 if (.not. inside(frame%nodes(i)%x, frame%nodes(i)%y, frame%nodes(i)%width, &
                     frame%nodes(i)%height)) cycle
                 if (frame%nodes(i)%clip(3) >= 0.0) then
@@ -1053,6 +1057,19 @@ contains
         input_hovered = input%pointer_x >= x .and. input%pointer_x < x + width .and. &
             input%pointer_y >= y .and. input%pointer_y < y + height
     end function input_hovered
+
+    subroutine input_swallow_keys(input)
+        !! The keys, text and shortcuts of this frame taken by an open menu, so
+        !! nothing composed after it sees them.
+        type(input_state_t), intent(inout) :: input
+        integer :: i
+        input%key_count = 0
+        input%text_len = 0
+        input%text = ""
+        do i = 1, input%press_shown
+            input%presses(i)%consumed = .true.
+        end do
+    end subroutine input_swallow_keys
 
     logical function input_key_arrived(input, key)
         !! Whether `key` is among the keys of this frame.

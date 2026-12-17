@@ -29,6 +29,11 @@ module fortui_frame
     ! A choice of one option shown closed: the platform's own picker where
     ! there is one (browsers, phones), a drop-down list elsewhere.
     integer, parameter, public :: UI_SELECT = 14
+    ! An item of a menu, or with look "fui-menubar" a menu's title in its bar:
+    ! text the label, body the shortcut, caret the byte of the access key.
+    integer, parameter, public :: UI_MENU_ITEM = 15
+    ! A line between groups of menu items.
+    integer, parameter, public :: UI_SEPARATOR = 16
 
     integer, parameter, public :: LAYER_POINTS = 1
     integer, parameter, public :: LAYER_LINES = 2
