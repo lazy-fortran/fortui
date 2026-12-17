@@ -149,9 +149,10 @@ contains
         height = max(real(faces(k)%font%line_skip), real(faces(k)%font%ascent - &
             faces(k)%font%descent)) * size / real(REF_PX)
         ! or Windows' ascent and descent where they are larger (Book Antiqua:
-        ! 1.243 against 1.206 of the size, Word's lines are 1.25)
+        ! 1.243 against 1.206 of the size, Word's lines are 1.25), unless the
+        ! font asks for its typographic metrics (Aptos)
         associate (s => faces(k)%font%sfnt)
-            if (s%win_ascent + s%win_descent > 0) height = max(height, &
+            if (s%win_ascent + s%win_descent > 0 .and. .not. s%typo_metrics) height = max(height, &
                 real(s%win_ascent + s%win_descent) * size / real(max(1, s%units_per_em)))
         end associate
     end subroutine ui_font_metrics
