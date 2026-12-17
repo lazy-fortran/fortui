@@ -18,10 +18,12 @@ program test_print
     use fortui_pwg_sizes, only: pwg_size_name, pwg_size_of
     use fortui_print, only: print_media_t, print_page_pixels, print_available, &
         print_printers, print_printer_t, print_capabilities, print_caps_t, print_page, &
-        print_job_t, print_result_t, print_cancel, PRINT_OK, &
+        print_job_t, print_result_t, print_cancel, print_document, PRINT_OK, &
         print_media_label, print_apply_strings, print_choice_t, print_keyword_label
     use cups_reference, only: cups_open, cups_size_name, cups_media_list, cups_raster_rows
+    use fortui_print_dialog, only: print_dialog_t
     implicit none
+    type(print_dialog_t) :: dlg
 
     integer :: failures = 0
     logical :: required
@@ -414,7 +416,8 @@ contains
         dir = dir // "/fortui-print-" // itoa(port)
         call check(runs("rm -rf " // dir // " && mkdir -p " // dir), "spool directory")
         call write_conf(dir // "/printer.conf")
-        call check(runs(eve // " -p " // itoa(port) // " -k -d " // dir // &
+        ! the server name: newer CUPS refuses requests for another host name
+        call check(runs(eve // " -p " // itoa(port) // " -n localhost -k -d " // dir // &
             ' -c "$(pwd)/test/system/keep-job.sh" -a ' // dir // &
             "/printer.conf fortui-test > " // dir // "/log 2>&1 & echo $! > " // dir // &
             "/pid"), "start ippeveprinter")
@@ -495,6 +498,25 @@ contains
             call check(same_bytes(dir // "/" // itoa(k) // "-fortui-system.pwg", sent(k)), &
                 "job " // itoa(k) // " arrives byte for byte")
         end do
+
+        ! A whole document as one job, with pages and sides chosen.
+        job = print_job_t()
+        job%printer = uri
+        job%title = "fortui-system"
+        job%media = "iso_a4_210x297mm"
+        job%first_page = 2
+        job%last_page = 3
+        job%sides = "two-sided-long-edge"
+        call pwg_begin(sent(1))
+        page = int(90, int8)
+        call pwg_add_page(sent(1), page(:, 1:40, 1:50), 72, media="iso_a4_210x297mm")
+        call pwg_add_page(sent(1), page(:, 1:40, 1:50), 72, media="iso_a4_210x297mm")
+        call print_document(job, sent(1)%bytes(1:sent(1)%n), "image/pwg-raster", res)
+        call check(res%status == PRINT_OK .and. res%job_id == 3, "document job sent: " // res%message)
+        call check(received(dir, 3, "IPP_PAGE_RANGES") == "2-3", "the pages chosen arrive")
+        call check(received(dir, 3, "IPP_SIDES") == "two-sided-long-edge", "printed on both sides")
+        call check(same_bytes(dir // "/3-fortui-system.pwg", sent(1)), "the document arrives byte for byte")
+        call check_dialog(uri)
         9       call execute_command_line("kill $(cat " // dir // "/pid) 2> /dev/null")
         ! A failure leaves what the printer received for a look.
         if (failures == before) then
@@ -503,6 +525,64 @@ contains
             print '(a)', "print: virtual printer spool kept in " // dir
         end if
     end subroutine test_virtual_printer
+
+    subroutine check_dialog(uri)
+        !! The print dialog chooses A4 on the virtual printer and gives back
+        !! the pages, copies and sides chosen.
+        use fortui, only: ui_init, ui_shutdown
+        use fortui_backend_headless, only: headless_backend_t
+        use fortui_testing, only: ui_inject_text, ui_node_rect
+        use fortui_print_dialog, only: print_dialog_open
+        character(*), intent(in) :: uri
+        integer :: stat
+        real :: x, y, w, h
+        logical :: done
+        character(len=128) :: names(1)
+        call ui_init(headless_backend_t(), 800, 600, "print", stat=stat)
+        ! a named array: gfortran 16 sizes [character(len=128) :: uri] by uri
+        names(1) = uri
+        call print_dialog_open(dlg, "Report", pages=12, printers=names)
+        call check(dlg%paper > 0, "the dialog finds the printer's paper")
+        if (dlg%paper > 0) call check(dlg%caps%media(dlg%paper)%name == "iso_a4_210x297mm", &
+            "and chooses A4")
+        dlg%two_sided = .true.
+        done = dialog_frames(2)
+        if (ui_node_rect("print/pages", x, y, w, h)) then
+            done = dialog_press(x + 5.0, y + 5.0)
+            call ui_inject_text("2-5")
+            done = dialog_frames(2)
+        end if
+        done = .false.
+        if (ui_node_rect("print/print-ok", x, y, w, h)) done = dialog_press(x + 5.0, y + 5.0)
+        call check(done .and. .not. dlg%active, "Print closes the dialog with a job")
+        call check(dlg%job%first_page == 2 .and. dlg%job%last_page == 5, "pages 2 to 5")
+        call check(dlg%job%sides == "two-sided-long-edge" .and. dlg%job%copies == 1 .and. &
+            dlg%job%printer == uri .and. dlg%job%media == "iso_a4_210x297mm", &
+            "sides, copies, printer, paper")
+        call ui_shutdown()
+    end subroutine check_dialog
+
+    logical function dialog_frames(n) result(got)
+        use fortui, only: ui_frame_begin, ui_present
+        use fortui_print_dialog, only: print_dialog_show
+        integer, intent(in) :: n
+        integer :: f
+        got = .false.
+        do f = 1, n
+            call ui_frame_begin()
+            if (print_dialog_show(dlg)) got = .true.
+            call ui_present()
+        end do
+    end function dialog_frames
+
+    logical function dialog_press(px, py) result(got)
+        use fortui_testing, only: ui_inject_pointer
+        real, intent(in) :: px, py
+        call ui_inject_pointer(px, py, .true.)
+        got = dialog_frames(1)
+        call ui_inject_pointer(px, py, .false.)
+        got = dialog_frames(2) .or. got
+    end function dialog_press
 
     subroutine write_conf(path)
         character(*), intent(in) :: path
@@ -514,6 +594,7 @@ contains
         write (u, '(a)') "ATTR enum print-quality-supported 3,4,5"
         write (u, '(a)') "ATTR resolution pwg-raster-document-resolution-supported 300dpi,600dpi"
         write (u, '(a)') "ATTR keyword print-color-mode-supported monochrome,color"
+        write (u, '(a)') "ATTR keyword sides-supported one-sided,two-sided-long-edge,two-sided-short-edge"
         write (u, '(a)') "ATTR keyword media-col-supported media-bottom-margin," // &
             "media-left-margin,media-right-margin,media-size,media-source,media-top-margin," // &
             "media-type"

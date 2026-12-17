@@ -35,6 +35,7 @@ module fortui
     use fortui_icons, only: icon_names
     use fortui_fields, only: number_input, tree_view
     use fortui_shell, only: ui_instance_claim, ui_install_desktop_entry, ui_executable_path
+    use fortui_print_dialog, only: print_dialog_t, print_dialog_open, print_dialog_show
     use fortui_menus, only: menu_bar_begin, menu_bar_end, menu_begin, menu_end, menu_item, &
         menu_separator, ui_shortcut_text, context_menu_begin, context_menu_end
     use fortui_measure, only: ui_text_advance, ui_font_metrics, ui_font_used, ui_font_file
@@ -96,6 +97,7 @@ module fortui
     public :: scroll_begin, scroll_end, virtual_list_begin, virtual_list_end
     public :: grid_state_t, data_grid, icon_names, number_input, tree_view
     public :: ui_instance_claim, ui_install_desktop_entry, ui_executable_path
+    public :: print_dialog_t, print_dialog_open, print_dialog_show
     public :: menu_bar_begin, menu_bar_end, menu_begin, menu_end, menu_item, menu_separator, &
         ui_shortcut_text, context_menu_begin, context_menu_end
     public :: split_begin, split_next, split_end
