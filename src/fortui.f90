@@ -34,7 +34,7 @@ module fortui
         grid_state_t, data_grid
     use fortui_icons, only: icon_names
     use fortui_menus, only: menu_bar_begin, menu_bar_end, menu_begin, menu_end, menu_item, &
-        menu_separator, ui_shortcut_text
+        menu_separator, ui_shortcut_text, context_menu_begin, context_menu_end
     use fortui_measure, only: ui_text_advance, ui_font_metrics, ui_font_used, ui_font_file
     use fortui_pages, only: page_view_t, page_view_begin, page_view_end, page_view_origin, &
         page_view_go, page_view_zoom
@@ -94,7 +94,7 @@ module fortui
     public :: scroll_begin, scroll_end, virtual_list_begin, virtual_list_end
     public :: grid_state_t, data_grid, icon_names
     public :: menu_bar_begin, menu_bar_end, menu_begin, menu_end, menu_item, menu_separator, &
-        ui_shortcut_text
+        ui_shortcut_text, context_menu_begin, context_menu_end
     public :: split_begin, split_next, split_end
     public :: text, button, link, slider, checkbox, tabs, list_box, scroll_text, text_input
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh

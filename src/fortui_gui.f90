@@ -636,6 +636,11 @@ contains
                         if (ev%kind == WIN_EV_BUTTON_DOWN) input%middle_pressed = .true.
                         if (ev%kind == WIN_EV_BUTTON_UP) input%middle_released = .true.
                     end if
+                    if (ev%button == 3 .and. ev%kind == WIN_EV_BUTTON_DOWN) then
+                        call input_update_pointer(input, ev%x / self%scale, ev%y / self%scale, &
+                            self%pointer_down)
+                        input%secondary_pressed = .true.
+                    end if
                     if (ev%button == 1) then
                         self%pointer_down = ev%kind == WIN_EV_BUTTON_DOWN
                         call input_update_pointer(input, ev%x / self%scale, ev%y / self%scale, &

@@ -159,8 +159,8 @@ and fluent-dark.
       Delivered: menu bars (`menu_bar_begin`, `menu_begin`, `menu_item`,
       `menu_separator`) with access keys, F10 and arrow keys, shortcuts that
       choose items with their menu closed, check marks, symbols and disabled
-      items, drawn in both looks (`test_menus`). Open: the system menu on
-      macOS, context menus, the registry's undo history.
+      items, drawn in both looks, the system menu bar on macOS and context
+      menus on a right click (`test_menus`). Open: the registry's undo history.
 - [ ] U3 Runs on canvases, a semantic node in two forms, each with an anchor
       that its producer defines:
       - text runs: a string in a face, size and colour at a position, measured
