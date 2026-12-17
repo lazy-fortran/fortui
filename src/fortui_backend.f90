@@ -33,6 +33,8 @@ module fortui_backend
         logical :: high_dpi = .false.
         logical :: pointer = .false.
         logical :: text_entry = .false.
+        !! Menu bars go into the system's menu bar (macOS) instead of the window.
+        logical :: native_menus = .false.
     end type ui_backend_caps_t
 
     type, public :: ui_window_config_t

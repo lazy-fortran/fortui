@@ -232,6 +232,9 @@ module fortui_frame
         integer :: hint_count = 0
         ! Explicit pointer shape requested this frame (UI_CURSOR_*; -1: automatic).
         integer :: cursor = -1
+        ! The menu bar for a system menu bar (menu_bar_begin on hosts with
+        ! native_menus), in the description of fortwin's win_set_menu.
+        character(len=:), allocatable :: menu_spec
     contains
         procedure :: reset => frame_reset
         procedure :: append => frame_append
@@ -324,6 +327,7 @@ contains
         self%rect_count = 0
         self%hint_count = 0
         self%cursor = -1
+        self%menu_spec = ""
         self%buckets = 0
     end subroutine frame_reset
 
