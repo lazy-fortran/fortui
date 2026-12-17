@@ -15,12 +15,12 @@ module fortui_paint
     !! clip push/pop, and canvas nodes the backend realizes itself.
     use iso_fortran_env, only: int32
     use fortui_layout, only: KIND_DIALOG, KIND_SCROLL, KIND_POPUP, KIND_TOASTS
-    use fortui_icons, only: icon_polylines
+    use fortui_icons, only: icon_polylines, icon_path
     use fortui_theme, only: theme, STYLE_CLASSIC, FACE_REGULAR, FACE_STRONG, FACE_MONO, &
         ROLE_LABEL
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, &
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, &
-        UI_CHIP, UI_ICON, UI_SELECT, UI_EMPHASIS_NORMAL, UI_CAPTION, UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
+        UI_CHIP, UI_ICON, UI_SELECT, UI_MENU_ITEM, UI_SEPARATOR, UI_EMPHASIS_NORMAL, UI_CAPTION, UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
         UI_TONE_ACCENT, UI_TONE_KEYWORD, UI_TONE_HUNK, UI_TONE_LINK, UI_TONE_ATTENTION, &
         UI_EMPHASIS_PRIMARY, UI_EMPHASIS_QUIET, style_weight
     use fortui_text, only: text_width, text_fit, text_line_height, TEXT_STYLE_REGULAR, &
@@ -244,11 +244,23 @@ contains
             do i = 1, frame%box_count
                 associate(b => frame%boxes(i)%bounds, kind => frame%boxes(i)%kind)
                     if (layer == 1 .and. (kind == KIND_POPUP .or. kind == KIND_TOASTS)) then
-                        call rect(list, px(b(1)) + 2 * s, px(b(2)) + 4 * s, px(b(3)), &
-                            px(b(4)) + 8 * s, with_alpha(0_int32, 40), radius=8 * s)
-                        if (kind == KIND_POPUP) then
-                            call rect(list, px(b(1)), px(b(2)), px(b(3)), px(b(4)) + 8 * s, &
-                                theme%surface, radius=6 * s, border=s, stroke=theme%outline_variant)
+                        if (kind == KIND_TOASTS) then
+                            call rect(list, px(b(1)) + 2 * s, px(b(2)) + 4 * s, px(b(3)), &
+                                px(b(4)) + 8 * s, with_alpha(0_int32, 40), radius=8 * s)
+                        else if (theme%kind /= STYLE_CLASSIC) then
+                            ! a soft shadow under the frame drawn 4 px around the items
+                            call rect(list, px(b(1)) - 5 * s, px(b(2)) - 2 * s, px(b(3)) + 10 * s, &
+                                px(b(4)) + 10 * s, with_alpha(0_int32, 14), radius=10 * s)
+                            call rect(list, px(b(1)) - 4 * s, px(b(2)) - 3 * s, px(b(3)) + 8 * s, &
+                                px(b(4)) + 9 * s, with_alpha(0_int32, 22), radius=9 * s)
+                        end if
+                        if (kind == KIND_POPUP .and. theme%kind == STYLE_CLASSIC) then
+                            call raised(list, px(b(1)) - 3 * u, px(b(2)) - 3 * u, px(b(3)) + 6 * u, &
+                                px(b(4)) + 6 * u)
+                        else if (kind == KIND_POPUP) then
+                            call rect(list, px(b(1)) - 4 * s, px(b(2)) - 4 * s, px(b(3)) + 8 * s, &
+                                px(b(4)) + 8 * s, theme%surface, radius=8 * s, border=s, &
+                                stroke=theme%outline_variant)
                         else
                             call rect(list, px(b(1)) - 8 * s, px(b(2)), px(b(3)) + 16 * s, &
                                 px(b(4)) + 8 * s, theme%surface_high, radius=8 * s, border=s, &
@@ -358,6 +370,14 @@ contains
             end if
         case (UI_SELECT)
             call symbol_button(list, node)
+        case (UI_MENU_ITEM)
+            if (node%look == 'fui-menubar') then
+                call paint_menu_title(list, node)
+            else
+                call paint_menu_item(list, node)
+            end if
+        case (UI_SEPARATOR)
+            call paint_separator(list, node)
         case (UI_CHIP)
             call paint_chip(list, node)
         case (UI_ICON)
@@ -1146,6 +1166,120 @@ contains
         if (is > 0.0) call paint_icon(list, node%icon, sx, y + real(floor(0.5 * (h - is))), is, ink)
         if (len(str) > 0) call label(list, str, sx + is + gap, y, h, node%text_size, weight, ink)
     end subroutine symbol_button
+
+    subroutine paint_menu_title(list, node)
+        !! A menu's title in its bar: Fluent tints it under the pointer and while
+        !! its menu is open, classic sinks it while open and underlines the
+        !! access key.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        real :: x, y, w, h
+        integer :: weight
+        integer(int32) :: ink
+        call node_box(node, x, y, w, h)
+        weight = style_weight(1)
+        ink = theme%on_surface
+        if (node%disabled) ink = theme%disabled
+        if (theme%kind == STYLE_CLASSIC) then
+            if (node%checked) call bevel(list, x, y + u, w, h - 2 * u, theme%shadow, theme%hilight, &
+                theme%face, theme%face)
+        else if (node%checked .or. node%hovered .and. .not. node%disabled) then
+            call rect(list, x + 2 * s, y + 3 * s, w - 4 * s, h - 6 * s, with_alpha(theme%on_surface, 15), &
+                radius=4 * s)
+        end if
+        call label(list, node%text, x, y, h, node%text_size, weight, ink, .true., w)
+        if (theme%kind == STYLE_CLASSIC) call access_underline(list, node, &
+            x + real(floor(0.5 * (w - text_width(node%text, node%text_size, weight) * s))), y, h, weight, ink)
+    end subroutine paint_menu_title
+
+    subroutine paint_menu_item(list, node)
+        !! A menu item: a column for its check mark or symbol, the label, the
+        !! shortcut at the right. Highlighted, Fluent tints it with rounded
+        !! corners, classic fills it with the selection colour.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        real :: x, y, w, h, col, is, pad, sw
+        integer :: weight
+        integer(int32) :: ink, muted
+        logical :: lit
+        call node_box(node, x, y, w, h)
+        weight = style_weight(1)
+        lit = node%focused
+        ink = theme%on_surface
+        muted = theme%on_surface_muted
+        pad = real(nint(ui_pad() * s))
+        if (theme%kind == STYLE_CLASSIC) then
+            muted = ink
+            if (lit) then
+                call rect(list, x, y, w, h, theme%selection)
+                ink = theme%on_selection
+                muted = ink
+                if (node%disabled) ink = theme%shadow
+            end if
+        else if (lit) then
+            call rect(list, x, y, w, h, theme%hilight, radius=4 * s)
+        end if
+        if (node%disabled .and. theme%kind /= STYLE_CLASSIC) then
+            ink = theme%disabled
+            muted = ink
+        end if
+        is = real(nint(1.0 * node%text_size * s))
+        col = pad + real(nint(1.25 * node%text_size * s)) + real(nint(8 * s))
+        if (node%toggle .and. node%checked) then
+            call paint_icon(list, icon_path('check'), x + pad, y + real(floor(0.5 * (h - is))), is, ink)
+        else if (allocated(node%icon)) then
+            call paint_icon(list, node%icon, x + pad, y + real(floor(0.5 * (h - is))), is, ink)
+        end if
+        if (node%disabled .and. theme%kind == STYLE_CLASSIC .and. .not. lit) then
+            call etched_text(list, node%text, x + col, y, h, node%text_size, weight, .false., 0.0)
+        else
+            call label(list, node%text, x + col, y, h, node%text_size, weight, ink)
+        end if
+        if (theme%kind == STYLE_CLASSIC) call access_underline(list, node, x + col, y, h, weight, ink)
+        if (allocated(node%body)) then
+            if (len(node%body) > 0) then
+                sw = text_width(node%body, node%text_size, weight) * s
+                call label(list, node%body, x + w - pad - sw, y, h, node%text_size, weight, muted)
+            end if
+        end if
+    end subroutine paint_menu_item
+
+    subroutine access_underline(list, node, x, y, h, weight, ink)
+        !! The line under a label's access key, the label starting at x.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        real, intent(in) :: x, y, h
+        integer, intent(in) :: weight
+        integer(int32), intent(in) :: ink
+        real :: x0, cw, lh, base
+        integer :: k, n
+        k = node%caret
+        if (k < 1 .or. k > len(node%text)) return
+        n = 1
+        if (iachar(node%text(k:k)) >= 192) n = 2
+        if (iachar(node%text(k:k)) >= 224) n = 3
+        x0 = 0.0
+        if (k > 1) x0 = text_width(node%text(1:k - 1), node%text_size, weight) * s
+        cw = text_width(node%text(k:min(len(node%text), k + n - 1)), node%text_size, weight) * s
+        lh = real(nint(text_line_height(node%text_size) * s))
+        base = y + real(floor(0.5 * (h - lh))) + real(nint(0.85 * lh))
+        call rect(list, x + x0, base, cw, u, ink)
+    end subroutine access_underline
+
+    subroutine paint_separator(list, node)
+        !! Fluent: a hairline; classic: an etched groove.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        real :: x, y, w, h, my
+        call node_box(node, x, y, w, h)
+        my = y + real(floor(0.5 * h))
+        if (theme%kind == STYLE_CLASSIC) then
+            call rect(list, x + u, my - u, w - 2 * u, u, theme%shadow)
+            call rect(list, x + u, my, w - 2 * u, u, theme%hilight)
+        else
+            call rect(list, x - 4 * s, my, w + 8 * s, max(1.0, real(nint(s))), theme%outline_variant)
+        end if
+    end subroutine paint_separator
 
     subroutine paint_chip(list, node)
         !! A rounded label: badges tinted by their tone, chips outlined, filled
