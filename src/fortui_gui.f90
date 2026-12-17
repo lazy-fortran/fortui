@@ -1006,6 +1006,77 @@ contains
         end do
     end subroutine record_rects
 
+    subroutine record_paths(self, frame, node, ox, oy, z)
+        !! A canvas's paths at zoom z: fills as one rectangle per pixel row
+        !! and span between edge crossings (even-odd), strokes as segments.
+        type(gui_backend_t), intent(inout) :: self
+        type(ui_frame_t), intent(in) :: frame
+        type(ui_node_t), intent(in) :: node
+        real, intent(in) :: ox, oy, z
+        integer :: j, k, n, row, top, bottom, nx, a, b
+        real :: c(4), s(4), yc, x0, y0, x1, y1
+        real, allocatable :: px(:), py(:), cross(:)
+        do j = node%path_first, node%path_first + node%path_count - 1
+            associate (p => frame%paths(j))
+                n = p%count
+                px = ox + frame%path_xy(1, p%first:p%first + n - 1) * z
+                py = oy + frame%path_xy(2, p%first:p%first + n - 1) * z
+                call unpack(p%fill, c)
+                if (c(4) > 0.0 .and. n >= 3) then
+                    allocate (cross(n))
+                    top = floor(minval(py))
+                    bottom = ceiling(maxval(py))
+                    do row = top, bottom - 1
+                        yc = row + 0.5
+                        nx = 0
+                        do k = 1, n
+                            x0 = px(k)
+                            y0 = py(k)
+                            x1 = px(mod(k, n) + 1)
+                            y1 = py(mod(k, n) + 1)
+                            if ((y0 <= yc .and. y1 > yc) .or. (y1 <= yc .and. y0 > yc)) then
+                                nx = nx + 1
+                                cross(nx) = x0 + (yc - y0) / (y1 - y0) * (x1 - x0)
+                            end if
+                        end do
+                        call sort_reals(cross(1:nx))
+                        do a = 1, nx - 1, 2
+                            b = a + 1
+                            if (cross(b) - cross(a) <= 0.0) cycle
+                            call gfx_add_shape(self%list, self%clip, [cross(a), real(row), &
+                                cross(b) - cross(a), 1.0], c, c, [0.0, 0.0, 0.0, 0.0])
+                        end do
+                    end do
+                    deallocate (cross)
+                end if
+                call unpack(p%stroke, s)
+                if (s(4) > 0.0) then
+                    do k = 1, merge(n, n - 1, p%closed)
+                        call gfx_add_shape(self%list, self%clip, [px(k), py(k), px(mod(k, n) + 1), &
+                            py(mod(k, n) + 1)], s, s, [0.0, max(1.0, p%width * z), 1.0, 0.0])
+                    end do
+                end if
+            end associate
+        end do
+    end subroutine record_paths
+
+    pure subroutine sort_reals(v)
+        !! v in ascending order (insertion sort: a few crossings per row).
+        real, intent(inout) :: v(:)
+        integer :: i, k
+        real :: t
+        do i = 2, size(v)
+            t = v(i)
+            k = i - 1
+            do while (k >= 1)
+                if (v(k) <= t) exit
+                v(k + 1) = v(k)
+                k = k - 1
+            end do
+            v(k + 1) = t
+        end do
+    end subroutine sort_reals
+
     subroutine record_runs(self, frame, node, ox, oy, z)
         !! A canvas's runs at zoom z (pixels per world unit).
         type(gui_backend_t), intent(inout) :: self
@@ -1716,6 +1787,7 @@ contains
                     end if
                 end associate
             end do
+            call record_paths(self, frame, node, ox, oy, z)
             call record_runs(self, frame, node, ox, oy, z)
             do j = node%label_first, node%label_first + node%label_count - 1
                 associate (lab => frame%labels(j))

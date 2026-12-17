@@ -7,6 +7,7 @@ program test_pages
     !!   view's transform puts them;
     !! - an image lies above rectangles (the page), not under them;
     !! - a run can draw a glyph by its index;
+    !! - a path fills its inside only and strokes its segments;
     !! - the CPU renderer and Vulkan (where there is a GPU) draw the same page;
     !! - a frame that uses more font sizes than there are font slots leaves the
     !!   next frame's glyphs as they were.
@@ -107,6 +108,11 @@ contains
         do k = pv%first, pv%last
             call page_view_origin(pv, k, x0, y0)
             call canvas_rect(x0 + 20.0, y0 + 100.0, 60.0, 4.0, ui_rgba(200, 0, 0))
+            ! a filled triangle and a stroked polyline
+            call canvas_path(reshape([x0 + 165.0, y0 + 75.0, x0 + 195.0, y0 + 75.0, x0 + 165.0, y0 + 110.0], &
+                [2, 3]), ui_rgba(0, 0, 200), 0)
+            call canvas_path(reshape([x0 + 20.0, y0 + 110.0, x0 + 60.0, y0 + 130.0], [2, 2]), 0, &
+                ui_rgba(0, 0, 0), 2.0, closed=.false.)
             call canvas_run(x0 + 20.0, y0 + 40.0, "Ag", 20.0, "Carlito")
             call canvas_run(x0 + 20.0, y0 + 150.0, "MMMM", 20.0, "Carlito", scale=0.5)
             ! a glyph by its index, standing for no character
@@ -198,6 +204,11 @@ contains
             if (is_rgb(cpu, x, nint(oy + 102.0 * z), 200, 0, 0)) red = red + 1
         end do
         call check(red > 50, "the rectangle is drawn at its world position")
+        call check(is_rgb(cpu, nint(ox + 170.0 * z), nint(oy + 80.0 * z), 0, 0, 200), "a path's inside is filled")
+        call check(is_rgb(cpu, nint(ox + 192.0 * z), nint(oy + 105.0 * z), 255, 255, 255), &
+            "a path's outside is not")
+        call check(.not. is_rgb(cpu, nint(ox + 40.0 * z), nint(oy + 120.0 * z), 255, 255, 255) .and. &
+            is_rgb(cpu, nint(ox + 50.0 * z), nint(oy + 112.0 * z), 255, 255, 255), "a stroke along its segment")
         call check(is_rgb(cpu, nint(ox + 140.0 * z), nint(oy + 50.0 * z), 0, 160, 0), &
             "an image on a page shows above the page's rectangle")
         call check(is_rgb(cpu, nint(0.5 * (400.0 - pv%width)) + 2, nint(oy) - 4, int(z'E6'), &
