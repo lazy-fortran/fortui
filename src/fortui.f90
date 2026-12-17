@@ -11,7 +11,7 @@ module fortui
         ui_should_close, ui_request_quit, ui_is_initialized, ui_get_backend, &
         ui_request_frame, ui_set_continuous, ui_window_size, ui_scale, ui_key_pressed, &
         ui_set_cursor, &
-        ui_time, ui_wake_after, ui_shortcut, ui_clipboard_set, ui_clipboard_text, ui_set_title, &
+        ui_time, ui_wake_after, ui_shortcut, ui_clipboard_set, ui_clipboard_text, ui_clipboard_html, ui_set_title, &
         ui_waker, ui_set_window_margin, ui_set_window_size, ui_set_window_visible, &
         ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
         ui_primary_text, ui_text_width, ui_backend_capabilities, ui_backend_caps_t, ui_backend_description, &
@@ -84,7 +84,7 @@ module fortui
     public :: ui_request_quit, ui_is_initialized, ui_get_backend
     public :: ui_backend_capabilities, ui_backend_caps_t, ui_backend_description
     public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale, ui_set_cursor
-    public :: ui_time, ui_wake_after, ui_clipboard_set, ui_clipboard_text, ui_set_title, ui_waker
+    public :: ui_time, ui_wake_after, ui_clipboard_set, ui_clipboard_text, ui_clipboard_html, ui_set_title, ui_waker
     public :: ui_set_window_margin, ui_set_window_size, ui_set_window_visible
     public :: ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
         ui_primary_text
