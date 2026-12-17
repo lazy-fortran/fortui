@@ -17,7 +17,13 @@ module fortui_backend_headless
         logical :: host_driven = .false.
         !! Behave like a host with a system menu bar (macOS) for menu tests.
         logical :: native_menus = .false.
+        !! A clipboard of its own, so that copying and pasting can be tested.
+        character(len=:), allocatable :: clip_text, clip_html
     contains
+        procedure :: clipboard_set => headless_clipboard_set
+        procedure :: clipboard_get => headless_clipboard_get
+        procedure :: clipboard_set_html => headless_clipboard_set_html
+        procedure :: clipboard_html => headless_clipboard_html
         procedure :: name => headless_name
         procedure :: init => headless_init
         procedure :: shutdown => headless_shutdown
@@ -87,5 +93,33 @@ contains
         caps%host_driven = self%host_driven
         caps%native_menus = self%native_menus
     end function headless_caps
+
+    subroutine headless_clipboard_set(self, text)
+        class(headless_backend_t), intent(inout) :: self
+        character(*), intent(in) :: text
+        self%clip_text = text
+        self%clip_html = ""
+    end subroutine headless_clipboard_set
+
+    subroutine headless_clipboard_set_html(self, text, html)
+        class(headless_backend_t), intent(inout) :: self
+        character(*), intent(in) :: text, html
+        self%clip_text = text
+        self%clip_html = html
+    end subroutine headless_clipboard_set_html
+
+    subroutine headless_clipboard_get(self, text)
+        class(headless_backend_t), intent(inout) :: self
+        character(len=:), allocatable, intent(out) :: text
+        text = ""
+        if (allocated(self%clip_text)) text = self%clip_text
+    end subroutine headless_clipboard_get
+
+    subroutine headless_clipboard_html(self, html)
+        class(headless_backend_t), intent(inout) :: self
+        character(len=:), allocatable, intent(out) :: html
+        html = ""
+        if (allocated(self%clip_html)) html = self%clip_html
+    end subroutine headless_clipboard_html
 
 end module fortui_backend_headless

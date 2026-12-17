@@ -43,7 +43,7 @@ module fortui_core
     public :: ui_should_close, ui_request_quit, ui_is_initialized, ui_get_backend
     public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale, ui_set_cursor
     public :: ui_time, ui_wake_after
-    public :: ui_clipboard_set, ui_clipboard_text, ui_set_title, ui_waker, ui_set_window_margin
+    public :: ui_clipboard_set, ui_clipboard_text, ui_clipboard_html, ui_set_title, ui_waker, ui_set_window_margin
     public :: ui_set_window_size, ui_set_window_visible, ui_maximize_window, ui_open_url, ui_offer_file
     public :: ui_pop_open_file
     public :: ui_set_window_background
@@ -685,14 +685,32 @@ contains
         if (associated(ctx)) ctx%window_margin = margin
     end subroutine ui_set_window_margin
 
-    subroutine ui_clipboard_set(text)
-        !! Put UTF-8 `text` on the system clipboard.
+    subroutine ui_clipboard_set(text, html)
+        !! Put UTF-8 `text` on the system clipboard, with `html` also the same
+        !! content as HTML for applications that keep formatting.
         character(*), intent(in) :: text
+        character(*), intent(in), optional :: html
         type(fortui_context_t), pointer :: ctx
         ctx => get_default_context()
         if (.not. associated(ctx)) return
-        if (ctx%initialized) call ctx%backend%clipboard_set(text)
+        if (.not. ctx%initialized) return
+        if (present(html)) then
+            call ctx%backend%clipboard_set_html(text, html)
+        else
+            call ctx%backend%clipboard_set(text)
+        end if
     end subroutine ui_clipboard_set
+
+    function ui_clipboard_html() result(html)
+        !! The clipboard's content as HTML ("" when it holds none or the host
+        !! has no clipboard for it).
+        character(len=:), allocatable :: html
+        type(fortui_context_t), pointer :: ctx
+        html = ""
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        if (ctx%initialized) call ctx%backend%clipboard_html(html)
+    end function ui_clipboard_html
 
     function ui_clipboard_text() result(text)
         !! The clipboard's text ("" when empty or the host has no clipboard).

@@ -43,7 +43,7 @@ module fortui_gui
         WIN_EV_MENU, &
         WIN_EV_LEAVE, WIN_MOD_SHIFT, WIN_MOD_CTRL, WIN_MOD_ALT, WIN_MOD_META, &
         WIN_CURSOR_DEFAULT, WIN_CURSOR_TEXT, WIN_CURSOR_POINTER
-    use fortwin, only: win_present_pixels, win_pop_open_file, win_set_menu
+    use fortwin, only: win_present_pixels, win_pop_open_file, win_set_menu, win_clipboard_html
     use fortwin_keys, only: WIN_KEY_NONE, WIN_KEY_ENTER, WIN_KEY_ESCAPE, WIN_KEY_BACKSPACE, &
         WIN_KEY_TAB, WIN_KEY_SPACE, WIN_KEY_DELETE, WIN_KEY_RIGHT, WIN_KEY_LEFT, WIN_KEY_DOWN, &
         WIN_KEY_UP, WIN_KEY_HOME, WIN_KEY_END, WIN_KEY_PAGE_UP, WIN_KEY_PAGE_DOWN, &
@@ -165,6 +165,8 @@ module fortui_gui
         procedure :: capabilities => gb_caps
         procedure :: clipboard_set => gb_clipboard_set
         procedure :: clipboard_get => gb_clipboard_get
+        procedure :: clipboard_set_html => gb_clipboard_set_html
+        procedure :: clipboard_html => gb_clipboard_html
         procedure :: set_title => gb_set_title
         procedure :: waker => gb_waker
         procedure :: network => gb_network
@@ -416,6 +418,21 @@ contains
         if (.not. self%active .or. self%offscreen) return
         call win_clipboard_set(self%win, text)
     end subroutine gb_clipboard_set
+
+    subroutine gb_clipboard_set_html(self, text, html)
+        class(gui_backend_t), intent(inout) :: self
+        character(*), intent(in) :: text, html
+        if (.not. self%active .or. self%offscreen) return
+        call win_clipboard_set(self%win, text, html=html)
+    end subroutine gb_clipboard_set_html
+
+    subroutine gb_clipboard_html(self, html)
+        class(gui_backend_t), intent(inout) :: self
+        character(len=:), allocatable, intent(out) :: html
+        html = ""
+        if (.not. self%active .or. self%offscreen) return
+        html = win_clipboard_html(self%win)
+    end subroutine gb_clipboard_html
 
     subroutine gb_clipboard_get(self, text)
         class(gui_backend_t), intent(inout) :: self

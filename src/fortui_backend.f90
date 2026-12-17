@@ -92,6 +92,8 @@ module fortui_backend
         procedure :: describe => backend_describe
         procedure :: clipboard_set => backend_clipboard_set
         procedure :: clipboard_get => backend_clipboard_get
+        procedure :: clipboard_set_html => backend_clipboard_set_html
+        procedure :: clipboard_html => backend_clipboard_html
         procedure :: set_title => backend_set_title
         procedure :: keep_open => backend_keep_open
         procedure :: waker => backend_waker
@@ -302,6 +304,23 @@ contains
         character(*), intent(in) :: text
         if (len(text) < 0 .or. self%presents < 0) continue
     end subroutine backend_clipboard_set
+
+    subroutine backend_clipboard_set_html(self, text, html)
+        !! `text` on the clipboard and the same content as HTML; hosts whose
+        !! clipboard holds text only keep the text.
+        class(ui_backend_t), intent(inout) :: self
+        character(*), intent(in) :: text, html
+        if (len(html) < 0) continue
+        call self%clipboard_set(text)
+    end subroutine backend_clipboard_set_html
+
+    subroutine backend_clipboard_html(self, html)
+        !! The clipboard's content as HTML ("" when it holds none).
+        class(ui_backend_t), intent(inout) :: self
+        character(len=:), allocatable, intent(out) :: html
+        html = ""
+        if (self%presents < 0) continue
+    end subroutine backend_clipboard_html
 
     subroutine backend_clipboard_get(self, text)
         !! The clipboard's text ("" when empty or unknown).
