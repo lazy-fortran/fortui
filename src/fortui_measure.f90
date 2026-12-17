@@ -150,9 +150,11 @@ contains
             faces(k)%font%descent)) * size / real(REF_PX)
         ! or Windows' ascent and descent where they are larger (Book Antiqua:
         ! 1.243 against 1.206 of the size, Word's lines are 1.25), unless the
-        ! font asks for its typographic metrics (Aptos)
+        ! font asks for its typographic metrics (Aptos); a stand-in's Windows
+        ! metrics are not the family's
         associate (s => faces(k)%font%sfnt)
-            if (s%win_ascent + s%win_descent > 0 .and. .not. s%typo_metrics) height = max(height, &
+            if (s%win_ascent + s%win_descent > 0 .and. .not. s%typo_metrics .and. &
+                lower(faces(k)%used) == lower(family)) height = max(height, &
                 real(s%win_ascent + s%win_descent) * size / real(max(1, s%units_per_em)))
         end associate
     end subroutine ui_font_metrics
@@ -248,5 +250,6 @@ contains
             if (c >= 65 .and. c <= 90) t(k:k) = achar(c + 32)
         end do
     end function lower
+
 
 end module fortui_measure
