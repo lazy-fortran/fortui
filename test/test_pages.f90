@@ -58,6 +58,11 @@ contains
         big = ui_text_advance("Carlito", .false., .false., 22.0, "Ag")
         call check(a > 0.0 .and. abs(ab - (a + b)) < 1.0e-4, "widths add up")
         call check(abs(big - 2.0 * ab) < 1.0e-3, "widths scale with the size")
+        if (ui_font_used("DejaVu Sans", .false., .false.) == "DejaVu Sans") then
+            a = ui_text_advance("DejaVu Sans", .false., .false., 11.0, "AV")
+            b = ui_text_advance("DejaVu Sans", .false., .false., 11.0, "AV", kern=.true.)
+            call check(b < a - 0.1, "kerning draws A and V together")
+        end if
         call check(ui_font_substitute("Calibri") == "Carlito" .and. &
             ui_font_substitute("Times New Roman") == "Liberation Serif", "Office substitutes")
         call ui_font_metrics("Carlito", .false., .false., 11.0, asc, desc, h)
