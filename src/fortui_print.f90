@@ -94,9 +94,13 @@ module fortui_print
         logical :: color = .true.
         !! Keep the job in the queue until released (job-hold-until=indefinite).
         logical :: hold = .false.
+        !! Pages of a document printed (print_document; 0: all) and the sides
+        !! keyword ("one-sided", "two-sided-long-edge", ...; "": the printer's).
+        integer :: first_page = 0, last_page = 0
+        character(len=:), allocatable :: sides
     end type print_job_t
 
-    public :: print_available, print_printers, print_capabilities, print_page
+    public :: print_available, print_printers, print_capabilities, print_page, print_document
     public :: print_cancel, print_page_pixels, print_media_label, print_apply_strings
     public :: print_keyword_label
 
@@ -283,13 +287,41 @@ contains
                 quality=job%quality)
         end if
 
+        call job_request(req, job, where, media, "image/pwg-raster")
+
+        call ipp_post(where%host, where%port, where%resource, req, resp, error, &
+            doc%bytes(1:doc%n), JOB_TIMEOUT_MS)
+        if (len(error) > 0) then
+            res%status = PRINT_FAILED
+            res%message = "sending the page failed: " // error
+        else if (resp%code > 255) then
+            res%status = PRINT_FAILED
+            res%message = "the printer refused the job: " // status_text(resp)
+        else
+            k = ipp_find(resp%attrs, "job-id", resp%n)
+            if (k > 0) res%job_id = ipp_int(resp%attrs(k), 1)
+            if (res%job_id <= 0) then
+                res%status = PRINT_FAILED
+                res%message = "the printer did not accept the page"
+            end if
+        end if
+    end subroutine print_page
+
+    subroutine job_request(req, job, where, media, format)
+        !! A Print-Job request of `job` for a document of MIME type `format`.
+        type(ipp_msg_t), intent(out) :: req
+        type(print_job_t), intent(in) :: job
+        type(target_t), intent(in) :: where
+        type(print_media_t), intent(in) :: media(:)
+        character(*), intent(in) :: format
+        integer :: k, m
         call ipp_request(req, IPP_PRINT_JOB, where%uri)
         call ipp_add(req, ipp_attr(IPP_OPERATION, "requesting-user-name", &
             ipp_value_str(IPP_NAME, ipp_user())))
         call ipp_add(req, ipp_attr(IPP_OPERATION, "job-name", &
             ipp_value_str(IPP_NAME, title_of(job))))
         call ipp_add(req, ipp_attr(IPP_OPERATION, "document-format", &
-            ipp_value_str(IPP_MIME, "image/pwg-raster")))
+            ipp_value_str(IPP_MIME, format)))
         ! The sheet goes as media-col with its size and margins: the name
         ! "..._borderless" means nothing to a printer, but zero margins in
         ! media-col select the borderless sheet (IPP and PPD queues alike).
@@ -318,11 +350,37 @@ contains
         if (job%hold) call ipp_add(req, ipp_attr(IPP_JOB, "job-hold-until", &
             ipp_value_str(IPP_KEYWORD, "indefinite")))
 
-        call ipp_post(where%host, where%port, where%resource, req, resp, error, &
-            doc%bytes(1:doc%n), JOB_TIMEOUT_MS)
+        if (job%first_page > 0) call ipp_add(req, ipp_attr(IPP_JOB, "page-ranges", &
+            ipp_value_int(IPP_RANGE, job%first_page, max(job%first_page, &
+            merge(job%last_page, 2**30, job%last_page > 0)))))
+        if (given(job%sides)) call ipp_add(req, ipp_attr(IPP_JOB, "sides", &
+            ipp_value_str(IPP_KEYWORD, job%sides)))
+    end subroutine job_request
+
+    subroutine print_document(job, bytes, format, res)
+        !! Print a whole document, `bytes` of MIME type `format`
+        !! ("application/pdf"), as one job; the printer or the print server
+        !! lays it on the sheet of `job%media`.
+        type(print_job_t), intent(in) :: job
+        integer(int8), intent(in) :: bytes(:)
+        character(*), intent(in) :: format
+        type(print_result_t), intent(out) :: res
+        type(ipp_msg_t) :: req, resp
+        type(target_t) :: where
+        type(print_media_t), allocatable :: media(:)
+        character(len=:), allocatable :: error
+        integer :: k
+        res%message = ""
+        where = target_of(job%printer)
+        call printer_attributes(where, [character(len=40) :: "media-col-database", &
+            "media-supported"], resp, res, job%printer)
+        if (res%status /= PRINT_OK) return
+        call media_list(resp, media)
+        call job_request(req, job, where, media, format)
+        call ipp_post(where%host, where%port, where%resource, req, resp, error, bytes, JOB_TIMEOUT_MS)
         if (len(error) > 0) then
             res%status = PRINT_FAILED
-            res%message = "sending the page failed: " // error
+            res%message = "sending the document failed: " // error
         else if (resp%code > 255) then
             res%status = PRINT_FAILED
             res%message = "the printer refused the job: " // status_text(resp)
@@ -331,10 +389,10 @@ contains
             if (k > 0) res%job_id = ipp_int(resp%attrs(k), 1)
             if (res%job_id <= 0) then
                 res%status = PRINT_FAILED
-                res%message = "the printer did not accept the page"
+                res%message = "the printer did not accept the document"
             end if
         end if
-    end subroutine print_page
+    end subroutine print_document
 
     subroutine print_cancel(printer, job_id, res)
         !! Cancel a job that is still queued.

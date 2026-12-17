@@ -371,7 +371,9 @@ contains
         case (UI_SELECT)
             call symbol_button(list, node)
         case (UI_MENU_ITEM)
-            if (node%look == 'fui-menubar') then
+            if (node%look == 'fui-tree') then
+                call paint_tree_item(list, node)
+            else if (node%look == 'fui-menubar') then
                 call paint_menu_title(list, node)
             else
                 call paint_menu_item(list, node)
@@ -1243,6 +1245,34 @@ contains
             end if
         end if
     end subroutine paint_menu_item
+
+    subroutine paint_tree_item(list, node)
+        !! An item of a tree: indented by its depth, an arrow before items with
+        !! children (right closed, down open), the selected item filled.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        real :: x, y, w, h, ind, is
+        integer(int32) :: ink
+        call node_box(node, x, y, w, h)
+        ink = theme%on_surface
+        if (node%checked) then
+            if (theme%kind == STYLE_CLASSIC) then
+                call rect(list, x, y, w, h, theme%selection)
+                ink = theme%on_selection
+            else
+                call rect(list, x, y, w, h, with_alpha(theme%primary, 40), radius=4 * s)
+                call rect(list, x, y + 6 * s, 3 * s, h - 12 * s, theme%primary, radius=1.5 * s)
+            end if
+        else if (node%focused .and. theme%kind /= STYLE_CLASSIC) then
+            call rect(list, x, y, w, h, theme%hilight, radius=4 * s)
+        end if
+        ind = real(nint((16.0 * (node%value - 1.0) + 4.0) * s))
+        is = real(nint(0.9 * node%text_size * s))
+        if (node%toggle) call paint_icon(list, icon_path(trim(merge('chevron-down ', 'chevron-right', node%active))), &
+            x + ind, y + real(floor(0.5 * (h - is))), is, ink)
+        call label(list, text_fit(node%text, node%text_size, (w - ind - 20 * s) / s, style_weight(1)), &
+            x + ind + real(nint(20 * s)), y, h, node%text_size, style_weight(1), ink)
+    end subroutine paint_tree_item
 
     subroutine access_underline(list, node, x, y, h, weight, ink)
         !! The line under a label's access key, the label starting at x.
