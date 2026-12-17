@@ -149,6 +149,16 @@ module fortui_frame
         integer(int32) :: rgba = int(z'FF000000', int32)
     end type ui_rect_t
 
+    type, public :: ui_path_t
+        !! A polygon or polyline in world coordinates on a canvas: its points
+        !! (path_xy of the frame, first and count), filled (even-odd) and
+        !! stroked; an alpha of 0 leaves either out.
+        integer :: first = 0, count = 0
+        logical :: closed = .true.
+        integer(int32) :: fill = 0, stroke = 0
+        real :: width = 1.0
+    end type ui_path_t
+
     type, public :: ui_node_t
         integer :: kind = UI_NONE
         character(len=96) :: id = ""
@@ -205,6 +215,7 @@ module fortui_frame
         integer :: label_first = 0
         integer :: label_count = 0
         integer :: run_first = 0, run_count = 0, rect_first = 0, rect_count = 0
+        integer :: path_first = 0, path_count = 0
         ! What of the node may show (x, y, w, h; w < 0: all), e.g. inside a
         ! scroll container, and its layer (LAYER_* of fortui_layout).
         real :: clip(4) = [0.0, 0.0, -1.0, -1.0]
@@ -228,6 +239,9 @@ module fortui_frame
         integer :: run_count = 0
         type(ui_rect_t), allocatable :: rects(:)
         integer :: rect_count = 0
+        type(ui_path_t), allocatable :: paths(:)
+        integer :: path_count = 0, point_count = 0
+        real, allocatable :: path_xy(:, :)
         ! Open-addressing index of node ids (0 = empty bucket).
         integer, allocatable :: buckets(:)
         ! Shortcuts the application named this frame (ui_shortcut label=), for
@@ -248,6 +262,7 @@ module fortui_frame
         procedure :: append_label => frame_append_label
         procedure :: append_run => frame_append_run
         procedure :: append_rect => frame_append_rect
+        procedure :: append_path => frame_append_path
     end type ui_frame_t
 
     public :: style_size, style_weight, label_size
@@ -330,6 +345,8 @@ contains
         self%label_count = 0
         self%run_count = 0
         self%rect_count = 0
+        self%path_count = 0
+        self%point_count = 0
         self%hint_count = 0
         self%cursor = -1
         self%menu_spec = ""
@@ -379,6 +396,34 @@ contains
         self%rect_count = self%rect_count + 1
         self%rects(self%rect_count) = rect
     end subroutine frame_append_rect
+
+    subroutine frame_append_path(self, xy, closed, fill, stroke, width)
+        class(ui_frame_t), intent(inout) :: self
+        real, intent(in) :: xy(:, :)
+        logical, intent(in) :: closed
+        integer(int32), intent(in) :: fill, stroke
+        real, intent(in) :: width
+        type(ui_path_t), allocatable :: grown(:)
+        real, allocatable :: more(:, :)
+        integer :: n
+        n = size(xy, 2)
+        if (.not. allocated(self%paths)) allocate(self%paths(16), self%path_xy(2, 256))
+        if (self%path_count >= size(self%paths)) then
+            allocate(grown(2 * size(self%paths)))
+            grown(1:self%path_count) = self%paths(1:self%path_count)
+            call move_alloc(grown, self%paths)
+        end if
+        if (self%point_count + n > size(self%path_xy, 2)) then
+            allocate(more(2, 2 * (self%point_count + n)))
+            more(:, 1:self%point_count) = self%path_xy(:, 1:self%point_count)
+            call move_alloc(more, self%path_xy)
+        end if
+        self%path_xy(:, self%point_count + 1:self%point_count + n) = xy
+        self%path_count = self%path_count + 1
+        self%paths(self%path_count) = ui_path_t(first=self%point_count + 1, count=n, closed=closed, &
+            fill=fill, stroke=stroke, width=width)
+        self%point_count = self%point_count + n
+    end subroutine frame_append_path
 
     integer function frame_append_label(self, label) result(index)
         class(ui_frame_t), intent(inout) :: self
