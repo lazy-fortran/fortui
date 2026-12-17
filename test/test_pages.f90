@@ -89,6 +89,7 @@ contains
             call page_view_origin(pv, k, x0, y0)
             call canvas_rect(x0 + 20.0, y0 + 100.0, 60.0, 4.0, ui_rgba(200, 0, 0))
             call canvas_run(x0 + 20.0, y0 + 40.0, "Ag", 20.0, "Carlito")
+            call canvas_run(x0 + 20.0, y0 + 150.0, "MMMM", 20.0, "Carlito", scale=0.5)
             call canvas_image("pic", 1, reshape([(ui_rgba(0, 160, 0), j = 1, 16)], [4, 4]), &
                 x0 + 120.0, y0 + 30.0, 40.0, 40.0)
             if (sizes > 1) then
@@ -150,6 +151,20 @@ contains
             end do
         end do
         call check(dark > 40, "the run's glyphs are drawn at its baseline")
+        ! "MMMM" at half its width ends before 40 world units (68 unscaled)
+        dark = 0
+        red = 0
+        do y = nint(oy + 136.0 * z), nint(oy + 150.0 * z)
+            do x = nint(ox + 20.0 * z), nint(ox + 90.0 * z)
+                if (iand(int(cpu(1, x + 1, y + 1)), 255) >= 96) cycle
+                if (x < nint(ox + 60.0 * z)) then
+                    dark = dark + 1
+                else
+                    red = red + 1
+                end if
+            end do
+        end do
+        call check(dark > 20 .and. red == 0, "a run's characters drawn at its width")
         red = 0
         do x = nint(ox + 22.0 * z), nint(ox + 78.0 * z)
             if (is_rgb(cpu, x, nint(oy + 102.0 * z), 200, 0, 0)) red = red + 1
