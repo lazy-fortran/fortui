@@ -195,6 +195,12 @@ and fluent-dark.
       fortoffice move onto it, without copies left behind. Evidence: opening
       a second file from the file manager and from Finder adds it to the
       running instance.
+      Delivered: `ui_instance_claim` (one instance per user and display,
+      later starts hand over their files through `ui_pop_open_file`) and
+      `ui_install_desktop_entry` (a desktop entry on Linux, an application
+      that declares its document types on macOS) (`test_shell`). Open: recent
+      files and session restore in FortUI, fortedit, fortphoto and fortscan
+      moved onto it.
 - [ ] U5 `page_view`: pages of U3 runs, rules and images, with scrolling,
       zoom (runs scale during the gesture and are drawn sharp at the new size
       once it ends), only the visible pages built, hit tests that return the
