@@ -25,7 +25,7 @@ module fortui
         split_next, split_end
     use fortui_widgets, only: text, button, link, slider, checkbox, tabs, list_box, scroll_text, &
         text_input, canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_mesh, &
-        canvas_lines, canvas_label, canvas_run, canvas_rect, canvas_image, canvas_cells, canvas_keys, &
+        canvas_lines, canvas_label, canvas_run, canvas_rect, canvas_path, canvas_image, canvas_cells, canvas_keys, &
         ui_cell_metrics, &
         ui_set_cell_font, ui_focus, &
         ui_reveal
@@ -105,7 +105,7 @@ module fortui
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
     public :: canvas_camera_t, camera_orbit, camera_project, mesh_grid, mesh_tube
     public :: canvas_label, canvas_image, canvas_view_t, canvas_events_t, ui_rgba
-    public :: canvas_run, canvas_rect, ui_text_advance, ui_font_metrics, ui_font_used, ui_font_file, &
+    public :: canvas_run, canvas_rect, canvas_path, ui_text_advance, ui_font_metrics, ui_font_used, ui_font_file, &
         ui_font_east_asian
     public :: page_view_t, page_view_begin, page_view_end, page_view_origin, page_view_go, &
         page_view_zoom

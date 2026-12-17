@@ -57,7 +57,7 @@ module fortui_widgets
 
     public :: text, button, link, slider, checkbox, tabs, list_box
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
-    public :: canvas_run, canvas_rect
+    public :: canvas_run, canvas_rect, canvas_path
     public :: canvas_label, canvas_image, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal
 
     ! Space on each side of a tab's label.
@@ -819,6 +819,7 @@ contains
         node%label_first = ctx%current_frame%label_count + 1
         node%run_first = ctx%current_frame%run_count + 1
         node%rect_first = ctx%current_frame%rect_count + 1
+        node%path_first = ctx%current_frame%path_count + 1
         call layout_node_view(node%clip, node%layer)
         node%box = layout_note_node()
         ctx%canvas_node = ctx%current_frame%append(node)
@@ -1212,6 +1213,31 @@ contains
             node%rect_count = node%rect_count + 1
         end associate
     end subroutine canvas_rect
+
+    subroutine canvas_path(xy, fill, stroke, width, closed)
+        !! A polygon (closed, the default) or polyline through the points
+        !! xy(:, k) in world coordinates, filled by the even-odd rule and
+        !! stroked `width` world units wide; an alpha of 0 leaves the fill or
+        !! the stroke out. Drawn over the canvas's rectangles, under its runs.
+        real, intent(in) :: xy(:, :)
+        integer(int32), intent(in) :: fill, stroke
+        real, intent(in), optional :: width
+        logical, intent(in), optional :: closed
+        type(fortui_context_t), pointer :: ctx
+        real :: w
+        logical :: shut
+        ctx => get_default_context()
+        if (.not. canvas_ready(ctx, "canvas_path")) return
+        if (size(xy, 2) < 2) return
+        w = 1.0
+        if (present(width)) w = width
+        shut = .true.
+        if (present(closed)) shut = closed
+        call ctx%current_frame%append_path(xy, shut, fill, stroke, w)
+        associate(node => ctx%current_frame%nodes(ctx%canvas_node))
+            node%path_count = node%path_count + 1
+        end associate
+    end subroutine canvas_path
 
     subroutine canvas_label(x, y, value, size, rgba)
         !! Text label centred horizontally below world point (x, y), at a fixed
