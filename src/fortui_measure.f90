@@ -31,6 +31,7 @@ module fortui_measure
     integer, save :: n_faces = 0
 
     public :: ui_text_advance, ui_font_metrics, ui_font_used, ui_font_substitute, ui_font_file
+    public :: ui_font_east_asian
 
 contains
 
@@ -158,6 +159,27 @@ contains
         k = face_of(family, bold, italic)
         used = faces(k)%used
     end function ui_font_used
+
+    logical function ui_font_east_asian(family, bold, italic, win_ascent, win_descent) result(yes)
+        !! Whether the font that draws `family` serves a Chinese, Japanese or
+        !! Korean code page, and its Windows ascent and descent in ems.
+        character(*), intent(in) :: family
+        logical, intent(in) :: bold, italic
+        real, intent(out), optional :: win_ascent, win_descent
+        integer :: k, b
+        k = face_of(family, bold, italic)
+        yes = .false.
+        if (present(win_ascent)) win_ascent = 0.0
+        if (present(win_descent)) win_descent = 0.0
+        if (.not. faces(k)%ok) return
+        associate (s => faces(k)%font%sfnt)
+            do b = 17, 21
+                if (btest(s%code_pages, b)) yes = .true.
+            end do
+            if (present(win_ascent)) win_ascent = real(s%win_ascent) / real(max(1, s%units_per_em))
+            if (present(win_descent)) win_descent = real(s%win_descent) / real(max(1, s%units_per_em))
+        end associate
+    end function ui_font_east_asian
 
     subroutine ui_font_file(family, bold, italic, path, index)
         !! The font file that measures and draws `family` and its face in a
