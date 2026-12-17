@@ -56,7 +56,7 @@ module fortui_gui
         gpu_texture_release, gpu_layer_set, gpu_layer_release
     use fortgfx_cpu, only: gfx_cpu_t, cpu_render, cpu_texture_create, cpu_texture_update, &
         cpu_texture_release, cpu_layer_set, cpu_layer_release
-    use fortfont, only: font_t, glyph_t, font_open_file, font_set_hinting, font_has, font_glyph, &
+    use fortfont, only: font_t, glyph_t, font_open_file, font_set_hinting, font_has, font_glyph, font_kerning_units, &
         font_advance, font_advance26, font_glyph_box
     implicit none
     private
@@ -906,9 +906,9 @@ contains
         end if
     end function run_slot_near
 
-    subroutine add_glyphs(self, str, x, base_f, slot, exact_px, smooth, colour, width)
-        !! Glyph quads of `str` with the pen starting at x on baseline `base_f`;
-        !! `width` is the advance drawn, in pixels. When `smooth` is set (or
+    subroutine add_glyphs(self, str, x, base_f, slot, exact_px, smooth, colour, width, kern)
+        !! Glyph quads of `str` with the pen starting at x on baseline `base_f`,
+        !! with `kern` the face's pair kerning; `width` is the advance drawn, in pixels. When `smooth` is set (or
         !! `exact_px` differs materially from the slot's rasterized size), quads
         !! scale continuously with bilinear filtering so zooming never wobbles.
         type(gui_backend_t), intent(inout) :: self
@@ -918,20 +918,29 @@ contains
         logical, intent(in) :: smooth
         integer(int32), intent(in) :: colour
         real, intent(out) :: width
-        integer :: pos, cp, g, pen26, adv26, left, w, base_i
-        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4), ratio, pen_f
-        logical :: use_linear
+        logical, intent(in), optional :: kern
+        integer :: pos, cp, g, pen26, adv26, left, w, base_i, prev
+        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4), ratio, pen_f, units26
+        logical :: use_linear, kerned
         call unpack(colour, c)
         white = [1.0, 1.0, 1.0, c(4)]
         ratio = exact_px / real(max(1, slots(slot)%px))
         use_linear = smooth .or. abs(ratio - 1.0) > 0.02
         base_i = nint(base_f)
+        kerned = .false.
+        if (present(kern)) kerned = kern
+        ! 26.6 pixels of one font unit at the slot's size
+        units26 = 64.0 * real(slots(slot)%px) / real(max(1, slots(slot)%font%sfnt%units_per_em))
         pen26 = 0
+        prev = -1
         pos = 1
         do while (pos <= len(str))
             cp = next_codepoint(str, pos)
             g = glyph_index(self, slot, cp)
             call layout_metrics(slot, cp, adv26, left, w)
+            if (kerned .and. prev >= 0) &
+                pen26 = pen26 + nint(units26 * real(font_kerning_units(slots(slot)%font, prev, cp)))
+            prev = cp
             pen_f = x + (real(pen26) / 64.0) * ratio
             associate (e => self%glyphs(g))
                 if (e%page > 0) then
@@ -1009,7 +1018,7 @@ contains
                 end if
                 if (slot == 0) cycle
                 call add_glyphs(self, r%text, ox + r%x * z, base_f, slot, exact_px, zooming, &
-                    r%rgba, width)
+                    r%rgba, width, r%kern)
                 if (r%underline .or. r%strike) then
                     call unpack(r%rgba, c)
                     thick = max(1.0, exact_px / 16.0)
