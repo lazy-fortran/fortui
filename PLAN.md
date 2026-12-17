@@ -156,6 +156,11 @@ and fluent-dark.
       macOS puts the menu bar into the system menu. Browsers use DOM buttons
       and menus. Evidence: fortphoto with icons in both looks, reviewed by
       Chris against the gallery.
+      Delivered: menu bars (`menu_bar_begin`, `menu_begin`, `menu_item`,
+      `menu_separator`) with access keys, F10 and arrow keys, shortcuts that
+      choose items with their menu closed, check marks, symbols and disabled
+      items, drawn in both looks (`test_menus`). Open: the system menu on
+      macOS, context menus, the registry's undo history.
 - [ ] U3 Runs on canvases, a semantic node in two forms, each with an anchor
       that its producer defines:
       - text runs: a string in a face, size and colour at a position, measured

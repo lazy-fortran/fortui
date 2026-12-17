@@ -9,7 +9,7 @@ module fortui_controls
     !! outside them. Scroll containers clip what they hold; with `stick` they
     !! keep showing the end while the view is there (chat, logs).
     use fortui_context, only: fortui_context_t, get_default_context
-    use fortui_frame, only: ui_node_t, UI_CHIP, UI_ICON, UI_SELECT, UI_SCROLL_TEXT, UI_LIST_BOX, &
+    use fortui_frame, only: ui_node_t, UI_MENU_ITEM, UI_SEPARATOR, UI_CHIP, UI_ICON, UI_SELECT, UI_SCROLL_TEXT, UI_LIST_BOX, &
         UI_TEXT_AREA, UI_CANVAS, UI_CAPTION, UI_HEADING, &
         UI_BODY, UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
         UI_TONE_ACCENT, UI_TONE_ATTENTION, UI_EMPHASIS_QUIET, label_size, style_size, &
@@ -397,13 +397,15 @@ contains
         integer, intent(in) :: st, current
         character(*), intent(in) :: owner, items(:)
         type(ui_node_t), intent(in) :: anchor
+        type(ui_node_t) :: item
         real :: w, bounds(4)
         integer :: k
         logical :: outside
         chosen = 0
         w = anchor%width
         do k = 1, size(items)
-            w = max(w, text_width(trim(items(k)), label_size()) + 2.0 * ui_control_padding() + 8.0)
+            w = max(w, text_width(trim(items(k)), label_size()) + 2.0 * ui_control_padding() + &
+                1.25 * label_size() + 8.0)
         end do
         outside = ctx%input%pointer_pressed .and. &
             .not. input_hovered(ctx%input, ctx%states(st)%bounds(1), ctx%states(st)%bounds(2), &
@@ -418,17 +420,31 @@ contains
         call float_begin(id_tail(owner) // ".list", anchor%x, anchor%y + anchor%height + 2.0, w, &
             KIND_POPUP)
         do k = 1, size(items)
+            item = ui_node_t()
             if (trim(items(k)) == '-') then
-                call text('', size=4.0)
+                item%kind = UI_SEPARATOR
+                item%id = scoped_id("sep", k)
+                item%width = w
+                item%height = 5.0
+                call place_and_emit(ctx, item)
                 cycle
             end if
+            item%kind = UI_MENU_ITEM
+            item%id = scoped_id("item", k)
+            if (.not. claim(ctx, trim(item%id), "menu")) cycle
+            item%text = trim(items(k))
+            item%body = ''
+            item%text_size = label_size()
+            item%width = w
+            item%height = max(text_line_height(label_size()) + 6.0, 0.8 * ui_control_height())
             if (current > 0) then
-                if (button("item", trim(items(k)), key=k, emphasis=UI_EMPHASIS_QUIET, width=w, &
-                    pressed=k == current)) chosen = k
-            else
-                if (button("item", trim(items(k)), key=k, emphasis=UI_EMPHASIS_QUIET, width=w)) &
-                    chosen = k
+                item%toggle = .true.
+                item%checked = k == current
             end if
+            call decorate_from_input(ctx, item)
+            item%focused = item%hovered
+            if (input_activated(ctx%input, trim(item%id))) chosen = k
+            call place_and_emit(ctx, item)
         end do
         call float_end(bounds)
         ctx%states(st)%bounds = bounds

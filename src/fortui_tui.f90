@@ -16,7 +16,7 @@ module fortui_tui
     !! reply"), never silently assumed.
     use iso_c_binding, only: c_int, c_int8_t, c_int16_t, c_int32_t, c_long, c_char
     use iso_fortran_env, only: int32, int64
-    use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, &
+    use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, UI_MENU_ITEM, UI_SEPARATOR, &
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, UI_CAPTION, &
         UI_CHIP, UI_ICON, UI_SELECT, &
         UI_HEADING, UI_TITLE, ui_scroll_padding, UI_EMPHASIS_PRIMARY, UI_TONE_NORMAL, &
@@ -1200,6 +1200,28 @@ contains
                 lw = min(w - 2, utf8_length(label))
                 call draw_string(self, x + max(1, (w - lw) / 2), y, label, fg, bg, max(0, w - 2), &
                     .true.)
+            case (UI_MENU_ITEM)
+                fg = colour(self, merge(p%disabled, p%on_band, node%disabled))
+                bg = colour(self, p%band)
+                if (node%focused .or. node%checked .and. node%look == 'fui-menubar') then
+                    fg = colour(self, p%on_cursor) + TB_BOLD
+                    bg = colour(self, p%cursor)
+                end if
+                call fill(self, x, y, w, 1, bg)
+                label = trim(node%text)
+                if (node%toggle) label = merge('* ', '  ', node%checked) // label
+                call draw_string(self, x + 1, y, label, fg, bg, max(0, w - 2), .true.)
+                if (allocated(node%body)) then
+                    lw = utf8_length(node%body)
+                    if (lw > 0 .and. lw + utf8_length(label) + 3 <= w) &
+                        call draw_string(self, x + w - 1 - lw, y, node%body, fg, bg, lw, .false.)
+                end if
+            case (UI_SEPARATOR)
+                fg = colour(self, p%disabled)
+                bg = colour(self, p%band)
+                do i = 0, w - 1
+                    call put_cell(self, x + i, y, int(z'2500'), fg, bg)
+                end do
             case (UI_CHECKBOX)
                 ! "[X]" as text-mode programs draw check boxes: every terminal
                 ! font has the characters, unlike the ballot box symbols.
