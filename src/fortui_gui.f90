@@ -906,9 +906,10 @@ contains
         end if
     end function run_slot_near
 
-    subroutine add_glyphs(self, str, x, base_f, slot, exact_px, smooth, colour, width, kern)
+    subroutine add_glyphs(self, str, x, base_f, slot, exact_px, smooth, colour, width, kern, scale)
         !! Glyph quads of `str` with the pen starting at x on baseline `base_f`,
-        !! with `kern` the face's pair kerning; `width` is the advance drawn, in pixels. When `smooth` is set (or
+        !! with `kern` the face's pair kerning and `scale` the width of the
+        !! characters; `width` is the advance drawn, in pixels. When `smooth` is set (or
         !! `exact_px` differs materially from the slot's rasterized size), quads
         !! scale continuously with bilinear filtering so zooming never wobbles.
         type(gui_backend_t), intent(inout) :: self
@@ -919,13 +920,16 @@ contains
         integer(int32), intent(in) :: colour
         real, intent(out) :: width
         logical, intent(in), optional :: kern
+        real, intent(in), optional :: scale
         integer :: pos, cp, g, pen26, adv26, left, w, base_i, prev
-        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4), ratio, pen_f, units26
+        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4), ratio, pen_f, units26, sx
         logical :: use_linear, kerned
         call unpack(colour, c)
         white = [1.0, 1.0, 1.0, c(4)]
         ratio = exact_px / real(max(1, slots(slot)%px))
-        use_linear = smooth .or. abs(ratio - 1.0) > 0.02
+        sx = 1.0
+        if (present(scale)) sx = scale
+        use_linear = smooth .or. abs(ratio - 1.0) > 0.02 .or. abs(sx - 1.0) > 0.001
         base_i = nint(base_f)
         kerned = .false.
         if (present(kern)) kerned = kern
@@ -941,13 +945,13 @@ contains
             if (kerned .and. prev >= 0) &
                 pen26 = pen26 + nint(units26 * real(font_kerning_units(slots(slot)%font, prev, cp)))
             prev = cp
-            pen_f = x + (real(pen26) / 64.0) * ratio
+            pen_f = x + (real(pen26) / 64.0) * ratio * sx
             associate (e => self%glyphs(g))
                 if (e%page > 0) then
                     if (use_linear) then
-                        x0 = pen_f + real(e%left) * ratio
+                        x0 = pen_f + real(e%left) * ratio * sx
                         y0 = base_f - real(e%top) * ratio
-                        x1 = x0 + real(e%w) * ratio
+                        x1 = x0 + real(e%w) * ratio * sx
                         y1 = y0 + real(e%h) * ratio
                     else
                         x0 = real(nint(pen_f) + e%left)
@@ -967,7 +971,7 @@ contains
             end associate
             pen26 = pen26 + adv26
         end do
-        width = (real(pen26) / 64.0) * ratio
+        width = (real(pen26) / 64.0) * ratio * sx
     end subroutine add_glyphs
 
     subroutine record_rects(self, frame, node, ox, oy, z)
@@ -1018,7 +1022,7 @@ contains
                 end if
                 if (slot == 0) cycle
                 call add_glyphs(self, r%text, ox + r%x * z, base_f, slot, exact_px, zooming, &
-                    r%rgba, width, r%kern)
+                    r%rgba, width, r%kern, r%scale)
                 if (r%underline .or. r%strike) then
                     call unpack(r%rgba, c)
                     thick = max(1.0, exact_px / 16.0)

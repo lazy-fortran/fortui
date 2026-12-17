@@ -135,6 +135,7 @@ module fortui_frame
         character(len=64) :: family = ""
         logical :: bold = .false., italic = .false., underline = .false., strike = .false.
         logical :: kern = .false.        ! with the font's pair kerning
+        real :: scale = 1.0              ! width of the characters, 1 as designed
         integer(int64) :: anchor = 0
         character(len=:), allocatable :: text
     end type ui_run_t
