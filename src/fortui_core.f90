@@ -47,7 +47,7 @@ module fortui_core
     public :: ui_pop_open_file
     public :: ui_set_window_background
     public :: ui_primary_set, ui_primary_text
-    public :: ui_key_pressed, ui_text_width, ui_backend_capabilities, ui_backend_caps_t
+    public :: ui_key_pressed, ui_text_width, ui_backend_capabilities, ui_backend_caps_t, ui_native_menus
     public :: ui_shortcut, ui_set_theme, ui_theme_name
     public :: ui_backend_description, ui_run, ui_run_step, ui_frame_proc
     public :: ui_locale, ui_url_param, ui_width_class, ui_appearance_changed
@@ -642,6 +642,8 @@ contains
                 trim(ctx%inject_host(k)%id), ctx%inject_host(k)%value)
         end do
         ctx%inject_host_count = 0
+        if (ctx%inject_menu_tag > 0) ctx%input%menu_tag = ctx%inject_menu_tag
+        ctx%inject_menu_tag = 0
         ctx%inject_pointer = .false.
         ctx%inject_wheel = 0.0
         ctx%inject_key_count = 0
@@ -857,6 +859,18 @@ contains
         if (.not. associated(ctx)) return
         if (allocated(ctx%backend)) caps = ctx%backend%capabilities()
     end function ui_backend_capabilities
+
+    logical function ui_native_menus() result(native)
+        !! Whether menu bars go into the system's menu bar (macOS).
+        type(fortui_context_t), pointer :: ctx
+        type(ui_backend_caps_t) :: caps
+        native = .false.
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        if (.not. allocated(ctx%backend)) return
+        caps = ctx%backend%capabilities()
+        native = caps%native_menus
+    end function ui_native_menus
 
     subroutine ui_appearance_changed()
         !! The host reports that the desktop's light or dark preference changed:

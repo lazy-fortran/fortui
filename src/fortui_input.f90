@@ -143,6 +143,8 @@ module fortui_input
         ! The middle button went down / up in this frame (X11 paste, programs
         ! that take the mouse).
         logical :: middle_pressed = .false., middle_released = .false.
+        ! The tag of the item chosen in the system menu bar in this frame (0: none).
+        integer :: menu_tag = 0
         real :: wheel = 0.0
         real :: wheel_x = 0.0
         integer :: key_count = 0
@@ -208,6 +210,7 @@ contains
         input%pointer_pressed = .false.
         input%middle_pressed = .false.
         input%middle_released = .false.
+        input%menu_tag = 0
         input%pointer_released = .false.
         input%scroll_y = 0
         input%wheel = 0.0

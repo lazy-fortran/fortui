@@ -15,6 +15,8 @@ module fortui_backend_headless
         logical :: running = .false.
         !! Behave like a host that calls the application per frame (tests of ui_run).
         logical :: host_driven = .false.
+        !! Behave like a host with a system menu bar (macOS) for menu tests.
+        logical :: native_menus = .false.
     contains
         procedure :: name => headless_name
         procedure :: init => headless_init
@@ -83,6 +85,7 @@ contains
         caps%pointer = .true.
         caps%text_entry = .true.
         caps%host_driven = self%host_driven
+        caps%native_menus = self%native_menus
     end function headless_caps
 
 end module fortui_backend_headless

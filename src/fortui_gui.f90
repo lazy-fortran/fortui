@@ -40,9 +40,10 @@ module fortui_gui
         win_clipboard_set, win_clipboard_get, win_primary_set, win_primary_get, win_flush, &
         win_mods_down, win_time, win_native_handle, WIN_EV_CLOSE, WIN_EV_RESIZE, WIN_EV_EXPOSE, WIN_EV_MOTION, &
         WIN_EV_BUTTON_DOWN, WIN_EV_BUTTON_UP, WIN_EV_WHEEL, WIN_EV_PINCH, WIN_EV_KEY_DOWN, WIN_EV_TEXT, &
+        WIN_EV_MENU, &
         WIN_EV_LEAVE, WIN_MOD_SHIFT, WIN_MOD_CTRL, WIN_MOD_ALT, WIN_MOD_META, &
         WIN_CURSOR_DEFAULT, WIN_CURSOR_TEXT, WIN_CURSOR_POINTER
-    use fortwin, only: win_present_pixels, win_pop_open_file
+    use fortwin, only: win_present_pixels, win_pop_open_file, win_set_menu
     use fortwin_keys, only: WIN_KEY_NONE, WIN_KEY_ENTER, WIN_KEY_ESCAPE, WIN_KEY_BACKSPACE, &
         WIN_KEY_TAB, WIN_KEY_SPACE, WIN_KEY_DELETE, WIN_KEY_RIGHT, WIN_KEY_LEFT, WIN_KEY_DOWN, &
         WIN_KEY_UP, WIN_KEY_HOME, WIN_KEY_END, WIN_KEY_PAGE_UP, WIN_KEY_PAGE_DOWN, &
@@ -109,6 +110,8 @@ module fortui_gui
         !! `offscreen` renders frames of the configured size without a window
         !! (tests read them with gui_read_pixels); on the GPU when there is one.
         logical :: offscreen = .false.
+        !! The menus last given to the system menu bar.
+        character(len=:), allocatable :: menu_spec
         !! Draw on the CPU even where a GPU is available (tests compare both).
         logical :: cpu_only = .false.
         !! The window is shown once a frame was drawn, never empty; until then it
@@ -290,6 +293,9 @@ contains
         caps%high_dpi = .true.
         caps%pointer = .true.
         caps%text_entry = .true.
+#ifdef __APPLE__
+        caps%native_menus = .not. self%offscreen
+#endif
     end function gb_caps
 
     logical function gui_is_available()
@@ -652,6 +658,8 @@ contains
                     call key_event(input, ev)
                 case (WIN_EV_TEXT)
                     if (allocated(ev%text)) call input_type_text(input, ev%text)
+                case (WIN_EV_MENU)
+                    input%menu_tag = ev%button
                 end select
             end associate
         end do
@@ -1375,6 +1383,12 @@ contains
             call paint_frame(frame, self%scale, real(self%pw), real(self%ph), self%paint)
         end if
         call unpack(self%paint%background, bg)
+        if (.not. self%offscreen .and. allocated(frame%menu_spec)) then
+            if (len(frame%menu_spec) > 0 .and. frame%menu_spec /= self%menu_spec) then
+                if (win_set_menu(self%win, frame%menu_spec)) continue
+                self%menu_spec = frame%menu_spec
+            end if
+        end if
         if (.not. self%offscreen) then
             if (any(abs(bg(1:3) - self%window_bg) > 1.0e-3)) then
                 call win_set_background(self%win, bg(1:3))

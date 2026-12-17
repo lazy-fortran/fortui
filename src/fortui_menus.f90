@@ -16,6 +16,10 @@ module fortui_menus
     !! the open menu. F10 opens the first menu, the arrow keys move between
     !! menus and items, Escape closes. While a menu is open it takes every key
     !! and the press that closes it.
+    !!
+    !! Where the system has a menu bar of its own (macOS), the menus go there
+    !! instead of into the window; items are chosen in it and by their
+    !! shortcuts as before.
     use fortui_context, only: fortui_context_t, get_default_context
     use fortui_frame, only: ui_node_t, UI_MENU_ITEM, UI_SEPARATOR, label_size, ui_control_height, &
         ui_control_padding
@@ -26,7 +30,7 @@ module fortui_menus
         KEY_SPACE, KEY_F1
     use fortui_icons, only: icon_path, icon_glyph
     use fortui_text, only: text_width, text_line_height
-    use fortui_core, only: ui_shortcut
+    use fortui_core, only: ui_shortcut, ui_native_menus
     implicit none
     private
 
@@ -40,6 +44,11 @@ module fortui_menus
     real, save :: widest = 0.0, popup_w = 0.0, bar_box(4) = 0.0
     character(len=1), save :: typed = ""
     integer, save :: title_state = 0, item_sep = 0
+    ! The bar goes to the system menu bar: its description so far and the
+    ! last item's tag.
+    logical, save :: native = .false.
+    character(len=:), allocatable, save :: spec
+    integer, save :: tag = 0
 
     ! Pixels between an item's label and its shortcut.
     real, parameter :: SHORTCUT_GAP = 32.0
@@ -55,6 +64,13 @@ contains
         ctx => get_default_context()
         bar = 0
         if (.not. composing(ctx)) return
+        native = ui_native_menus()
+        spec = ""
+        tag = 0
+        if (native) then
+            bar = -1
+            return
+        end if
         call row_begin(gap=0.0, id=id, look="fui-menubar")
         bar = ctx%state(scoped_id("bar"))
         menu_k = 0
@@ -103,6 +119,11 @@ contains
         type(fortui_context_t), pointer :: ctx
         ctx => get_default_context()
         if (.not. composing(ctx) .or. bar == 0) return
+        if (native) then
+            ctx%current_frame%menu_spec = spec
+            bar = 0
+            return
+        end if
         associate (st => ctx%states(bar))
             st%cache_count = menu_k
             if (st%caret > menu_k) st%caret = 0
@@ -136,6 +157,10 @@ contains
         if (.not. composing(ctx) .or. bar == 0) return
         menu_k = menu_k + 1
         call menu_label(label, shown, key_at)
+        if (native) then
+            spec = spec // "M" // achar(9) // plain(shown) // achar(10)
+            return
+        end if
         node%kind = UI_MENU_ITEM
         node%look = "fui-menubar"
         node%id = scoped_id("menu", menu_k)
@@ -217,7 +242,7 @@ contains
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
         character(len=:), allocatable :: shown
-        integer :: key_at
+        integer :: key_at, flags
         logical :: on, fresh_hover
         chosen = .false.
         ctx => get_default_context()
@@ -227,6 +252,22 @@ contains
         call menu_label(label, shown, key_at)
         if (present(shortcut) .and. on) then
             if (len_trim(shortcut) > 0) chosen = ui_shortcut(trim(shortcut), label=shown)
+        end if
+        if (native .and. bar /= 0) then
+            tag = tag + 1
+            if (on .and. ctx%input%menu_tag == tag) chosen = .true.
+            flags = merge(1, 0, .not. on)
+            if (present(checked)) then
+                if (checked) flags = flags + 2
+            end if
+            spec = spec // "I" // achar(9) // itoa(tag) // achar(9) // itoa(flags) // achar(9)
+            if (present(shortcut)) then
+                spec = spec // system_key(shortcut)
+            else
+                spec = spec // achar(9) // "0"
+            end if
+            spec = spec // achar(9) // plain(shown) // achar(10)
+            return
         end if
         if (bar == 0 .or. .not. open_now) return
         item_n = item_n + 1
@@ -280,7 +321,12 @@ contains
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
         ctx => get_default_context()
-        if (.not. composing(ctx) .or. bar == 0 .or. .not. open_now) return
+        if (.not. composing(ctx) .or. bar == 0) return
+        if (native) then
+            spec = spec // "S" // achar(10)
+            return
+        end if
+        if (.not. open_now) return
         node%kind = UI_SEPARATOR
         item_sep = item_sep + 1
         node%id = scoped_id("sep", item_sep)
@@ -410,6 +456,63 @@ contains
         if (index(mods, "⇧") > 0) s = s // "⇧"
         if (index(mods, "⌘") > 0) s = s // "⌘"
     end function mac_order
+
+    function system_key(chord) result(f)
+        !! The key and modifier fields of a system menu item for `chord`
+        !! (empty for chords of two keys): "s<tab>9" for mod+shift+s on macOS.
+        character(*), intent(in) :: chord
+        character(len=:), allocatable :: f, part, key
+        integer :: a, b, mods
+        f = achar(9) // "0"
+        if (index(trim(chord), " ") > 0 .or. len_trim(chord) == 0) return
+        mods = 0
+        key = ""
+        a = 1
+        do while (a <= len_trim(chord))
+            b = index(chord(a:len_trim(chord)), "+")
+            if (b == 0 .or. a + b - 1 == len_trim(chord)) then
+                part = chord(a:len_trim(chord))
+                a = len_trim(chord) + 1
+            else
+                part = chord(a:a + b - 2)
+                a = a + b
+            end if
+            select case (lower(part))
+            case ("mod", "meta")
+                mods = ior(mods, 8)
+            case ("ctrl")
+                mods = ior(mods, 2)
+            case ("alt")
+                mods = ior(mods, 4)
+            case ("shift")
+                mods = ior(mods, 1)
+            case ("arrowup", "arrowdown", "arrowleft", "arrowright")
+                key = lower(part(6:))
+            case default
+                key = lower(part)
+            end select
+        end do
+        f = key // achar(9) // itoa(mods)
+    end function system_key
+
+    function plain(s) result(t)
+        !! `s` without the tabs and line ends that separate the description.
+        character(*), intent(in) :: s
+        character(len=len(s)) :: t
+        integer :: i
+        t = s
+        do i = 1, len(s)
+            if (s(i:i) == achar(9) .or. s(i:i) == achar(10) .or. s(i:i) == achar(13)) t(i:i) = " "
+        end do
+    end function plain
+
+    function itoa(v) result(s)
+        integer, intent(in) :: v
+        character(len=:), allocatable :: s
+        character(len=16) :: buf
+        write (buf, '(i0)') v
+        s = trim(buf)
+    end function itoa
 
     function tail(full) result(t)
         !! The last part of a scoped id, which composes it again in its scope.
