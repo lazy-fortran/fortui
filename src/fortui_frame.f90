@@ -136,6 +136,9 @@ module fortui_frame
         logical :: bold = .false., italic = .false., underline = .false., strike = .false.
         logical :: kern = .false.        ! with the font's pair kerning
         real :: scale = 1.0              ! width of the characters, 1 as designed
+        ! a glyph of the font by its index, drawn instead of the text's
+        ! characters (math fonts' size variants and parts have no code point)
+        integer :: glyph = 0
         integer(int64) :: anchor = 0
         character(len=:), allocatable :: text
     end type ui_run_t
