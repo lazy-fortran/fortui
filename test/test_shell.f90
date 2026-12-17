@@ -10,18 +10,23 @@ program test_shell
     character(len=:), allocatable :: dir, sock, got, text, exe
     character(len=0) :: none(0)
     character(len=256) :: line
+    character(len=1024) :: files(2)
     logical :: there, primary
 
     dir = tmpdir()
-    sock = dir // "/app.sock"
+    ! in /tmp: a Unix socket's path holds at most 107 bytes, less than some $TMPDIR
+    write (line, '(a,i0,a)') "/tmp/fortui-shell-", getpid(), ".sock"
+    sock = trim(line)
     call check(ui_instance_claim("app", none, socket=sock), 'the first start goes on')
     inquire (file=sock, exist=there)
     call check(there, 'and listens')
 
     open (newunit=u, file=dir // "/doc.docx", status="replace")
     close (u)
-    primary = ui_instance_claim("app", [character(len=64) :: dir // "/./doc.docx", dir // "/gone.docx"], &
-        socket=sock)
+    ! a named array: gfortran 16 sizes [character(len=N) :: dir // ...] by dir
+    files(1) = dir // "/./doc.docx"
+    files(2) = dir // "/gone.docx"
+    primary = ui_instance_claim("app", files, socket=sock)
     call check(.not. primary, 'a later start with files hands them over')
     got = wait_pop()
     call check(got == real_dir(dir) // "/doc.docx", 'the running instance gets the file made absolute: ' // got)
@@ -46,6 +51,8 @@ program test_shell
     call check(index(text, 'Exec="' // exe // '" %F') > 0, 'and starts this program with the files')
 #endif
 
+    open (newunit=u, file=sock, status="old", iostat=k)
+    if (k == 0) close (u, status="delete")
     if (fails > 0) then
         print '(i0,a)', fails, ' shell checks failed'
         error stop 1

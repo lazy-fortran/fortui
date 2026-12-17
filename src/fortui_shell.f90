@@ -220,6 +220,8 @@ contains
             if (display(k:k) == "/" .or. display(k:k) == ":") display(k:k) = "_"
         end do
         path = dir // "/" // app_id // "-" // env("USER") // "-" // display // ".sock"
+        ! a Unix socket's path holds at most 107 bytes
+        if (len(path) > 100) path = "/tmp/" // app_id // "-" // env("USER") // "-" // display // ".sock"
     end function socket_path
 
     function env(name) result(v)
