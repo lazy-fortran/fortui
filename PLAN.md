@@ -161,6 +161,8 @@ and fluent-dark.
       choose items with their menu closed, check marks, symbols and disabled
       items, drawn in both looks, the system menu bar on macOS and context
       menus on a right click (`test_menus`). Open: the registry's undo history.
+      Dialog fields: `number_input` (typing, arrow keys, step buttons,
+      limits) and `tree_view` (outlines, folders) (`test_fields`).
 - [ ] U3 Runs on canvases, a semantic node in two forms, each with an anchor
       that its producer defines:
       - text runs: a string in a face, size and colour at a position, measured
