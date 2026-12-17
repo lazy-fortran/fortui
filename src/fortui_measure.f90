@@ -129,6 +129,10 @@ contains
         end if
         ascent = real(faces(k)%font%ascent) * size / real(REF_PX)
         descent = real(abs(faces(k)%font%descent)) * size / real(REF_PX)
+        ! Word and Windows put the baseline at the OS/2 Windows ascent, which
+        ! for Calibri lies well below the hhea ascender
+        if (faces(k)%font%sfnt%win_ascent > 0) &
+            ascent = real(faces(k)%font%sfnt%win_ascent) * size / real(faces(k)%font%sfnt%units_per_em)
         ! with the line gap, as Word spaces single lines (Times New Roman and
         ! Arial at 1.15 times their size)
         height = max(real(faces(k)%font%line_skip), real(faces(k)%font%ascent - &
