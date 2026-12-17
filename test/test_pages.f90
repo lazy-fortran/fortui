@@ -62,7 +62,11 @@ contains
             a = ui_text_advance("DejaVu Sans", .false., .false., 11.0, "AV")
             b = ui_text_advance("DejaVu Sans", .false., .false., 11.0, "AV", kern=.true.)
             call check(b < a - 0.1, "kerning draws A and V together")
+            call check(.not. ui_font_east_asian("DejaVu Sans", .false., .false.), "a Latin font is not East Asian")
         end if
+        if (ui_font_used("Noto Sans CJK KR", .false., .false.) == "Noto Sans CJK KR") &
+            call check(ui_font_east_asian("Noto Sans CJK KR", .false., .false., a, b) .and. a > 0.5 .and. &
+            b > 0.0, "a Korean font is East Asian, with its Windows ascent and descent")
         call check(ui_font_substitute("Calibri") == "Carlito" .and. &
             ui_font_substitute("Times New Roman") == "Liberation Serif", "Office substitutes")
         call ui_font_metrics("Carlito", .false., .false., 11.0, asc, desc, h)
