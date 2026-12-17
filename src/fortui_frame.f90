@@ -134,6 +134,7 @@ module fortui_frame
         integer(int32) :: rgba = int(z'FF000000', int32)
         character(len=64) :: family = ""
         logical :: bold = .false., italic = .false., underline = .false., strike = .false.
+        logical :: kern = .false.        ! with the font's pair kerning
         integer(int64) :: anchor = 0
         character(len=:), allocatable :: text
     end type ui_run_t

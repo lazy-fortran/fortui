@@ -7,7 +7,7 @@ module fortui_measure
     !! Calibri, Caladea for Cambria, Selawik for Segoe UI, Liberation for Arial
     !! and Times New Roman), else by the default
     !! sans-serif, serif or monospace family.
-    use fortfont, only: font_t, font_open_file, font_advance26
+    use fortfont, only: font_t, font_open_file, font_advance26, font_kerning_units
     use fortui_fonts, only: font_lookup
     use fortfont_find, only: font_substitutes, font_find_office
     implicit none
@@ -82,25 +82,35 @@ contains
         faces(k)%ok = font_open_file(faces(k)%font, path, REF_PX, idx)
     end function face_of
 
-    real function ui_text_advance(family, bold, italic, size, text) result(w)
-        !! Width of UTF-8 `text` at `size` (unhinted, fractional advances).
+    real function ui_text_advance(family, bold, italic, size, text, kern) result(w)
+        !! Width of UTF-8 `text` at `size` (unhinted, fractional advances),
+        !! with `kern` the font's pair kerning.
         character(*), intent(in) :: family, text
         logical, intent(in) :: bold, italic
         real, intent(in) :: size
-        integer :: k, pos, cp, total
+        logical, intent(in), optional :: kern
+        integer :: k, pos, cp, total, prev, units
+        logical :: kerned
         k = face_of(family, bold, italic)
         w = 0.0
         if (.not. faces(k)%ok) then
             w = 0.5 * size * real(len(text))
             return
         end if
+        kerned = .false.
+        if (present(kern)) kerned = kern
         total = 0
+        units = 0
+        prev = -1
         pos = 1
         do while (pos <= len(text))
             cp = next_cp(text, pos)
             total = total + advance(k, cp)
+            if (kerned .and. prev >= 0) units = units + font_kerning_units(faces(k)%font, prev, cp)
+            prev = cp
         end do
-        w = real(total) / 64.0 * size / real(REF_PX)
+        w = real(total) / 64.0 * size / real(REF_PX) + &
+            real(units) * size / real(max(1, faces(k)%font%sfnt%units_per_em))
     end function ui_text_advance
 
     integer function advance(k, cp) result(a)
