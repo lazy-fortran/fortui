@@ -224,16 +224,20 @@ contains
             look="fui-menu")
     end subroutine menu_begin
 
-    logical function context_menu_begin(id) result(open)
+    logical function context_menu_begin(id, opened) result(open)
         !! True while the context menu `id` is open: a press of the secondary
         !! button on the control composed last opens it at the pointer, and
-        !! its items follow until `context_menu_end`.
+        !! its items follow until `context_menu_end`. `opened` is true in the
+        !! frame it opens, for an application that first puts its caret or
+        !! selection where the pointer is.
         character(*), intent(in) :: id
+        logical, intent(out), optional :: opened
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: target
         integer :: st, hl, n_items
         real :: x, y, bw, bh
         open = .false.
+        if (present(opened)) opened = .false.
         ctx => get_default_context()
         if (.not. composing(ctx) .or. bar /= 0) return
         st = ctx%state(scoped_id(id))
@@ -247,6 +251,7 @@ contains
                 ctx%states(st)%content = ctx%input%pointer_y
                 ctx%states(st)%bounds = 0.0
                 ctx%followup = .true.
+                if (present(opened)) opened = .true.
             end if
         end if
         associate (s => ctx%states(st))

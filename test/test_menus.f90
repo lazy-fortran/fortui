@@ -10,8 +10,8 @@ program test_menus
     use fortui_input, only: KEY_NONE, KEY_F1
     implicit none
     integer :: fails = 0, stat
-    integer :: news = 0, opens = 0, undos = 0, redos = 0, wraps = 0, under = 0, copies = 0, pastes = 0
-    logical :: wrap = .false.
+    integer :: news = 0, opens = 0, undos = 0, redos = 0, wraps = 0, under = 0, copies = 0, pastes = 0, openings = 0
+    logical :: wrap = .false., just = .false.
     character(len=:), allocatable :: typed, spec
     type(headless_backend_t) :: mac
     character, parameter :: tab = achar(9), nl = achar(10)
@@ -101,6 +101,7 @@ program test_menus
     call ui_inject_secondary(x + 40.0, y + 30.0)
     call frames(2)
     call check(ui_node_rect('under-menu.list/item#2', fx, fy, fw, fh), 'a right click opens the context menu')
+    call check(openings == 1, 'opened is true in the one frame it opens')
     call check(ui_node_rect('under-menu.list/item#1', fx, fy, fw, fh) .and. abs(fx - x - 40.0) < 0.5 .and. &
         abs(fy - y - 30.0) < 0.5, 'at the pointer')
     if (.not. ui_node_rect('under-menu.list/item#2', fx, fy, fw, fh)) call check(.false., 'node found')
@@ -192,7 +193,8 @@ contains
             call menu_bar_end()
             if (text_input('field', typed)) continue
             if (button('under', 'Under', width=700.0, height=300.0)) under = under + 1
-            if (context_menu_begin('under-menu')) then
+            if (context_menu_begin('under-menu', opened=just)) then
+                if (just) openings = openings + 1
                 if (menu_item('&Copy', shortcut='mod+c')) copies = copies + 1
                 call menu_separator()
                 if (menu_item('&Paste')) pastes = pastes + 1
