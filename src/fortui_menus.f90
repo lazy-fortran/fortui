@@ -17,6 +17,15 @@ module fortui_menus
     !! menus and items, Escape closes. While a menu is open it takes every key
     !! and the press that closes it.
     !!
+    !! A context menu opens at the pointer when the secondary button is
+    !! pressed on the control composed just before it:
+    !!
+    !!     call page_view_end(...)
+    !!     if (context_menu_begin("page-menu")) then
+    !!         if (menu_item("Cu&t", shortcut="mod+x")) call cut()
+    !!         call context_menu_end()
+    !!     end if
+    !!
     !! Where the system has a menu bar of its own (macOS), the menus go there
     !! instead of into the window; items are chosen in it and by their
     !! shortcuts as before.
@@ -35,6 +44,7 @@ module fortui_menus
     private
 
     public :: menu_bar_begin, menu_bar_end, menu_begin, menu_end, menu_item, menu_separator
+    public :: context_menu_begin, context_menu_end
     public :: ui_shortcut_text, menu_label
 
     ! What the bar being composed knows: its state, the menu number, whether
@@ -213,6 +223,96 @@ contains
         call float_begin(tail(trim(node%id)) // ".list", node%x, node%y + node%height, popup_w, KIND_POPUP, &
             look="fui-menu")
     end subroutine menu_begin
+
+    logical function context_menu_begin(id) result(open)
+        !! True while the context menu `id` is open: a press of the secondary
+        !! button on the control composed last opens it at the pointer, and
+        !! its items follow until `context_menu_end`.
+        character(*), intent(in) :: id
+        type(fortui_context_t), pointer :: ctx
+        type(ui_node_t) :: target
+        integer :: st, hl, n_items
+        real :: x, y, bw, bh
+        open = .false.
+        ctx => get_default_context()
+        if (.not. composing(ctx) .or. bar /= 0) return
+        st = ctx%state(scoped_id(id))
+        if (ctx%current_frame%count > 0) then
+            target = ctx%current_frame%nodes(ctx%current_frame%count)
+            if (ctx%input%secondary_pressed .and. input_hovered(ctx%input, target%x, target%y, &
+                target%width, target%height)) then
+                ctx%states(st)%caret = 1
+                ctx%states(st)%scroll = 0.0
+                ctx%states(st)%anchor = ctx%input%pointer_x
+                ctx%states(st)%content = ctx%input%pointer_y
+                ctx%states(st)%bounds = 0.0
+                ctx%followup = .true.
+            end if
+        end if
+        associate (s => ctx%states(st))
+            if (s%caret == 0) return
+            hl = nint(s%scroll)
+            n_items = s%wraps
+            if (input_key_arrived(ctx%input, KEY_ESCAPE)) s%caret = 0
+            if (n_items > 0 .and. input_key_arrived(ctx%input, KEY_ARROW_DOWN)) hl = modulo(hl, n_items) + 1
+            if (n_items > 0 .and. input_key_arrived(ctx%input, KEY_ARROW_UP)) hl = modulo(hl - 2, n_items) + 1
+            enter_item = 0
+            if (input_key_arrived(ctx%input, KEY_ENTER) .or. input_key_arrived(ctx%input, KEY_SPACE)) &
+                enter_item = hl
+            typed = ""
+            if (ctx%input%text_len > 0) typed = lower(ctx%input%text(1:1))
+            if (ctx%input%pointer_pressed .and. s%bounds(3) > 0.0) then
+                if (.not. input_hovered(ctx%input, s%bounds(1), s%bounds(2), s%bounds(3), s%bounds(4))) then
+                    s%caret = 0
+                    ctx%input%pointer_pressed = .false.
+                    ctx%input%active_id = ""
+                end if
+            end if
+            if (hl /= nint(s%scroll)) ctx%followup = .true.
+            s%scroll = real(hl)
+            call input_swallow_keys(ctx%input)
+            if (s%caret == 0) then
+                ctx%followup = .true.
+                return
+            end if
+            ! inside the window, flipped above or left of the pointer where it does not fit
+            bw = max(s%cache_width, 120.0)
+            bh = max(s%bounds(4), 0.0)
+            x = s%anchor
+            y = s%content
+            if (x + bw > real(ctx%input%width)) x = max(0.0, x - bw)
+            if (y + bh > real(ctx%input%height)) y = max(0.0, y - bh)
+        end associate
+        bar = st
+        title_state = st
+        native = .false.
+        open_now = .true.
+        item_n = 0
+        item_sep = 0
+        widest = 0.0
+        popup_w = bw
+        call float_begin(id // ".list", x, y, popup_w, KIND_POPUP, look="fui-menu")
+        open = .true.
+    end function context_menu_begin
+
+    subroutine context_menu_end()
+        !! Close the context menu begun last.
+        type(fortui_context_t), pointer :: ctx
+        real :: bounds(4)
+        ctx => get_default_context()
+        if (.not. composing(ctx) .or. bar == 0 .or. .not. open_now) return
+        call float_end(bounds)
+        associate (s => ctx%states(bar))
+            s%bounds = bounds
+            s%wraps = item_n
+            if (abs(s%cache_width - widest) > 0.5) then
+                s%cache_width = widest
+                ctx%followup = .true.
+            end if
+        end associate
+        open_now = .false.
+        bar = 0
+    end subroutine context_menu_end
 
     subroutine menu_end()
         !! Close the menu begun last.

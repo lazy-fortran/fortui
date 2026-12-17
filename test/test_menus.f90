@@ -6,11 +6,11 @@ program test_menus
     use fortui
     use fortui_backend_headless, only: headless_backend_t
     use fortui_testing, only: ui_inject_pointer, ui_inject_key, ui_inject_press, ui_inject_text, &
-        ui_node_rect, ui_inject_menu, ui_menu_spec
+        ui_node_rect, ui_inject_menu, ui_menu_spec, ui_inject_secondary
     use fortui_input, only: KEY_NONE, KEY_F1
     implicit none
     integer :: fails = 0, stat
-    integer :: news = 0, opens = 0, undos = 0, redos = 0, wraps = 0, under = 0
+    integer :: news = 0, opens = 0, undos = 0, redos = 0, wraps = 0, under = 0, copies = 0, pastes = 0
     logical :: wrap = .false.
     character(len=:), allocatable :: typed, spec
     type(headless_backend_t) :: mac
@@ -96,6 +96,36 @@ program test_menus
     call click(x + 5.0, y + 5.0)
     call check(under == 1, 'the next press does')
 
+    ! A right click on a control opens its context menu at the pointer.
+    if (.not. ui_node_rect('under', x, y, w, h)) call check(.false., 'node found')
+    call ui_inject_secondary(x + 40.0, y + 30.0)
+    call frames(2)
+    call check(ui_node_rect('under-menu.list/item#2', fx, fy, fw, fh), 'a right click opens the context menu')
+    call check(ui_node_rect('under-menu.list/item#1', fx, fy, fw, fh) .and. abs(fx - x - 40.0) < 0.5 .and. &
+        abs(fy - y - 30.0) < 0.5, 'at the pointer')
+    if (.not. ui_node_rect('under-menu.list/item#2', fx, fy, fw, fh)) call check(.false., 'node found')
+    call click(fx + 10.0, fy + 5.0)
+    call check(pastes == 1 .and. under == 1, 'an item is chosen and the control under it is not pressed')
+    call check(.not. ui_node_rect('under-menu.list/item#2', fx, fy, fw, fh), 'choosing closes it')
+    call ui_inject_secondary(x + 690.0, y + 290.0)
+    call frames(2)
+    call check(ui_node_rect('under-menu.list/item#1', fx, fy, fw, fh) .and. fx + fw <= 800.5, &
+        'near the window edge it opens to the left')
+    call ui_inject_key(KEY_ARROW_DOWN)
+    call frames(1)
+    call ui_inject_key(KEY_ENTER)
+    call frames(2)
+    call check(copies == 1, 'Down and Enter choose Copy')
+    call ui_inject_secondary(x + 40.0, y + 30.0)
+    call frames(2)
+    call ui_inject_key(KEY_ESCAPE)
+    call frames(2)
+    call check(.not. ui_node_rect('under-menu.list/item#1', fx, fy, fw, fh), 'Escape closes it')
+    call ui_inject_secondary(780.0, 590.0)
+    call frames(2)
+    call check(.not. ui_node_rect('under-menu.list/item#1', fx, fy, fw, fh), &
+        'a right click elsewhere opens nothing')
+
     call check(ui_shortcut_text('mod+shift+s') == 'Ctrl+Shift+S' .or. &
         ui_shortcut_text('mod+shift+s') == '⇧⌘S', 'shortcuts are written as the platform does')
 
@@ -162,6 +192,12 @@ contains
             call menu_bar_end()
             if (text_input('field', typed)) continue
             if (button('under', 'Under', width=700.0, height=300.0)) under = under + 1
+            if (context_menu_begin('under-menu')) then
+                if (menu_item('&Copy', shortcut='mod+c')) copies = copies + 1
+                call menu_separator()
+                if (menu_item('&Paste')) pastes = pastes + 1
+                call context_menu_end()
+            end if
             call ui_present()
         end do
     end subroutine frames
