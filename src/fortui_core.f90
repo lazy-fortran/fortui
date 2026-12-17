@@ -643,6 +643,8 @@ contains
         end do
         ctx%inject_host_count = 0
         if (ctx%inject_menu_tag > 0) ctx%input%menu_tag = ctx%inject_menu_tag
+        if (ctx%inject_secondary) ctx%input%secondary_pressed = .true.
+        ctx%inject_secondary = .false.
         ctx%inject_menu_tag = 0
         ctx%inject_pointer = .false.
         ctx%inject_wheel = 0.0

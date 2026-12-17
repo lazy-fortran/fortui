@@ -27,7 +27,7 @@ module fortui_testing
     end type ui_stats_t
 
     public :: ui_inject_pointer, ui_inject_wheel, ui_inject_key, ui_inject_text, ui_inject_pointer_event
-    public :: ui_inject_time, ui_inject_resize, ui_inject_menu, ui_menu_spec
+    public :: ui_inject_time, ui_inject_resize, ui_inject_menu, ui_menu_spec, ui_inject_secondary
     public :: ui_stats, ui_layer_uploads, ui_node_rect, ui_node_text, ui_node_count
     public :: ui_focused_id, ui_node_scroll, ui_inject_host, ui_frame_boxes
     public :: ui_inject_press, ui_host_key_claim, ui_node_revealed
@@ -76,6 +76,16 @@ contains
         ctx => get_default_context()
         if (associated(ctx)) ctx%inject_wheel = ctx%inject_wheel + steps
     end subroutine ui_inject_wheel
+
+    subroutine ui_inject_secondary(x, y)
+        !! A press of the secondary (right) button at (x, y) before the next frame.
+        real, intent(in) :: x, y
+        type(fortui_context_t), pointer :: ctx
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        call ui_inject_pointer(x, y, .false.)
+        ctx%inject_secondary = .true.
+    end subroutine ui_inject_secondary
 
     subroutine ui_inject_menu(tag)
         !! The item with `tag` chosen in the system menu bar before the next frame.
