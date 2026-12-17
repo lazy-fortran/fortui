@@ -96,6 +96,7 @@ module fortui_context
         logical :: inject_down = .false.
         real :: inject_wheel = 0.0
         integer :: inject_key_count = 0
+        integer :: inject_menu_tag = 0
         integer :: inject_keys(32) = 0
         character(len=256) :: inject_text = ""
         integer :: inject_text_len = 0

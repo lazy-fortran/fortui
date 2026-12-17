@@ -27,7 +27,7 @@ module fortui_testing
     end type ui_stats_t
 
     public :: ui_inject_pointer, ui_inject_wheel, ui_inject_key, ui_inject_text, ui_inject_pointer_event
-    public :: ui_inject_time, ui_inject_resize
+    public :: ui_inject_time, ui_inject_resize, ui_inject_menu, ui_menu_spec
     public :: ui_stats, ui_layer_uploads, ui_node_rect, ui_node_text, ui_node_count
     public :: ui_focused_id, ui_node_scroll, ui_inject_host, ui_frame_boxes
     public :: ui_inject_press, ui_host_key_claim, ui_node_revealed
@@ -76,6 +76,26 @@ contains
         ctx => get_default_context()
         if (associated(ctx)) ctx%inject_wheel = ctx%inject_wheel + steps
     end subroutine ui_inject_wheel
+
+    subroutine ui_inject_menu(tag)
+        !! The item with `tag` chosen in the system menu bar before the next frame.
+        integer, intent(in) :: tag
+        type(fortui_context_t), pointer :: ctx
+        ctx => get_default_context()
+        if (associated(ctx)) ctx%inject_menu_tag = tag
+    end subroutine ui_inject_menu
+
+    function ui_menu_spec() result(spec)
+        !! The menu bar the last presented frame gave the system menu bar.
+        character(len=:), allocatable :: spec
+        type(fortui_context_t), pointer :: ctx
+        spec = ""
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        if (associated(ctx%previous_frame)) then
+            if (allocated(ctx%previous_frame%menu_spec)) spec = ctx%previous_frame%menu_spec
+        end if
+    end function ui_menu_spec
 
     subroutine ui_inject_key(key)
         !! Named key (KEY_*) for the next frame.

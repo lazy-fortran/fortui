@@ -6,13 +6,15 @@ program test_menus
     use fortui
     use fortui_backend_headless, only: headless_backend_t
     use fortui_testing, only: ui_inject_pointer, ui_inject_key, ui_inject_press, ui_inject_text, &
-        ui_node_rect
+        ui_node_rect, ui_inject_menu, ui_menu_spec
     use fortui_input, only: KEY_NONE, KEY_F1
     implicit none
     integer :: fails = 0, stat
     integer :: news = 0, opens = 0, undos = 0, redos = 0, wraps = 0, under = 0
     logical :: wrap = .false.
-    character(len=:), allocatable :: typed
+    character(len=:), allocatable :: typed, spec
+    type(headless_backend_t) :: mac
+    character, parameter :: tab = achar(9), nl = achar(10)
     real :: x, y, w, h, fx, fy, fw, fh, ex, ey, ew, eh, w1, w2
 
     typed = ""
@@ -97,6 +99,35 @@ program test_menus
     call check(ui_shortcut_text('mod+shift+s') == 'Ctrl+Shift+S' .or. &
         ui_shortcut_text('mod+shift+s') == '⇧⌘S', 'shortcuts are written as the platform does')
 
+    call ui_shutdown()
+
+    ! With a system menu bar the menus go there, and its choices come back.
+    mac%native_menus = .true.
+    call ui_init(mac, 800, 600, 'menus', stat=stat)
+    news = 0
+    redos = 0
+    wrap = .false.
+    call frames(2)
+    call check(.not. ui_node_rect('menubar/menu#1', fx, fy, fw, fh), 'no menu bar in the window')
+    spec = ui_menu_spec()
+    call check(index(spec, 'M' // tab // 'File' // nl // 'I' // tab // '1' // tab // '0' // tab // &
+        'n' // tab // '8' // tab // 'New' // nl) == 1, 'File and New with Command+N lead the description')
+    call check(index(spec, 'I' // tab // '4' // tab // '1' // tab // 'z' // tab // '8' // tab // 'Undo') > 0, &
+        'Undo is disabled')
+    call check(index(spec, 'I' // tab // '3' // tab // '0' // tab // 's' // tab // '9' // tab // 'Save as...') > 0, &
+        'Save as has Shift+Command+S')
+    call check(index(spec, nl // 'S' // nl) > 0, 'separators are kept')
+    call ui_inject_menu(5)
+    call frames(2)
+    call check(redos == 1, 'the system bar chooses Redo by its tag')
+    call ui_inject_menu(4)
+    call frames(2)
+    call check(undos == 0, 'a disabled item is not chosen from the system bar')
+    call ui_inject_menu(6)
+    call frames(2)
+    spec = ui_menu_spec()
+    call check(wrap .and. index(spec, 'I' // tab // '6' // tab // '2' // tab) > 0, &
+        'a chosen check item is checked in the next description')
     call ui_shutdown()
     if (fails > 0) then
         print '(i0,a)', fails, ' menu checks failed'
