@@ -161,6 +161,8 @@ and fluent-dark.
       choose items with their menu closed, check marks, symbols and disabled
       items, drawn in both looks, the system menu bar on macOS and context
       menus on a right click (`test_menus`). Open: the registry's undo history.
+      Dialog fields: `number_input` (typing, arrow keys, step buttons,
+      limits) and `tree_view` (outlines, folders) (`test_fields`).
 - [ ] U3 Runs on canvases, a semantic node in two forms, each with an anchor
       that its producer defines:
       - text runs: a string in a face, size and colour at a position, measured
@@ -193,6 +195,12 @@ and fluent-dark.
       fortoffice move onto it, without copies left behind. Evidence: opening
       a second file from the file manager and from Finder adds it to the
       running instance.
+      Delivered: `ui_instance_claim` (one instance per user and display,
+      later starts hand over their files through `ui_pop_open_file`) and
+      `ui_install_desktop_entry` (a desktop entry on Linux, an application
+      that declares its document types on macOS) (`test_shell`). Open: recent
+      files and session restore in FortUI, fortedit, fortphoto and fortscan
+      moved onto it.
 - [ ] U5 `page_view`: pages of U3 runs, rules and images, with scrolling,
       zoom (runs scale during the gesture and are drawn sharp at the new size
       once it ends), only the visible pages built, hit tests that return the

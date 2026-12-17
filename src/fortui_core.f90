@@ -15,6 +15,7 @@ module fortui_core
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t, ui_window_config_t
     use fortui_text, only: text_use_fixed_metrics, text_width
     use fortui_error, only: report_error
+    use fortui_shell, only: ui_instance_pop, ui_instance_waker
     use fortui_theme, only: theme, theme_select, theme_requested, theme_set, theme_plain, &
         theme_refresh, theme_follows_desktop
     use iso_c_binding, only: c_funptr, c_null_funptr
@@ -136,6 +137,8 @@ contains
         open_contexts = open_contexts + 1
         call set_default_context(ctx)
         call ctx%backend%network(ctx%net)
+        ! files of later starts (ui_instance_claim) wake the event loop
+        call ui_instance_waker(ctx%backend%waker())
     end subroutine init_context
 
     subroutine shutdown_context(ctx)
@@ -780,13 +783,15 @@ contains
     end subroutine ui_set_window_visible
 
     function ui_pop_open_file() result(path)
-        !! Next file path handed to the app by the OS (e.g. Finder/Dock open), or "".
+        !! Next file path handed to the app by the OS (e.g. Finder/Dock open) or
+        !! by a later start of the application (ui_instance_claim), or "".
         character(len=:), allocatable :: path
         type(fortui_context_t), pointer :: ctx
         path = ""
         ctx => get_default_context()
         if (.not. associated(ctx)) return
         if (ctx%initialized) path = ctx%backend%pop_open_file()
+        if (len(path) == 0) path = ui_instance_pop()
     end function ui_pop_open_file
 
     subroutine ui_set_title(title)
