@@ -6,6 +6,7 @@ program test_pages
     !!   page, and the page's white rectangle and a run's glyphs land where the
     !!   view's transform puts them;
     !! - an image lies above rectangles (the page), not under them;
+    !! - a run can draw a glyph by its index;
     !! - the CPU renderer and Vulkan (where there is a GPU) draw the same page;
     !! - a frame that uses more font sizes than there are font slots leaves the
     !!   next frame's glyphs as they were.
@@ -14,13 +15,15 @@ program test_pages
     use fortui_measure, only: ui_font_substitute
     use fortui_gui, only: gui_backend_t, gui_read_pixels
     use fortui_context, only: fortui_context_t, get_default_context
+    use fortfont, only: font_t, font_open_file, font_glyph_index
     implicit none
-    integer :: failures = 0
+    integer :: failures = 0, m_glyph = 0
     type(page_view_t) :: pv
     integer(int8), allocatable :: cpu(:, :, :), gpu(:, :, :), before(:, :, :), after(:, :, :)
     logical :: have_gpu
 
     call test_measure()
+    call find_glyph()
     call render(.true., cpu, 1)
     call test_view_and_pixels()
     call render(.false., gpu, 1, have_gpu)
@@ -85,6 +88,16 @@ contains
             call check(index(path, "Carlito") > 0, "the substitute's own file")
     end subroutine test_measure
 
+    subroutine find_glyph()
+        !! The index of M in the file that draws Carlito.
+        type(font_t) :: font
+        character(len=:), allocatable :: path
+        integer :: idx
+        call ui_font_file("Carlito", .false., .false., path, idx)
+        if (len(path) == 0) return
+        if (font_open_file(font, path, 20, idx)) m_glyph = font_glyph_index(font, 77)
+    end subroutine find_glyph
+
     subroutine compose(sizes)
         integer, intent(in) :: sizes
         integer :: k, j
@@ -96,6 +109,8 @@ contains
             call canvas_rect(x0 + 20.0, y0 + 100.0, 60.0, 4.0, ui_rgba(200, 0, 0))
             call canvas_run(x0 + 20.0, y0 + 40.0, "Ag", 20.0, "Carlito")
             call canvas_run(x0 + 20.0, y0 + 150.0, "MMMM", 20.0, "Carlito", scale=0.5)
+            ! a glyph by its index, standing for no character
+            call canvas_run(x0 + 120.0, y0 + 130.0, "", 20.0, "Carlito", glyph=m_glyph)
             call canvas_image("pic", 1, reshape([(ui_rgba(0, 160, 0), j = 1, 16)], [4, 4]), &
                 x0 + 120.0, y0 + 30.0, 40.0, 40.0)
             if (sizes > 1) then
@@ -171,6 +186,13 @@ contains
             end do
         end do
         call check(dark > 20 .and. red == 0, "a run's characters drawn at its width")
+        dark = 0
+        do y = nint(oy + 116.0 * z), nint(oy + 130.0 * z)
+            do x = nint(ox + 120.0 * z), nint(ox + 140.0 * z)
+                if (iand(int(cpu(1, x + 1, y + 1)), 255) < 96) dark = dark + 1
+            end do
+        end do
+        call check(m_glyph > 0 .and. dark > 20, "a glyph drawn by its index")
         red = 0
         do x = nint(ox + 22.0 * z), nint(ox + 78.0 * z)
             if (is_rgb(cpu, x, nint(oy + 102.0 * z), 200, 0, 0)) red = red + 1
