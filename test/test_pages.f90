@@ -71,6 +71,12 @@ contains
             ui_font_substitute("Times New Roman") == "Liberation Serif", "Office substitutes")
         call ui_font_metrics("Carlito", .false., .false., 11.0, asc, desc, h)
         call check(asc > 0.0 .and. desc > 0.0 .and. h >= asc + desc - 1.0e-4, "line metrics")
+        ! a line as high as Windows' ascent and descent where they exceed the
+        ! typographic ones, as in Word (DejaVu Math TeX Gyre: about 3 em more)
+        if (ui_font_used("DejaVu Math TeX Gyre", .false., .false.) == "DejaVu Math TeX Gyre") then
+            call ui_font_metrics("DejaVu Math TeX Gyre", .false., .false., 10.0, asc, desc, h)
+            call check(h > 30.0, "a line as high as the Windows ascent and descent")
+        end if
         call check(ui_text_advance("Calibri", .true., .false., 11.0, "Bold") > 0.0, &
             "an absent family still measures")
         call ui_font_file("Calibri", .false., .false., path, idx)
