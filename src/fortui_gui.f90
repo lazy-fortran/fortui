@@ -56,6 +56,7 @@ module fortui_gui
         gpu_texture_release, gpu_layer_set, gpu_layer_release
     use fortgfx_cpu, only: gfx_cpu_t, cpu_render, cpu_texture_create, cpu_texture_update, &
         cpu_texture_release, cpu_layer_set, cpu_layer_release
+    use fortfont, only: font_glyph_at, font_advance_units
     use fortfont, only: font_t, glyph_t, font_open_file, font_set_hinting, font_has, font_glyph, font_kerning_units, &
         font_advance, font_advance26, font_glyph_box
     implicit none
@@ -906,10 +907,11 @@ contains
         end if
     end function run_slot_near
 
-    subroutine add_glyphs(self, str, x, base_f, slot, exact_px, smooth, colour, width, kern, scale)
+    subroutine add_glyphs(self, str, x, base_f, slot, exact_px, smooth, colour, width, kern, scale, glyph)
         !! Glyph quads of `str` with the pen starting at x on baseline `base_f`,
         !! with `kern` the face's pair kerning and `scale` the width of the
-        !! characters; `width` is the advance drawn, in pixels. When `smooth` is set (or
+        !! characters, or the face's glyph `glyph` (an index) alone; `width`
+        !! is the advance drawn, in pixels. When `smooth` is set (or
         !! `exact_px` differs materially from the slot's rasterized size), quads
         !! scale continuously with bilinear filtering so zooming never wobbles.
         type(gui_backend_t), intent(inout) :: self
@@ -921,7 +923,8 @@ contains
         real, intent(out) :: width
         logical, intent(in), optional :: kern
         real, intent(in), optional :: scale
-        integer :: pos, cp, g, pen26, adv26, left, w, base_i, prev
+        integer, intent(in), optional :: glyph
+        integer :: pos, cp, g, pen26, adv26, left, w, base_i, prev, index
         real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4), ratio, pen_f, units26, sx
         logical :: use_linear, kerned
         call unpack(colour, c)
@@ -938,10 +941,21 @@ contains
         pen26 = 0
         prev = -1
         pos = 1
-        do while (pos <= len(str))
-            cp = next_codepoint(str, pos)
-            g = glyph_index(self, slot, cp)
-            call layout_metrics(slot, cp, adv26, left, w)
+        index = 0
+        if (present(glyph)) index = glyph
+        do while (pos <= len(str) .or. index > 0)
+            if (index > 0) then
+                ! glyph indices are kept in the atlas under negative keys
+                cp = -index
+                pos = len(str) + 1
+                index = 0
+                g = glyph_index(self, slot, cp)
+                adv26 = nint(units26 * real(font_advance_units(slots(slot)%font, -cp)))
+            else
+                cp = next_codepoint(str, pos)
+                g = glyph_index(self, slot, cp)
+                call layout_metrics(slot, cp, adv26, left, w)
+            end if
             if (kerned .and. prev >= 0) &
                 pen26 = pen26 + nint(units26 * real(font_kerning_units(slots(slot)%font, prev, cp)))
             prev = cp
@@ -1022,7 +1036,7 @@ contains
                 end if
                 if (slot == 0) cycle
                 call add_glyphs(self, r%text, ox + r%x * z, base_f, slot, exact_px, zooming, &
-                    r%rgba, width, r%kern, r%scale)
+                    r%rgba, width, r%kern, r%scale, r%glyph)
                 if (r%underline .or. r%strike) then
                     call unpack(r%rgba, c)
                     thick = max(1.0, exact_px / 16.0)
@@ -1246,11 +1260,15 @@ contains
                     self%glyphs(g)%epoch == slots(slot)%epoch) return
             end do
         end if
-        call pick(slot, cp, which)
-        if (which == 0) then
-            found = font_glyph(slots(slot)%font, cp, gl)
+        if (cp < 0) then
+            found = font_glyph_at(slots(slot)%font, -cp, gl)
         else
-            found = font_glyph(slots(slot)%fallback(which), cp, gl)
+            call pick(slot, cp, which)
+            if (which == 0) then
+                found = font_glyph(slots(slot)%font, cp, gl)
+            else
+                found = font_glyph(slots(slot)%fallback(which), cp, gl)
+            end if
         end if
         if (self%nglyphs == size(self%glyphs)) then
             allocate (grown(2 * size(self%glyphs)))
