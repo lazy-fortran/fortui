@@ -377,3 +377,23 @@ requests are open. Name lookup still waits, and HTTPS is refused natively
 until there is TLS. `ui_locale()` gives the user's language as a BCP 47 tag
 and `ui_url_param(name)` a parameter of the page address, so applications need
 no JavaScript of their own.
+
+## Programs
+
+Programs run as owned requests too, without a shell, with their output
+collected by a thread that wakes the event loop (desktop and terminal), so
+frames show progress and never wait:
+
+```fortran
+type(process_t) :: log
+call process_start(log, [character(16) :: "git", "log", "--oneline"], cwd=repo)
+if (process_poll(log)) then                        ! true in the frame it ended
+    if (log%status == PROCESS_DONE) call show(log%output, log%exit_code)
+end if
+call process_cancel(log)                           ! ends it and its children
+call ui_run_external([character(8) :: "vim", "msg"], code)   ! takes the terminal
+```
+
+`process_run` waits for a program and returns its output and exit code.
+`ui_run_external` hands the terminal to a program (an editor, a pager) and
+redraws when it ends; on the desktop it only waits.

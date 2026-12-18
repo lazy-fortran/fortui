@@ -33,7 +33,7 @@ module fortui_tui
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t
     use fortui_net_transport, only: net_transport_t
     use fortui_net_posix, only: posix_transport
-    use iso_c_binding, only: c_null_funptr
+    use iso_c_binding, only: c_null_funptr, c_funptr, c_funloc
     use fortui_canvas, only: canvas_store_t, canvas_layer_t
     use fortui_raster, only: raster_t, raster_map_t, raster_resize, raster_canvas, &
         raster_braille, rgb_of_rgba, rgb_to_xterm256
@@ -103,6 +103,8 @@ module fortui_tui
 
 
     interface
+        subroutine fortui_tty_wake() bind(C, name="fortui_tty_wake")
+        end subroutine fortui_tty_wake
 #ifdef _WIN32
         integer(c_int) function fortui_tty_available() bind(C, name="fortui_tty_available")
             import :: c_int
@@ -202,6 +204,9 @@ module fortui_tui
         procedure :: clipboard_set => tui_clipboard_set
         procedure :: set_title => tui_set_title
         procedure :: network => tui_network
+        procedure :: waker => tui_waker
+        procedure :: suspend => tui_suspend
+        procedure :: resume => tui_resume
     end type tui_backend_t
 
     public :: tui_is_available, tui_map_key, tui_ctrl_letter, tui_mods, tui_parse_replies, tui_cell_to_logical
@@ -628,6 +633,28 @@ contains
         self%active = .false.
         call write_stats(self)
     end subroutine tui_shutdown
+
+    function tui_waker(self) result(fn)
+        !! Any thread wakes the terminal's wait through a pipe.
+        class(tui_backend_t), intent(in) :: self
+        type(c_funptr) :: fn
+        fn = c_null_funptr
+        if (self%active) fn = c_funloc(fortui_tty_wake)
+    end function tui_waker
+
+    subroutine tui_suspend(self)
+        !! The terminal as it was before init, for another program.
+        class(tui_backend_t), intent(inout) :: self
+        call tui_shutdown(self)
+    end subroutine tui_suspend
+
+    logical function tui_resume(self) result(ok)
+        !! Raw mode and the alternate screen again; the next frame redraws all.
+        class(tui_backend_t), intent(inout) :: self
+        ok = self%active
+        if (ok) return
+        ok = tui_init(self)
+    end function tui_resume
 
     subroutine write_stats(self)
         !! With FORTUI_TUI_STATS=file, append the canvas realization measurements.

@@ -141,6 +141,11 @@ void fortui_reveal(const char *id, int32_t key);
 void fortui_clipboard_set(const char *value);
 size_t fortui_clipboard_text(char *buf, size_t cap);
 
+/* Run a program on the terminal and wait (an editor, a pager): a terminal
+ * backend hands the terminal over meanwhile and redraws after. Its exit
+ * code, 127 when it could not start. */
+int fortui_run_external(const char *const *args, int n, const char *cwd);
+
 /* Testing with the headless backend: input for the next frame and the
  * nodes of the last one, by their full scoped id. */
 void fortui_test_key(int key);

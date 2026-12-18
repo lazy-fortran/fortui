@@ -32,6 +32,7 @@ module fortui_capi
         fortui_slider_int, fortui_slider_real, fortui_tabs, fortui_list_box, &
         fortui_text_input, fortui_scroll_text, fortui_tree_view, fortui_menu, &
         fortui_dropdown, fortui_badge, fortui_toast, fortui_key_pressed, fortui_shortcut, &
+        fortui_run_external, &
         fortui_focus, fortui_reveal, fortui_clipboard_set, fortui_clipboard_text, &
         fortui_test_key, fortui_test_press, fortui_test_text, fortui_test_pointer, &
         fortui_test_wheel, fortui_test_rect, fortui_test_text_of, fortui_test_focused
@@ -601,6 +602,20 @@ contains
         integer(c_size_t), value :: cap
         fortui_clipboard_text = put(ui_clipboard_text(), buf, cap)
     end function fortui_clipboard_text
+
+    integer(c_int) function fortui_run_external(args, n, cwd) bind(C, name="fortui_run_external")
+        !! Run the `n` arguments `args` on the terminal and wait (an editor);
+        !! a terminal backend hands the terminal over meanwhile. The exit code;
+        !! 127 when the program could not start.
+        type(c_ptr), value :: args, cwd
+        integer(c_int), value :: n
+        character(len=:), allocatable :: a(:), dir
+        integer :: code
+        call str_array(args, n, a)
+        call opt_str(cwd, dir)
+        call ui_run_external(a, code, cwd=dir)
+        fortui_run_external = int(code, c_int)
+    end function fortui_run_external
 
     ! --- testing (headless) -----------------------------------------------------------
 

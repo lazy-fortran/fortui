@@ -49,6 +49,8 @@ module fortui_tb
     ! An escape sequence still incomplete after this long is taken as typed.
     integer, parameter :: ESC_WAIT_MS = 25
     integer, parameter :: READ_CHUNK = 4096
+    !> fortui_tty_read: another thread called fortui_tty_wake.
+    integer(c_long), parameter :: TTY_WOKEN = -3
 
     type :: tb_event
         integer :: type = 0, mod = 0, key = 0, ch = 0
@@ -238,6 +240,7 @@ contains
             if (partial) then
                 n = fortui_tty_read(buf, int(READ_CHUNK, c_long), &
                     int(min(ESC_WAIT_MS, merge(ESC_WAIT_MS, int(timeout), timeout < 0)), c_int))
+                if (n == TTY_WOKEN) cycle
                 if (n == 0) then
                     call tb_decode(tb%pending, .true., event, used)
                     tb%pending = tb%pending(max(used, 1) + 1:)
@@ -249,7 +252,8 @@ contains
                 end if
             else
                 n = fortui_tty_read(buf, int(READ_CHUNK, c_long), timeout)
-                if (n == 0) then
+                ! Woken from another thread: no event, the caller draws a frame.
+                if (n == 0 .or. n == TTY_WOKEN) then
                     status = TB_ERR_NO_EVENT
                     return
                 end if

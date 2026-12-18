@@ -97,6 +97,8 @@ module fortui_backend
         procedure :: set_title => backend_set_title
         procedure :: keep_open => backend_keep_open
         procedure :: waker => backend_waker
+        procedure :: suspend => backend_suspend
+        procedure :: resume => backend_resume
         procedure :: set_window_size => backend_set_window_size
         procedure :: set_window_visible => backend_set_window_visible
         procedure :: maximize_window => backend_maximize_window
@@ -411,6 +413,20 @@ contains
         fn = c_null_funptr
         if (self%presents < 0) continue
     end function backend_waker
+
+    subroutine backend_suspend(self)
+        !! Hand the terminal to another program (an editor) until resume;
+        !! nothing on hosts that do not draw on the terminal.
+        class(ui_backend_t), intent(inout) :: self
+        if (self%presents < 0) continue
+    end subroutine backend_suspend
+
+    logical function backend_resume(self) result(ok)
+        !! Take the terminal back after suspend; false when that failed.
+        class(ui_backend_t), intent(inout) :: self
+        ok = .true.
+        if (self%presents < 0) continue
+    end function backend_resume
 
     function backend_stats(self) result(stats)
         class(ui_backend_t), intent(in) :: self
