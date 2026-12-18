@@ -8,7 +8,7 @@ module fortui_core
         input_scroll, input_set_key, input_type_text, input_set_time, input_key_arrived, &
         input_has_events, KEY_ESCAPE, input_apply_host, input_host_event, input_key_press, &
         input_sort_presses, input_shortcut, input_commit_chords, input_presses_wait, FOCUS_PLAIN, &
-        FOCUS_CONTROL, FOCUS_RANGE, FOCUS_FIELD, FOCUS_EDITOR, FOCUS_TERMINAL
+        FOCUS_CONTROL, FOCUS_RANGE, FOCUS_FIELD, FOCUS_EDITOR, FOCUS_TERMINAL, FOCUS_LIST
     use fortui_layout, only: layout_reset, layout_check_balance, layout_boxes
     use fortui_frame, only: UI_TEXT_INPUT, UI_TEXT_AREA, UI_NONE, UI_SLIDER, &
         UI_SCROLL_TEXT, UI_LIST_BOX, style_weight
@@ -321,7 +321,8 @@ contains
             case (UI_NONE); focus_level = FOCUS_PLAIN
             case (UI_TEXT_INPUT); focus_level = FOCUS_FIELD
             case (UI_TEXT_AREA); focus_level = FOCUS_EDITOR
-            case (UI_SLIDER, UI_SCROLL_TEXT, UI_LIST_BOX); focus_level = FOCUS_RANGE
+            case (UI_SLIDER, UI_SCROLL_TEXT); focus_level = FOCUS_RANGE
+            case (UI_LIST_BOX); focus_level = FOCUS_LIST
             case default; focus_level = FOCUS_CONTROL
             end select
         end if

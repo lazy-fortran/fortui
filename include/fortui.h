@@ -120,8 +120,12 @@ int fortui_slider_int(const char *id, int lo, int hi, int *value, int step, int3
 int fortui_slider_real(const char *id, float lo, float hi, float *value, float step,
                        int32_t key, float width);
 int fortui_tabs(const char *id, const char *const *labels, int n, int *selected);
+/* tones[k] colours item k, whose first lead[k] bytes take lead_tones[k];
+ * each array has n elements or is NULL. style 0 is the default, FORTUI_CODE
+ * monospaced. */
 int fortui_list_box(const char *id, const char *const *items, int n, int *selected,
-                    float width, float height);
+                    float width, float height, const int *tones, const int *lead,
+                    const int *lead_tones, int style);
 int fortui_text_input(const char *id, char *buf, size_t cap, const char *placeholder,
                       float width, int enabled, int lines);
 void fortui_scroll_text(const char *id, const char *value, float width, float height);
@@ -137,6 +141,7 @@ void fortui_toast(const char *message, int tone, float seconds);
 int fortui_key_pressed(int key);
 int fortui_shortcut(const char *chord, const char *label);
 void fortui_focus(const char *id, int32_t key);
+int fortui_has_focus(const char *id, int32_t key);
 void fortui_reveal(const char *id, int32_t key);
 void fortui_clipboard_set(const char *value);
 size_t fortui_clipboard_text(char *buf, size_t cap);

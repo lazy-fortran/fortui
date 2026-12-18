@@ -1518,8 +1518,15 @@ contains
                 bg = colour(self, self%pal%cursor)
                 call fill(self, x, y + row, tw, 1, bg)
             end if
-            if (node%lines(i)%last >= node%lines(i)%first) call draw_string(self, x, &
-                y + row, node%body(node%lines(i)%first:node%lines(i)%last), fg, bg, tw, .false.)
+            if (node%lines(i)%last < node%lines(i)%first) cycle
+            if (allocated(node%run_end) .and. .not. (node%kind == UI_LIST_BOX .and. &
+                i == nint(node%value))) then
+                call draw_line_runs(self, node, node%lines(i)%first, node%lines(i)%last, &
+                    x, y + row, bg, tw)
+            else
+                call draw_string(self, x, y + row, &
+                    node%body(node%lines(i)%first:node%lines(i)%last), fg, bg, tw, .false.)
+            end if
         end do
         if (tw == w) return
         max_scroll = max(1.0, total - node%height)
@@ -1535,6 +1542,27 @@ contains
             end if
         end do
     end subroutine draw_scroll_text
+
+    subroutine draw_line_runs(self, node, first, last, x, y, bg, limit)
+        !! Bytes `first` to `last` of the body in the tones of the runs over them.
+        type(tui_backend_t), intent(inout) :: self
+        type(ui_node_t), intent(in) :: node
+        integer, intent(in) :: first, last, x, y, bg, limit
+        integer :: r, a, b, col
+        a = first
+        col = 0
+        do r = 1, size(node%run_end)
+            if (node%run_end(r) < a) cycle
+            b = min(node%run_end(r), last)
+            if (b >= a .and. col < limit) then
+                call draw_string(self, x + col, y, node%body(a:b), &
+                    tone_attr(self, node%run_tone(r)), bg, limit - col, .false.)
+                col = col + utf8_length(node%body(a:b))
+            end if
+            a = b + 1
+            if (a > last) exit
+        end do
+    end subroutine draw_line_runs
 
     subroutine draw_key_line(self, frame)
         !! The function key line: the shortcuts the application named this

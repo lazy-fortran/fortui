@@ -30,7 +30,7 @@ module fortui
         text_input, canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_mesh, &
         canvas_lines, canvas_label, canvas_run, canvas_rect, canvas_path, canvas_image, canvas_texture, canvas_sprites, canvas_cells, canvas_keys, &
         ui_cell_metrics, &
-        ui_set_cell_font, ui_focus, &
+        ui_set_cell_font, ui_focus, ui_has_focus, &
         ui_reveal
     use fortui_controls, only: icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour, toast, &
         modal_begin, modal_end, scroll_begin, scroll_end, virtual_list_begin, virtual_list_end, &
@@ -95,7 +95,7 @@ module fortui
     public :: ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
         ui_primary_text
     public :: ui_key_pressed, ui_text_width, ui_str
-    public :: ui_shortcut, ui_focus, ui_reveal
+    public :: ui_shortcut, ui_focus, ui_reveal, ui_has_focus
     public :: column_begin, column_end, row_begin, row_end
     public :: icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour, toast, modal_begin, modal_end
     public :: command_history_t, command_record, command_undo, command_redo, command_undo_label, &

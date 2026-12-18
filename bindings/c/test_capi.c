@@ -34,7 +34,7 @@ static void frame(void) {
     fortui_checkbox("check", &checked, "Check", FORTUI_NO_KEY);
     fortui_row_end();
     fortui_tabs("tabs", tabs, 2, &chosen_tab);
-    list_flags |= fortui_list_box("list", items, 3, &selected, 200, 100);
+    list_flags |= fortui_list_box("list", items, 3, &selected, 200, 100, NULL, NULL, NULL, 0);
     input_flags |= fortui_text_input("name", name, sizeof name, "Name", 200, 1, 1);
     fortui_tree_view("tree", tree, levels, tree_open, 3, &tree_selected, 100);
     fortui_virtual_list_begin("rows", 1000, 20, 100, &first, &last, 0);
