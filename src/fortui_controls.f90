@@ -38,7 +38,7 @@ module fortui_controls
     public :: scroll_begin, scroll_end, virtual_list_begin, virtual_list_end
     public :: grid_state_t, data_grid
 
-    type, public :: grid_state_t
+    type :: grid_state_t
         !! What a data grid keeps between frames: the sort column (0: the
         !! given order), its direction, the filter text, the selected row (an
         !! index of the given rows, 0: none) and the rows shown, in order.
