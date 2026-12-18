@@ -105,6 +105,9 @@ void fortui_virtual_list_begin(const char *id, int count, float row_height, floa
 void fortui_virtual_list_end(void);
 void fortui_modal_begin(const char *id, const char *title, float width, float height);
 void fortui_modal_end(void);
+/* A titled frame around what follows (height 0: the remaining height). */
+void fortui_group_begin(const char *id, const char *title, float height);
+void fortui_group_end(void);
 
 /* Widgets. Functions returning int report activation or FORTUI_CHANGED and
  * FORTUI_SUBMITTED bits for the current frame. */

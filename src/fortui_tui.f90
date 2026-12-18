@@ -17,7 +17,7 @@ module fortui_tui
     use iso_c_binding, only: c_int, c_int8_t, c_int16_t, c_int32_t, c_long, c_char
     use iso_fortran_env, only: int32, int64
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, UI_MENU_ITEM, UI_SEPARATOR, &
-        UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, UI_CAPTION, &
+        UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, UI_CAPTION, UI_GROUP, &
         UI_CHIP, UI_ICON, UI_SELECT, &
         UI_HEADING, UI_TITLE, ui_scroll_padding, UI_EMPHASIS_PRIMARY, UI_TONE_NORMAL, &
         UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, UI_TONE_ACCENT, UI_TONE_LINK, &
@@ -76,6 +76,8 @@ module fortui_tui
     type :: tui_palette_t
         integer :: panel, text, emph, band, on_band, cursor, on_cursor, field, on_field
         integer :: disabled, positive, negative, attention, dither
+        ! The selected item of a list without the focus.
+        integer :: selection
         integer :: code(9)
     end type tui_palette_t
 
@@ -86,7 +88,7 @@ module fortui_tui
         band=int(z'00FFFF'), on_band=int(z'000000'), cursor=int(z'FF0050'), &
         on_cursor=int(z'FFFFFF'), field=int(z'00FFFF'), on_field=int(z'000000'), &
         disabled=int(z'808080'), positive=int(z'008000'), negative=int(z'D00040'), &
-        attention=int(z'A06000'), dither=int(z'808080'), &
+        attention=int(z'A06000'), dither=int(z'808080'), selection=int(z'D6E2F5'), &
         code=[int(z'0057FF'), int(z'A00000'), int(z'008000'), int(z'008080'), &
         int(z'800080'), int(z'806000'), int(z'008000'), int(z'D00040'), int(z'0057FF')])
     ! The same structure for dark terminals.
@@ -95,7 +97,7 @@ module fortui_tui
         band=int(z'1F4E79'), on_band=int(z'FFFFFF'), cursor=int(z'D7303A'), &
         on_cursor=int(z'FFFFFF'), field=int(z'263238'), on_field=int(z'FFFFFF'), &
         disabled=int(z'707070'), positive=int(z'7FD18B'), negative=int(z'FF7B72'), &
-        attention=int(z'E3B341'), dither=int(z'5A6570'), &
+        attention=int(z'E3B341'), dither=int(z'5A6570'), selection=int(z'2B3A4D'), &
         code=[int(z'FF7B72'), int(z'A5D6FF'), int(z'8B949E'), int(z'79C0FF'), &
         int(z'FFA657'), int(z'D2A8FF'), int(z'7FD18B'), int(z'FF7B72'), int(z'6CB6FF')])
 
@@ -1243,6 +1245,8 @@ contains
                     if (lw > 0 .and. lw + utf8_length(label) + 3 <= w) &
                         call draw_string(self, x + w - 1 - lw, y, node%body, fg, bg, lw, .false.)
                 end if
+            case (UI_GROUP)
+                call draw_group(self, node, x, y, w, h)
             case (UI_SEPARATOR)
                 fg = colour(self, p%disabled)
                 bg = colour(self, p%band)
@@ -1514,13 +1518,17 @@ contains
             fg = colour(self, self%pal%text)
             bg = colour(self, self%pal%panel)
             if (node%kind == UI_LIST_BOX .and. i == nint(node%value)) then
-                fg = colour(self, self%pal%on_cursor)
-                bg = colour(self, self%pal%cursor)
+                if (node%focused) then
+                    fg = colour(self, self%pal%on_cursor)
+                    bg = colour(self, self%pal%cursor)
+                else
+                    bg = colour(self, self%pal%selection)
+                end if
                 call fill(self, x, y + row, tw, 1, bg)
             end if
             if (node%lines(i)%last < node%lines(i)%first) cycle
             if (allocated(node%run_end) .and. .not. (node%kind == UI_LIST_BOX .and. &
-                i == nint(node%value))) then
+                i == nint(node%value) .and. node%focused)) then
                 call draw_line_runs(self, node, node%lines(i)%first, node%lines(i)%last, &
                     x, y + row, bg, tw)
             else
@@ -1542,6 +1550,37 @@ contains
             end if
         end do
     end subroutine draw_scroll_text
+
+    subroutine draw_group(self, node, x, y, w, h)
+        !! A frame of line-drawing characters with the title in its top edge;
+        !! in the emphasis colour while the focus is inside.
+        type(tui_backend_t), intent(inout) :: self
+        type(ui_node_t), intent(in) :: node
+        integer, intent(in) :: x, y, w, h
+        integer :: fg, bg, i, tfg
+        if (w < 2 .or. h < 2) return
+        bg = colour(self, self%pal%panel)
+        fg = colour(self, self%pal%disabled)
+        tfg = colour(self, self%pal%text)
+        if (node%focused) then
+            fg = colour(self, self%pal%emph)
+            tfg = colour(self, self%pal%emph) + TB_BOLD
+        end if
+        call put_cell(self, x, y, int(z'250C'), fg, bg)
+        call put_cell(self, x + w - 1, y, int(z'2510'), fg, bg)
+        call put_cell(self, x, y + h - 1, int(z'2514'), fg, bg)
+        call put_cell(self, x + w - 1, y + h - 1, int(z'2518'), fg, bg)
+        do i = x + 1, x + w - 2
+            call put_cell(self, i, y, int(z'2500'), fg, bg)
+            call put_cell(self, i, y + h - 1, int(z'2500'), fg, bg)
+        end do
+        do i = y + 1, y + h - 2
+            call put_cell(self, x, i, int(z'2502'), fg, bg)
+            call put_cell(self, x + w - 1, i, int(z'2502'), fg, bg)
+        end do
+        if (w > 4 .and. len_trim(node%text) > 0) call draw_string(self, x + 1, y, &
+            " " // trim(node%text) // " ", tfg, bg, w - 2, .true.)
+    end subroutine draw_group
 
     subroutine draw_line_runs(self, node, first, last, x, y, bg, limit)
         !! Bytes `first` to `last` of the body in the tones of the runs over them.
@@ -1587,7 +1626,8 @@ contains
     end subroutine draw_key_line
 
     function key_name(chord) result(name)
-        !! "ctrl+s" -> "Ctrl+S", "mod+shift+p" -> "Ctrl+Shift+P", "Escape" -> "Esc".
+        !! "ctrl+s" -> "Ctrl+S", "mod+shift+p" -> "Ctrl+Shift+P", "Escape" -> "Esc",
+        !! "p" -> "p", "P" -> "P".
         character(*), intent(in) :: chord
         character(len=:), allocatable :: name, part
         integer :: a, b
@@ -1609,7 +1649,9 @@ contains
             case ("meta"); part = "Meta"
             case ("Escape", "escape"); part = "Esc"
             case default
-                if (len(part) == 1) then
+                ! A letter alone is the character typed ("p" is not "P"); after
+                ! a modifier it names the key, written as on the keycap.
+                if (len(part) == 1 .and. len(name) > 0) then
                     if (part >= "a" .and. part <= "z") part = achar(iachar(part) - 32)
                 end if
             end select

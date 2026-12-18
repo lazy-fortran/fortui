@@ -21,8 +21,11 @@ module fortui_layout
     integer, parameter :: KIND_TOASTS = 8
     ! A float without a surface of its own (a character, a marker).
     integer, parameter :: KIND_OVERLAY = 9
-    character(len=*), parameter :: KIND_NAMES(0:9) = [character(len=7) :: "root", &
-        "column", "row", "split", "pane", "dialog", "scroll", "popup", "toasts", "overlay"]
+    ! The inside of a titled frame (group_begin).
+    integer, parameter :: KIND_GROUP = 10
+    character(len=*), parameter :: KIND_NAMES(0:10) = [character(len=7) :: "root", &
+        "column", "row", "split", "pane", "dialog", "scroll", "popup", "toasts", "overlay", &
+        "group"]
 
     ! Layers of nodes, painted and hit in this order from the top: modal
     ! dialogs, floating popups and notifications, the page.
@@ -117,6 +120,7 @@ module fortui_layout
     public :: layout_scope, layout_fill_width, layout_check_balance
     public :: layout_boxes, layout_note_node
     public :: layout_marks
+    public :: group_layout_begin, group_layout_end, KIND_GROUP
     public :: KIND_COLUMN, KIND_ROW, KIND_SPLIT, KIND_PANE, KIND_DIALOG, KIND_SCROLL, &
         KIND_POPUP, KIND_TOASTS, KIND_OVERLAY
     public :: LAYER_PAGE, LAYER_FLOAT, LAYER_MODAL
@@ -372,6 +376,33 @@ contains
         logical :: ok
         ok = close_kind(KIND_DIALOG, "dialog_end")
     end subroutine
+
+    subroutine group_layout_begin(id, x, y, w, h, left, top, right, bottom, gap)
+        !! A column inside the frame (x, y, w, h), inset by its edges; the frame
+        !! advances the enclosing container as a whole at group_layout_end.
+        character(*), intent(in) :: id
+        real, intent(in) :: x, y, w, h, left, top, right, bottom, gap
+        call push_region(KIND_GROUP, DIR_COLUMN, gap, x + left, y + top, &
+            max(0.0, w - left - right), max(0.0, h - top - bottom), id)
+        boxes(box_count)%bounds = [x, y, w, h]
+        boxes(box_count)%width = w
+    end subroutine group_layout_begin
+
+    subroutine group_layout_end()
+        !! The enclosing container advances by the whole frame, not by what
+        !! the inside holds.
+        real :: w, h
+        integer :: b
+        if (stack_depth <= 1 .or. layout_stack(stack_depth)%kind /= KIND_GROUP) then
+            if (close_kind(KIND_GROUP, "group_end")) continue
+            return
+        end if
+        b = layout_stack(stack_depth)%box
+        w = boxes(b)%bounds(3)
+        h = boxes(b)%bounds(4)
+        stack_depth = stack_depth - 1
+        call layout_advance(w, h)
+    end subroutine group_layout_end
 
     subroutine column_begin(gap, id, look, anchor)
         !! Vertical container; `id` (optional) scopes the identities inside.

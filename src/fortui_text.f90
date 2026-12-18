@@ -63,7 +63,7 @@ module fortui_text
     public :: utf8_boundary
     public :: text_hash
     public :: text_use_fixed_metrics, text_set_metrics, text_metrics_fixed, text_set_mono_metrics
-    public :: text_use_cell_metrics, text_use_measurement, text_width_i, text_advance_i
+    public :: text_use_cell_metrics, text_use_measurement, text_width_i, text_advance_i, text_cell
     public :: text_cell_i, text_use_cell_measure, text_cell_size
     public :: text_advance, text_width, text_line_height, text_caret_from_x
     public :: text_wrap, text_fit, ui_str
@@ -270,6 +270,13 @@ contains
         if (present(advance_factor)) fixed_advance = advance_factor
         if (present(height_factor)) line_factor = height_factor
     end subroutine text_use_fixed_metrics
+
+    subroutine text_cell(advance, height)
+        !! The character cell (terminals), or zeros where text is not on a grid.
+        real, intent(out) :: advance, height
+        advance = cell_advance
+        height = cell_height
+    end subroutine text_cell
 
     subroutine text_use_cell_metrics(advance, height)
         !! Character-cell metrics: every code point advances `advance` and every

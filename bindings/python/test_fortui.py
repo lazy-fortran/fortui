@@ -44,6 +44,8 @@ class Headless(unittest.TestCase):
                                               width=200, height=100,
                                               tones=[ui.TONE_NORMAL, ui.TONE_MUTED, ui.TONE_ADDED],
                                               lead=[1, 0, 0], lead_tones=[ui.TONE_ACCENT, 0, 0])
+                with ui.group("box", "Box", height=60):
+                    ui.text("inside", id="inside")
                 ui.tree_view("tree", ["src", "main.f90", "doc"], [1, 2, 1], self.open, -1,
                              height=80)
                 with ui.virtual_list("rows", 10000, 20, 100) as rows:
@@ -110,6 +112,12 @@ class Headless(unittest.TestCase):
             pressed.append(ui.shortcut("ctrl+k"))
             pressed.append(ui.shortcut("j"))
         self.assertEqual(pressed, [True, False])
+
+    def test_group_holds_its_content(self):
+        box = ui.testing.rect("main/box")
+        inside = ui.testing.rect("main/box/inside")
+        self.assertIsNotNone(box)
+        self.assertTrue(box[1] < inside[1] < box[1] + box[3])
 
     def test_themes(self):
         ui.set_theme("classic")
