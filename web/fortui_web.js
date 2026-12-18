@@ -385,6 +385,21 @@ addToLibrary({
     colour: function (c) {
       return 'rgba(' + (c & 255) + ',' + ((c >>> 8) & 255) + ',' + ((c >>> 16) & 255) + ',' + (((c >>> 24) & 255) / 255) + ')';
     },
+    // An image layer's pixels as a canvas, kept per slot and version.
+    image: function (el, slot, version, iw, ih, used) {
+      var cached = el._images.get(slot);
+      used.add(slot);
+      if (!cached || cached.version !== version || cached.w !== iw || cached.h !== ih) {
+        var px8 = FUI.array(Uint8ClampedArray, slot, 2, iw * ih * 4);
+        if (!px8) return null;
+        var c = cached && cached.canvas && cached.w === iw && cached.h === ih ? cached.canvas : document.createElement('canvas');
+        c.width = iw; c.height = ih;
+        c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px8), iw, ih), 0, 0);
+        cached = { version: version, w: iw, h: ih, canvas: c };
+        el._images.set(slot, cached);
+      }
+      return cached;
+    },
     array: function (Type, slot, which, n) {
       if (typeof _fortui_web_layer_ptr !== 'function' || n <= 0) return null;
       var p = _fortui_web_layer_ptr(slot, which);
@@ -482,18 +497,29 @@ addToLibrary({
           FUI.cells(ctx, l, slot, el._lw || 1);
           continue;
         }
-        if (kind === 4) {
-          var iw = +l[5], ih = +l[6], key = slot, cached = el._images.get(key);
-          used.add(key);
-          if (!cached || cached.version !== version || cached.w !== iw || cached.h !== ih) {
-            var px8 = FUI.array(Uint8ClampedArray, slot, 2, iw * ih * 4);
-            if (!px8) continue;
-            var c = cached && cached.canvas && cached.w === iw && cached.h === ih ? cached.canvas : document.createElement('canvas');
-            c.width = iw; c.height = ih;
-            c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px8), iw, ih), 0, 0);
-            cached = { version: version, w: iw, h: ih, canvas: c };
-            el._images.set(key, cached);
+        if (kind === 7) {
+          // Sprites: quads cut from a texture, each placed by the transform
+          // that takes its texture rectangle to its corners.
+          var tex = FUI.image(el, +l[5], l[6], +l[7], +l[8], used), nq = +l[9];
+          var cs = FUI.array(Float32Array, slot, 1, 8 * nq), uvs = FUI.array(Float32Array, slot, 3, 8 * nq);
+          var op = FUI.array(Uint32Array, slot, 2, nq);
+          if (!tex || !cs || !uvs) continue;
+          for (var q = 0; q < nq; q++) {
+            var o = 8 * q, sx = uvs[o] * tex.w, sy = uvs[o + 1] * tex.h;
+            var sw = (uvs[o + 2] - uvs[o]) * tex.w, sh = (uvs[o + 7] - uvs[o + 1]) * tex.h;
+            if (sw <= 0 || sh <= 0) continue;
+            ctx.save();
+            ctx.globalAlpha = op ? ((op[q] >>> 24) & 255) / 255 : 1;
+            ctx.transform((cs[o + 2] - cs[o]) / sw, (cs[o + 3] - cs[o + 1]) / sw,
+              (cs[o + 6] - cs[o]) / sh, (cs[o + 7] - cs[o + 1]) / sh, cs[o], cs[o + 1]);
+            ctx.drawImage(tex.canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+            ctx.restore();
           }
+          continue;
+        }
+        if (kind === 4) {
+          var iw = +l[5], ih = +l[6], cached = FUI.image(el, slot, version, iw, ih, used);
+          if (!cached) continue;
           // Single pixels stretched to a rectangle stay flat (shading).
           ctx.imageSmoothingEnabled = iw > 1 || ih > 1;
           ctx.drawImage(cached.canvas, +l[7], +l[8], +l[9], +l[10]);

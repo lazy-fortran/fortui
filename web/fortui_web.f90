@@ -12,7 +12,7 @@ module fortui_web
         c_ptr, c_loc, c_null_ptr
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t
     use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, UI_CANVAS, LAYER_IMAGE, &
-        LAYER_LINES, LAYER_POINTS, LAYER_MESH, LAYER_CELLS
+        LAYER_LINES, LAYER_POINTS, LAYER_MESH, LAYER_CELLS, LAYER_SPRITES
     use fortui_input, only: input_state_t, input_update_pointer, input_pointer_event, input_scroll, &
         input_set_time, input_host_event, input_widget_key, input_host_key, &
         input_claims, KEY_ESCAPE
@@ -447,6 +447,15 @@ contains
                                 ui_str(l%rect(1), 3)//US//ui_str(l%rect(2), 3)//US// &
                                 ui_str(l%rect(3), 3)//US//ui_str(l%rect(4), 3)//US// &
                                 ui_str(l%cell_size, 3)//US//ui_str(merge(1, 0, l%extend_edges))//RS)
+                        case (LAYER_SPRITES)
+                            ! Node, kind, slot, version, the texture's slot,
+                            ! version, width and height, the quad count.
+                            vs = ref%vertex_slot
+                            call add('L'//US//ui_str(i)//US//ui_str(ref%kind)//US//ui_str(ref%slot)// &
+                                US//ui_str(l%serial)//'.'//ui_str(ref%version)//US//ui_str(vs)//US// &
+                                ui_str(store%layers(vs)%serial)//'.'//ui_str(store%layers(vs)%version)//US// &
+                                ui_str(store%layers(vs)%image_width)//US//ui_str(store%layers(vs)%image_height)// &
+                                US//ui_str(l%vertex_count)//RS)
                         case (LAYER_MESH)
                             ! Node, kind, slot, version, vertices, index count,
                             ! light, then the camera matrix (column-major).

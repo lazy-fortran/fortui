@@ -13,7 +13,7 @@ module fortui_widgets
     use fortui_context, only: fortui_context_t, get_default_context
     use fortui_frame, only: ui_node_t, canvas_view_t, ui_label_t, ui_run_t, ui_rect_t, UI_TEXT, UI_BUTTON, UI_LINK, &
         UI_SLIDER, UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, &
-        LAYER_VERTICES, ui_scroll_padding, ui_scrollbar_width, ui_input_padding, &
+        LAYER_VERTICES, LAYER_IMAGE, ui_scroll_padding, ui_scrollbar_width, ui_input_padding, &
         ui_control_padding, ui_control_height, ui_control_min_width, ui_check_size, &
         ui_check_gap, ui_tab_height, label_size, style_size, style_weight, WIDTH_NATURAL, &
         WIDTH_FIXED, WIDTH_FILL, UI_TONE_LINK
@@ -58,7 +58,7 @@ module fortui_widgets
     public :: text, button, link, slider, checkbox, tabs, list_box
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
     public :: canvas_run, canvas_rect, canvas_path
-    public :: canvas_label, canvas_image, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal
+    public :: canvas_label, canvas_image, canvas_texture, canvas_sprites, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal
 
     ! Space on each side of a tab's label.
     real, parameter :: TAB_PADDING = 14.0
@@ -1060,6 +1060,59 @@ contains
             [x, y, width, height], ctx%frame_count)
         if (slot > 0) call add_layer_ref(ctx, slot)
     end subroutine canvas_image
+
+    subroutine canvas_texture(key, generation, rgba)
+        !! A retained image that is not drawn by itself, for canvas_sprites:
+        !! pixels rgba(columns, rows) packed with ui_rgba, row 1 at the top,
+        !! copied only when `generation` or the size changes. Declare it in
+        !! every frame that draws its sprites.
+        character(*), intent(in) :: key
+        integer, intent(in) :: generation
+        integer(int32), intent(in) :: rgba(:, :)
+        type(fortui_context_t), pointer :: ctx
+        integer :: slot
+
+        ctx => get_default_context()
+        if (.not. canvas_ready(ctx, "canvas_texture")) return
+        slot = ctx%canvas%submit_image(layer_key(ctx, key), generation, rgba, [0.0, 0.0, 0.0, 0.0], &
+            ctx%frame_count)
+    end subroutine canvas_texture
+
+    subroutine canvas_sprites(key, texture, corners, uv, alpha, generation)
+        !! Quads cut from the canvas_texture `texture`: corners(2, 4, n) in
+        !! world units, clockwise from the top left, show the texture between
+        !! uv(2, 4, n) (0 to 1, from its top left), each with opacity alpha(n)
+        !! (default opaque). Moving, turning or scaling them uploads only the
+        !! corners, never the texture; GPUs draw each as two triangles.
+        !! `generation` (default: always) says when the quads changed.
+        character(*), intent(in) :: key, texture
+        real, intent(in) :: corners(:, :, :), uv(:, :, :)
+        real, intent(in), optional :: alpha(:)
+        integer, intent(in), optional :: generation
+        type(fortui_context_t), pointer :: ctx
+        integer :: slot, tex, gen
+
+        ctx => get_default_context()
+        if (.not. canvas_ready(ctx, "canvas_sprites")) return
+        tex = ctx%canvas%lookup(layer_key(ctx, texture))
+        if (tex > 0) then
+            if (ctx%canvas%layers(tex)%kind /= LAYER_IMAGE .or. &
+                ctx%canvas%layers(tex)%last_frame /= ctx%frame_count) tex = 0
+        end if
+        if (tex == 0) then
+            call report_error("fortui_widgets", "canvas_sprites", "texture '" // trim(texture) // &
+                "' was not declared by canvas_texture in this canvas")
+            return
+        end if
+        gen = -1
+        if (present(generation)) gen = generation
+        if (present(alpha)) then
+            slot = ctx%canvas%submit_sprites(layer_key(ctx, key), tex, gen, corners, uv, alpha, ctx%frame_count)
+        else
+            slot = ctx%canvas%submit_sprites(layer_key(ctx, key), tex, gen, corners, uv, [1.0], ctx%frame_count)
+        end if
+        if (slot > 0) call add_layer_ref(ctx, slot)
+    end subroutine canvas_sprites
 
     subroutine canvas_mesh(key, generation, xyz, rgba, tris, camera, flat)
         !! Retained filled surface: triangles tris(3, :) (0-based numbers of

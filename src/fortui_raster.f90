@@ -13,8 +13,8 @@ module fortui_raster
     !! depend on the thread count.
     use iso_fortran_env, only: int32
     use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, LAYER_POINTS, &
-        LAYER_LINES, LAYER_IMAGE
-    use fortui_canvas, only: canvas_store_t
+        LAYER_LINES, LAYER_IMAGE, LAYER_SPRITES
+    use fortui_canvas, only: canvas_store_t, canvas_layer_t
     !$ use omp_lib, only: omp_get_max_threads
     implicit none
     private
@@ -298,6 +298,11 @@ contains
                 store%layers(ref%slot)%rect, node, map, y0, y1)
             return
         end if
+        if (ref%kind == LAYER_SPRITES) then
+            if (ref%vertex_slot > 0) call raster_sprites(r, store%layers(ref%slot), &
+                store%layers(ref%vertex_slot), node, map, y0, y1)
+            return
+        end if
         if (ref%vertex_slot <= 0) return
         associate(l => store%layers(ref%slot))
             select case (ref%kind)
@@ -370,6 +375,93 @@ contains
             end do
         end do
     end subroutine raster_image
+
+    subroutine raster_sprites(r, l, img, node, map, y0, y1)
+        !! Each quad of sprite layer l into rows [y0, y1): the pixels inside
+        !! its parallelogram take the texture of image layer img at their
+        !! centre, bilinear, times the quad's opacity.
+        type(raster_t), intent(inout) :: r
+        type(canvas_layer_t), intent(in) :: l, img
+        type(ui_node_t), intent(in) :: node
+        type(raster_map_t), intent(in) :: map
+        integer, intent(in) :: y0, y1
+        real :: ax, bx, ay, by, x(4), y(4), uv(2, 4), e1x, e1y, e2x, e2y, det, dx, dy, s, t, u, v, op
+        real :: c(4)
+        integer :: k, px, py, iw, ih, a
+
+        iw = img%image_width
+        ih = img%image_height
+        if (iw <= 0 .or. ih <= 0 .or. .not. allocated(img%rgba)) return
+        if (.not. allocated(l%xy) .or. .not. allocated(l%sizes) .or. .not. allocated(l%rgba)) return
+        ax = node%canvas_view%zoom * map%scale_x
+        bx = (node%x + node%canvas_view%pan_x - map%origin_x) * map%scale_x
+        ay = node%canvas_view%zoom * map%scale_y
+        by = (node%y + node%canvas_view%pan_y - map%origin_y) * map%scale_y
+        do k = 1, l%vertex_count
+            op = real(alpha_of(l%rgba(k))) / 255.0
+            if (op <= 0.0) cycle
+            x = ax * l%xy(1, 4 * k - 3:4 * k) + bx
+            y = ay * l%xy(2, 4 * k - 3:4 * k) + by
+            uv = reshape(l%sizes(8 * k - 7:8 * k), [2, 4])
+            e1x = x(2) - x(1)
+            e1y = y(2) - y(1)
+            e2x = x(4) - x(1)
+            e2y = y(4) - y(1)
+            det = e1x * e2y - e1y * e2x
+            if (abs(det) < 1.0e-6) cycle
+            do py = max(y0, floor(minval(y))), min(y1 - 1, r%height - 1, ceiling(maxval(y)))
+                do px = max(0, floor(minval(x))), min(r%width - 1, ceiling(maxval(x)))
+                    dx = px + 0.5 - x(1)
+                    dy = py + 0.5 - y(1)
+                    s = (dx * e2y - dy * e2x) / det
+                    t = (e1x * dy - e1y * dx) / det
+                    if (s < 0.0 .or. s > 1.0 .or. t < 0.0 .or. t > 1.0) cycle
+                    u = (uv(1, 1) + s * (uv(1, 2) - uv(1, 1)) + t * (uv(1, 4) - uv(1, 1))) * iw
+                    v = (uv(2, 1) + s * (uv(2, 2) - uv(2, 1)) + t * (uv(2, 4) - uv(2, 1))) * ih
+                    c = texel(u, v)
+                    a = nint(255.0 * c(4) * op)
+                    if (a <= 0) cycle
+                    associate(dst => r%rgb(1 + px + py * r%width))
+                        dst = rgb_blend(dst, rgb_pack(nint(c(1)), nint(c(2)), nint(c(3))), a)
+                    end associate
+                end do
+            end do
+        end do
+    contains
+        function texel(u, v) result(c)
+            !! Bilinear colour (0..255) and alpha (0..1) at texture position
+            !! (u, v) in pixels, colours weighted by their alpha.
+            real, intent(in) :: u, v
+            real :: c(4), fx, fy, w(4), p(4, 4)
+            integer :: x0, y0, j
+            x0 = floor(u - 0.5)
+            y0 = floor(v - 0.5)
+            fx = u - 0.5 - x0
+            fy = v - 0.5 - y0
+            w = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy]
+            p(:, 1) = at(x0, y0)
+            p(:, 2) = at(x0 + 1, y0)
+            p(:, 3) = at(x0, y0 + 1)
+            p(:, 4) = at(x0 + 1, y0 + 1)
+            c(4) = sum(w * p(4, :))
+            c(1:3) = 0.0
+            if (c(4) <= 0.0) return
+            do j = 1, 3
+                c(j) = sum(w * p(j, :) * p(4, :)) / c(4)
+            end do
+        end function texel
+
+        function at(i, j) result(q)
+            integer, intent(in) :: i, j
+            real :: q(4)
+            integer(int32) :: p
+            q = 0.0
+            if (i < 0 .or. j < 0 .or. i >= iw .or. j >= ih) return
+            p = img%rgba(1 + i + j * iw)
+            q = [real(iand(p, 255_int32)), real(iand(ishft(p, -8), 255_int32)), &
+                real(iand(ishft(p, -16), 255_int32)), real(alpha_of(p)) / 255.0]
+        end function at
+    end subroutine raster_sprites
 
     pure integer function alpha_of(rgba) result(a)
         integer(int32), intent(in) :: rgba
