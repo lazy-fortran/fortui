@@ -218,6 +218,19 @@ move to [fortweb](https://github.com/lazy-fortran/fortweb), which gains a
 client. FortUI keeps the asynchronous request interface and the browser's
 `fetch` and `EventSource` path.
 
+## G: C and Python interface, a Fortran git client (Chris, 2026-12-18)
+
+Goal: FortUI from C, any language with a C foreign-function interface, and
+Python without dependencies; then fortgit, a git client in Fortran on FortUI,
+compared with lazygit in the terminal and checked on the desktop in both themes.
+
+- [x] G1 `include/fortui.h` and `libfortui.so` exporting only its functions;
+      `bindings/python/fortui` on `ctypes`; C and Python tests headless, demos
+      checked in tmux and under Xvfb in Fluent and Classic.
+- [ ] G2 Asynchronous processes (piped output, exit status, cancellation) and
+      terminal suspend for an external editor.
+- [ ] G3 fortgit on G1 and G2, with a measured comparison against lazygit.
+
 ## Consumer slice: canvas resources, text, idle (branch `canvas-resources`)
 
 Driven by the brainview graph viewer (~8k nodes/38k edges, 10x headroom). Evidence:
