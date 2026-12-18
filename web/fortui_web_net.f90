@@ -12,7 +12,7 @@ module fortui_web_net
     ! What the host delivers: an answer (failed: a message instead), a stream
     ! message, a stream that opened, a stream that lost its connection (failed:
     ! closed for good).
-    integer, parameter :: ANSWER = 1, MESSAGE = 2, OPENED = 3, LOST = 4
+    integer, parameter :: ANSWER = 1, MESSAGE = 2, OPENED = 3, LOST = 4, ENDED = 5
     integer, parameter :: QMAX = 1024, SMAX = 64
 
     type :: delivery_t
@@ -35,12 +35,12 @@ module fortui_web_net
     end type web_transport_t
 
     interface
-        subroutine js_start(id, method, nmethod, url, nurl, body, nbody, ctype, nctype, stream) &
-                bind(C, name="fortui_web_net_start")
+        subroutine js_start(id, method, nmethod, url, nurl, body, nbody, ctype, nctype, stream, &
+                headers, nheaders, again) bind(C, name="fortui_web_net_start")
             import :: c_int, c_char
             integer(c_int), value :: id
-            character(kind=c_char), intent(in) :: method(*), url(*), body(*), ctype(*)
-            integer(c_int), value :: nmethod, nurl, nbody, nctype, stream
+            character(kind=c_char), intent(in) :: method(*), url(*), body(*), ctype(*), headers(*)
+            integer(c_int), value :: nmethod, nurl, nbody, nctype, stream, nheaders, again
         end subroutine js_start
         subroutine js_cancel(id) bind(C, name="fortui_web_net_cancel")
             import :: c_int
@@ -94,11 +94,12 @@ contains
         queued = queued - 1
     end subroutine drop
 
-    logical function web_start(self, id, method, url, body, content_type, stream) result(started)
+    logical function web_start(self, id, method, url, body, content_type, stream, headers, again) &
+            result(started)
         class(web_transport_t), intent(inout) :: self
         integer, intent(in) :: id
-        character(*), intent(in) :: method, url, body, content_type
-        logical, intent(in) :: stream
+        character(*), intent(in) :: method, url, body, content_type, headers
+        logical, intent(in) :: stream, again
         integer :: k
         integer(c_int) :: s
         started = .true.
@@ -113,7 +114,8 @@ contains
             end do
         end if
         call js_start(int(id, c_int), method, int(len(method), c_int), url, int(len(url), c_int), &
-            body // ' ', int(len(body), c_int), content_type // ' ', int(len(content_type), c_int), s)
+            body // ' ', int(len(body), c_int), content_type // ' ', int(len(content_type), c_int), s, &
+            headers // ' ', int(len(headers), c_int), int(merge(1, 0, again), c_int))
     end function web_start
 
     subroutine web_take(self, id, status, code, body, message)
@@ -174,6 +176,12 @@ contains
                 end if
                 stream_status(s) = NET_PENDING
                 call drop(k)
+            case (ENDED)
+                ! the stream of one request has ended, its events taken first
+                stream_id(s) = 0
+                status = NET_DONE
+                call drop(k)
+                return
             case (MESSAGE)
                 data = text_of(k)
                 got = .true.

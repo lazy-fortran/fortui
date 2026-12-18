@@ -76,10 +76,13 @@ contains
         u%ok = len(u%host) > 0
     end function http_parse_url
 
-    function http_request_text(method, u, body, content_type, stream) result(req)
+    function http_request_text(method, u, body, content_type, stream, headers) result(req)
+        !! The request: method and target, Host, the caller's header lines
+        !! (each ended by CR LF), then the body.
         character(*), intent(in) :: method, body, content_type
         type(http_url_t), intent(in) :: u
         logical, intent(in) :: stream
+        character(*), intent(in), optional :: headers
         character(:), allocatable :: req, host
         host = u%host
         if (index(host, ':') > 0) host = '[' // host // ']'
@@ -95,6 +98,16 @@ contains
         if (method /= 'GET' .and. method /= 'HEAD') then
             req = req // 'Content-Type: ' // content_type // CRLF // 'Content-Length: ' // &
                 itoa(len(body)) // CRLF
+        end if
+        if (present(headers)) then
+            if (len(headers) > 0) then
+                req = req // headers
+                if (len(headers) < 2) then
+                    req = req // CRLF
+                else if (headers(len(headers) - 1:) /= CRLF) then
+                    req = req // CRLF
+                end if
+            end if
         end if
         req = req // CRLF // body
     end function http_request_text

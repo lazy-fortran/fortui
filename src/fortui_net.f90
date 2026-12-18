@@ -35,7 +35,8 @@ module fortui_net
     end type net_request_t
 
     type, public :: net_stream_t
-        !> NET_PENDING while (re)connecting, NET_OPEN while connected.
+        !> NET_PENDING while (re)connecting, NET_OPEN while connected, NET_DONE
+        !> when a stream that does not reconnect has ended.
         integer :: status = NET_IDLE
         character(:), allocatable :: message
         integer :: id = 0
@@ -94,13 +95,14 @@ contains
         new_id = next_id
     end function new_id
 
-    subroutine net_fetch(req, url, method, body, content_type)
+    subroutine net_fetch(req, url, method, body, content_type, headers)
         !! Start a request; an open one with the same value is cancelled first.
-        !! `method` defaults to GET, or POST when a body is given.
+        !! `method` defaults to GET, or POST when a body is given. `headers`:
+        !! further header lines "Name: value", each ended by CR LF.
         type(net_request_t), intent(inout) :: req
         character(*), intent(in) :: url
-        character(*), intent(in), optional :: method, body, content_type
-        character(:), allocatable :: m, b, ct
+        character(*), intent(in), optional :: method, body, content_type, headers
+        character(:), allocatable :: m, b, ct, h
         type(fortui_context_t), pointer :: ctx
         call net_cancel(req)
         b = ''
@@ -110,6 +112,8 @@ contains
         if (present(method)) m = method
         ct = 'text/plain; charset=utf-8'
         if (present(content_type)) ct = content_type
+        h = ''
+        if (present(headers)) h = headers
         req%code = 0
         req%body = ''
         req%message = ''
@@ -121,7 +125,7 @@ contains
             return
         end if
         req%id = new_id()
-        if (.not. ctx%net%start(req%id, m, net_resolve(url), b, ct, .false.)) then
+        if (.not. ctx%net%start(req%id, m, net_resolve(url), b, ct, .false., h, .false.)) then
             req%message = 'cannot request ' // url
             req%id = 0
             return
@@ -168,10 +172,17 @@ contains
         req%id = 0
     end subroutine net_cancel
 
-    subroutine net_stream_open(s, url)
-        !! Follow a server-sent event stream; it reconnects by itself.
+    subroutine net_stream_open(s, url, method, body, content_type, headers, reconnect)
+        !! Follow a server-sent event stream. A GET stream reconnects by itself
+        !! (`reconnect`); one that answers a request with a body (a model's
+        !! streamed answer to a POST) does not by default, and ends with
+        !! NET_DONE once its last event is taken. `headers` as for net_fetch.
         type(net_stream_t), intent(inout) :: s
         character(*), intent(in) :: url
+        character(*), intent(in), optional :: method, body, content_type, headers
+        logical, intent(in), optional :: reconnect
+        character(:), allocatable :: m, b, ct, h
+        logical :: again
         type(fortui_context_t), pointer :: ctx
         call net_stream_close(s)
         s%message = ''
@@ -182,8 +193,19 @@ contains
             s%message = 'no network on this host'
             return
         end if
+        b = ''
+        if (present(body)) b = body
+        m = 'GET'
+        if (present(body)) m = 'POST'
+        if (present(method)) m = method
+        ct = 'application/json'
+        if (present(content_type)) ct = content_type
+        h = ''
+        if (present(headers)) h = headers
+        again = .not. present(body)
+        if (present(reconnect)) again = reconnect
         s%id = new_id()
-        if (.not. ctx%net%start(s%id, 'GET', net_resolve(url), '', '', .true.)) then
+        if (.not. ctx%net%start(s%id, m, net_resolve(url), b, ct, .true., h, again)) then
             s%message = 'cannot follow ' // url
             s%id = 0
             return
@@ -210,6 +232,10 @@ contains
             s%message = data
             data = ''
             got = .false.
+            s%id = 0
+            return
+        end if
+        if (status == NET_DONE) then
             s%id = 0
             return
         end if

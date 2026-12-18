@@ -868,8 +868,53 @@ addToLibrary({
     },
   },
   fortui_web_net_start__deps: ['$FUINET', '$UTF8ToString'],
-  fortui_web_net_start: function (id, m, nm, u, nu, b, nb, c, nc, stream) {
-    var method = UTF8ToString(m, nm), url = UTF8ToString(u, nu);
+  fortui_web_net_start: function (id, m, nm, u, nu, b, nb, c, nc, stream, h, nh, again) {
+    var method = UTF8ToString(m, nm), url = UTF8ToString(u, nu), headers = {};
+    UTF8ToString(h, nh).split('\r\n').forEach(function (line) {
+      var k = line.indexOf(':');
+      if (k > 0) headers[line.slice(0, k).trim()] = line.slice(k + 1).trim();
+    });
+    if (stream && (!again || method !== 'GET' || nh > 0)) {
+      // A stream answering one request (a POST, or with headers): read with
+      // fetch, split into server-sent events here, ended once with kind 5.
+      var sctl = new AbortController(), sinit = { method: method, signal: sctl.signal, headers: headers };
+      sinit.headers['Accept'] = 'text/event-stream';
+      if (method !== 'GET' && method !== 'HEAD') {
+        sinit.body = HEAPU8.slice(b, b + nb);
+        sinit.headers['Content-Type'] = UTF8ToString(c, nc);
+      }
+      FUINET.open.set(id, sctl);
+      fetch(url, sinit).then(function (r) {
+        if (!r.ok) {
+          return r.text().then(function (t) {
+            if (FUINET.open.delete(id)) FUINET.deliver(id, 4, 1, r.status, 'answered ' + r.status + ' ' + t.slice(0, 300));
+          });
+        }
+        FUINET.deliver(id, 3, 0, 0, '');
+        var reader = r.body.getReader(), dec = new TextDecoder(), buf = '';
+        var pump = function () {
+          return reader.read().then(function (res) {
+            if (!FUINET.open.has(id)) return;
+            if (!res.done) buf += dec.decode(res.value, { stream: true });
+            var cut;
+            while ((cut = buf.search(/\r?\n\r?\n/)) >= 0) {
+              var block = buf.slice(0, cut), data = [];
+              buf = buf.slice(cut).replace(/^\r?\n\r?\n/, '');
+              block.split(/\r?\n/).forEach(function (l) {
+                if (l.indexOf('data:') === 0) data.push(l.slice(5).replace(/^ /, ''));
+              });
+              if (data.length) FUINET.deliver(id, 2, 0, 0, data.join('\n'));
+            }
+            if (res.done) { FUINET.open.delete(id); FUINET.deliver(id, 5, 0, 0, ''); return; }
+            return pump();
+          });
+        };
+        return pump();
+      }).catch(function (e) {
+        if (FUINET.open.delete(id)) FUINET.deliver(id, 4, 1, 0, String(e));
+      });
+      return;
+    }
     if (stream) {
       var es = new EventSource(url);
       FUINET.open.set(id, es);
@@ -880,9 +925,10 @@ addToLibrary({
     }
     var ctl = new AbortController(), init = { method: method, signal: ctl.signal };
     FUINET.open.set(id, ctl);
+    init.headers = headers;
     if (method !== 'GET' && method !== 'HEAD') {
       init.body = HEAPU8.slice(b, b + nb);
-      init.headers = { 'Content-Type': UTF8ToString(c, nc) };
+      init.headers['Content-Type'] = UTF8ToString(c, nc);
     }
     fetch(url, init)
       .then(function (r) {

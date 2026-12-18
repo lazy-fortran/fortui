@@ -17,11 +17,11 @@ module test_net_fake
         procedure :: wakes => fake_wakes
     end type fake_transport_t
 contains
-    logical function fake_start(self, id, method, url, body, content_type, stream)
+    logical function fake_start(self, id, method, url, body, content_type, stream, headers, again)
         class(fake_transport_t), intent(inout) :: self
         integer, intent(in) :: id
-        character(*), intent(in) :: method, url, body, content_type
-        logical, intent(in) :: stream
+        character(*), intent(in) :: method, url, body, content_type, headers
+        logical, intent(in) :: stream, again
         fake_start = index(url, 'refuse') == 0
         if (.not. fake_start) return
         self%started = self%started + 1
@@ -178,7 +178,9 @@ contains
 
     subroutine serve_in_child(port, pid)
         !! Listen on a free port of 127.0.0.1 and answer requests in a child:
-        !! /len (Content-Length), /chunk (chunked), /events (two events slowly).
+        !! /len (Content-Length), /chunk (chunked), /events (two events slowly),
+        !! /chat (events answering a POST with a bearer key, else 401), /hdr
+        !! (the X-Test header echoed).
         integer, intent(out) :: port, pid
         type(sockaddr_in_t) :: a
         integer(c_int) :: fd, n, rc
@@ -206,7 +208,7 @@ contains
         character(:), allocatable :: req
         integer(c_long) :: k
         integer :: i
-        do i = 1, 12
+        do i = 1, 16
             cfd = c_accept(fd, c_null_ptr, c_null_ptr)
             if (cfd < 0) return
             req = ''
@@ -224,6 +226,19 @@ contains
             else if (index(req, 'POST /created ') == 1) then
                 call put(cfd, 'HTTP/1.1 201 Created' // CRLF // 'Location: /jobs/7' // CRLF // &
                     'Content-Type: text/xml' // CRLF // 'Content-Length: 0' // CRLF // CRLF)
+            else if (index(req, 'POST /chat ') == 1) then
+                if (index(req, 'Authorization: Bearer k1' // CRLF) > 0) then
+                    call put(cfd, 'HTTP/1.1 200 OK' // CRLF // 'Content-Type: text/event-stream' // CRLF // CRLF // &
+                        'data: a' // achar(10) // achar(10))
+                    k = c_usleep(30000_c_int)
+                    call put(cfd, 'data: b' // achar(10) // achar(10) // 'data: [DONE]' // achar(10) // achar(10))
+                else
+                    call put(cfd, 'HTTP/1.1 401 Unauthorized' // CRLF // 'Content-Length: 6' // CRLF // CRLF // &
+                        'no key')
+                end if
+            else if (index(req, 'GET /hdr ') == 1) then
+                call put(cfd, 'HTTP/1.1 200 OK' // CRLF // 'Content-Length: 2' // CRLF // CRLF // &
+                    req(index(req, 'X-Test: ') + 8:index(req, 'X-Test: ') + 9))
             else if (index(req, 'GET /events ') == 1) then
                 call put(cfd, 'HTTP/1.1 200 OK' // CRLF // 'Content-Type: text/event-stream' // CRLF // CRLF // &
                     ': hello' // achar(10) // achar(10) // 'data: one' // achar(10) // achar(10))
@@ -348,6 +363,31 @@ program test_net
     end do
     call check(got == 'one;two;', 'socket: event stream messages, got "' // got // '"')
     call net_stream_close(ev)
+    ! A model's streamed answer: a POST with a key, events, then the end
+    ! without connecting again; without the key the reason in the answer.
+    call net_stream_open(ev, '/chat', body='{}', headers='Authorization: Bearer k1' // achar(13) // achar(10))
+    got = ''
+    do i = 1, 400
+        do while (net_stream_next(ev, data))
+            got = got // data // ';'
+        end do
+        if (ev%status == NET_DONE .or. ev%status == NET_FAILED) exit
+        stat = usleep(5000_c_int)
+    end do
+    call check(got == 'a;b;[DONE];' .and. ev%status == NET_DONE, &
+        'socket: a POST stream ends after its events, got "' // got // '"')
+    call net_stream_open(ev, '/chat', body='{}')
+    do i = 1, 400
+        do while (net_stream_next(ev, data))
+        end do
+        if (ev%status == NET_DONE .or. ev%status == NET_FAILED) exit
+        stat = usleep(5000_c_int)
+    end do
+    call check(ev%status == NET_FAILED .and. index(ev%message, '401') > 0 .and. index(ev%message, 'no key') > 0, &
+        'socket: a refused stream reports the answer, got "' // ev%message // '"')
+    call net_fetch(req, '/hdr', headers='X-Test: ok' // achar(13) // achar(10))
+    call wait_for(req)
+    call check(req%status == NET_DONE .and. req%body == 'ok', 'socket: request headers are sent')
     ! With a waker the host is woken when the answer can be read, without
     ! anybody looking at the request in the meantime.
     call net_use(posix_transport(c_funloc(count_wake)))
