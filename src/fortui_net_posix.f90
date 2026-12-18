@@ -19,7 +19,7 @@ module fortui_net_posix
 
     type :: conn_t
         integer :: id = 0, fd = -1, state = FREE, sent = 0
-        logical :: stream = .false., opened = .false.
+        logical :: stream = .false., opened = .false., again = .true.
         character(:), allocatable :: url, request, message
         type(http_reader_t) :: r
         type(sse_reader_t) :: sse
@@ -102,11 +102,12 @@ contains
         now = dble(count)/dble(rate)
     end function now
 
-    logical function posix_start(self, id, method, url, body, content_type, stream) result(started)
+    logical function posix_start(self, id, method, url, body, content_type, stream, headers, again) &
+            result(started)
         class(posix_transport_t), intent(inout) :: self
         integer, intent(in) :: id
-        character(*), intent(in) :: method, url, body, content_type
-        logical, intent(in) :: stream
+        character(*), intent(in) :: method, url, body, content_type, headers
+        logical, intent(in) :: stream, again
         type(http_url_t) :: u
         type(conn_t), allocatable :: grown(:)
         integer :: k
@@ -123,9 +124,10 @@ contains
         end if
         self%c(k)%id = id
         self%c(k)%stream = stream
+        self%c(k)%again = again
         self%c(k)%opened = .false.
         self%c(k)%url = url
-        self%c(k)%request = http_request_text(method, u, body, content_type, stream)
+        self%c(k)%request = http_request_text(method, u, body, content_type, stream, headers)
         self%c(k)%message = ''
         call connect(self%c(k))
         call rewatch(self)
@@ -178,7 +180,7 @@ contains
         if (c%fd >= 0) call c_close(int(c%fd, c_int))
         c%fd = -1
         c%message = message
-        if (c%stream .and. c%opened) then
+        if (c%stream .and. c%opened .and. c%again) then
             c%state = WAITING
             c%retry_at = now() + RETRY_SECONDS
         else
@@ -226,7 +228,14 @@ contains
                 call http_finish(c%r)
                 call c_close(int(c%fd, c_int))
                 c%fd = -1
-                if (c%stream) then
+                if (c%stream .and. c%r%head_done .and. c%r%code /= 200) then
+                    call fail(c, 'event stream answered ' // itoa(c%r%code) // ': ' // c%url // &
+                        trim(' ' // c%r%body(1:min(len(c%r%body), 300))))
+                else if (c%stream .and. .not. c%again .and. c%opened) then
+                    ! a stream that answers one request ends with it
+                    call take_events(c)
+                    c%state = DONE
+                else if (c%stream) then
                     call take_events(c)
                     call fail(c, 'event stream closed: ' // c%url)
                 else if (c%r%complete) then
@@ -244,7 +253,12 @@ contains
             end if
             if (c%stream) then
                 if (c%r%head_done .and. c%r%code /= 200) then
-                    call fail(c, 'event stream answered ' // itoa(c%r%code) // ': ' // c%url)
+                    ! the reason is in the body, which a stream of one
+                    ! request reads to the end first
+                    if (.not. c%again .and. .not. c%r%complete) cycle
+                    c%opened = .false.
+                    call fail(c, 'event stream answered ' // itoa(c%r%code) // ': ' // c%url // &
+                        trim(' ' // c%r%body(1:min(len(c%r%body), 300))))
                     return
                 end if
                 if (c%r%head_done) c%opened = .true.
@@ -339,6 +353,13 @@ contains
             data = self%c(k)%message
             got = .false.
             call release(self%c(k))
+        case (DONE)
+            ! every event taken: the stream has ended
+            status = NET_OPEN
+            if (.not. got) then
+                status = NET_DONE
+                call release(self%c(k))
+            end if
         case (RECEIVING)
             status = NET_PENDING
             if (self%c(k)%opened) status = NET_OPEN

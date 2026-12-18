@@ -18,13 +18,16 @@ module fortui_net_transport
     end type net_transport_t
 
     abstract interface
-        logical function start_i(self, id, method, url, body, content_type, stream)
+        logical function start_i(self, id, method, url, body, content_type, stream, headers, again)
             !! Begin request `id`; false when the host cannot (unsupported URL).
+            !! `headers`: further header lines "Name: value", each ended by CR
+            !! LF ('' for none). A stream (server-sent events) that closes
+            !! connects again when `again`, else it has ended.
             import :: net_transport_t
             class(net_transport_t), intent(inout) :: self
             integer, intent(in) :: id
-            character(*), intent(in) :: method, url, body, content_type
-            logical, intent(in) :: stream
+            character(*), intent(in) :: method, url, body, content_type, headers
+            logical, intent(in) :: stream, again
         end function start_i
 
         subroutine take_i(self, id, status, code, body, message)
