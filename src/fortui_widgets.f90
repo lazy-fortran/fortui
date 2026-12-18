@@ -341,6 +341,9 @@ contains
             go = go .or. input_host_submitted(inp, trim(node%id))
             if (inp%double_click_id == node%id .and. selected == old) go = .true.
             selected = max(0, min(size(items), selected))
+            ! A selection the application moved (j and k) also scrolls into view.
+            if (selected /= state%caret) reveal = .true.
+            state%caret = selected
             if (reveal .and. selected > 0) then
                 state%scroll = min(state%scroll, (selected - 1) * lh)
                 state%scroll = max(state%scroll, selected * lh + 2 * pad - node%height)
