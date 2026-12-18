@@ -19,8 +19,10 @@ module fortui_layout
     integer, parameter :: KIND_SCROLL = 6
     integer, parameter :: KIND_POPUP = 7
     integer, parameter :: KIND_TOASTS = 8
-    character(len=*), parameter :: KIND_NAMES(0:8) = [character(len=6) :: "root", &
-        "column", "row", "split", "pane", "dialog", "scroll", "popup", "toasts"]
+    ! A float without a surface of its own (a character, a marker).
+    integer, parameter :: KIND_OVERLAY = 9
+    character(len=*), parameter :: KIND_NAMES(0:9) = [character(len=7) :: "root", &
+        "column", "row", "split", "pane", "dialog", "scroll", "popup", "toasts", "overlay"]
 
     ! Layers of nodes, painted and hit in this order from the top: modal
     ! dialogs, floating popups and notifications, the page.
@@ -116,7 +118,7 @@ module fortui_layout
     public :: layout_boxes, layout_note_node
     public :: layout_marks
     public :: KIND_COLUMN, KIND_ROW, KIND_SPLIT, KIND_PANE, KIND_DIALOG, KIND_SCROLL, &
-        KIND_POPUP, KIND_TOASTS
+        KIND_POPUP, KIND_TOASTS, KIND_OVERLAY
     public :: LAYER_PAGE, LAYER_FLOAT, LAYER_MODAL
     public :: scroll_region_begin, scroll_region_end, float_begin, float_end, layout_node_view
     public :: layout_set_padding
@@ -598,7 +600,9 @@ contains
 
     subroutine float_begin(id, x, y, width, kind, look)
         !! A column above the page at (x, y) that takes no space in its parent:
-        !! menus, drop-down lists (KIND_POPUP) and notifications (KIND_TOASTS).
+        !! menus, drop-down lists (KIND_POPUP), notifications (KIND_TOASTS),
+        !! and what floats without a surface (KIND_OVERLAY; browsers keep it in
+        !! the window's bottom right corner).
         character(*), intent(in) :: id
         real, intent(in) :: x, y, width
         integer, intent(in) :: kind
@@ -628,6 +632,8 @@ contains
         end associate
         if (kind == KIND_TOASTS) then
             ok = close_kind(KIND_TOASTS, "float_end")
+        else if (kind == KIND_OVERLAY) then
+            ok = close_kind(KIND_OVERLAY, "float_end")
         else
             ok = close_kind(KIND_POPUP, "float_end")
         end if

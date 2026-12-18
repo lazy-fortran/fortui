@@ -255,6 +255,7 @@ button.fui-k12[aria-pressed="true"] { background: color-mix(in srgb, var(--fui-b
   padding: 4px; background: var(--fui-bg1, Canvas); border: 1px solid var(--fui-stroke1, GrayText);
   border-radius: 6px; box-shadow: 0 8px 24px #0003; }
 .fui-root .fui-popup > .fui-k2 { justify-content: flex-start; text-align: left; min-width: 0; }
+.fui-overlay { position: fixed; right: 16px; bottom: 16px; z-index: 30; }
 .fui-toasts { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40;
   width: min(440px, calc(100vw - 32px)); gap: 8px; }
 .fui-box[data-look="fui-toast"] { align-items: center; padding: 6px 6px 6px 12px; border-radius: 8px;
