@@ -10,7 +10,7 @@ module fortui_html
         WIDTH_FIXED, &
         WIDTH_FILL
     use fortui_layout, only: KIND_ROW, KIND_SPLIT, KIND_PANE, KIND_DIALOG, KIND_SCROLL, KIND_POPUP, &
-        KIND_TOASTS
+        KIND_TOASTS, KIND_OVERLAY
     use fortui_icons, only: icon_svg
     use fortui_text, only: ui_str
     use fortui_context, only: fortui_context_t, get_default_context
@@ -130,6 +130,8 @@ contains
                     cls = cls//' fui-popup'
                 case (KIND_TOASTS)
                     cls = cls//' fui-toasts'
+                case (KIND_OVERLAY)
+                    cls = cls//' fui-overlay'
                 end select
             end associate
             s = '<div data-key="b'//ui_str(b)//'" class="'//cls//'"'
