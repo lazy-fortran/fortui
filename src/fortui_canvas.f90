@@ -8,13 +8,13 @@ module fortui_canvas
     !! versions they realized, so data is uploaded only after a real change.
     use iso_fortran_env, only: int32
     use fortui_frame, only: canvas_view_t, ui_frame_t, ui_layer_ref_t, LAYER_POINTS, &
-        LAYER_LINES, LAYER_VERTICES, LAYER_IMAGE, LAYER_CELLS, LAYER_MESH
+        LAYER_LINES, LAYER_VERTICES, LAYER_IMAGE, LAYER_CELLS, LAYER_MESH, LAYER_SPRITES
     use fortui_error, only: report_error
     implicit none
     private
 
     public :: canvas_view_t, LAYER_POINTS, LAYER_LINES, LAYER_VERTICES, LAYER_IMAGE, LAYER_CELLS, &
-        LAYER_MESH
+        LAYER_MESH, LAYER_SPRITES
 
     type, public :: canvas_events_t
         !! Pointer semantics for one canvas in one frame. World coordinates use the
@@ -109,6 +109,10 @@ module fortui_canvas
         ! The last column's and row's backgrounds reach the canvas edges.
         logical :: extend_edges = .false.
         integer(int32), allocatable :: cp(:), fg(:), bg(:), attr(:)
+        ! Sprite layers: the image layer in vertex_slot, vertex_count quads with
+        ! corners xy(2, 4 * n) clockwise from the top left, their texture
+        ! coordinates in `sizes` (u, v of each corner, 0 to 1) and their
+        ! opacity in the alpha of rgba(n).
         ! Mesh layers: vertices xyz(3, :), colours in rgba, triangles in
         ! indices (three 0-based vertex numbers each), and the camera: world to
         ! clip matrix (column-major) and light direction. A new camera bumps
@@ -128,6 +132,7 @@ module fortui_canvas
         procedure :: submit_points => store_submit_points
         procedure :: submit_lines => store_submit_lines
         procedure :: submit_image => store_submit_image
+        procedure :: submit_sprites => store_submit_sprites
         procedure :: submit_cells => store_submit_cells
         procedure :: submit_mesh => store_submit_mesh
         procedure :: ref => store_ref
@@ -513,6 +518,43 @@ contains
             l%has_data = .true.
         end associate
     end function store_submit_image
+
+    integer function store_submit_sprites(self, key, texture, generation, xy, uv, alpha, frame_no) &
+            result(slot)
+        !! Sprite layer: quads with corners xy(2, 4, n) in world units cut from
+        !! image layer `texture` at uv(2, 4, n), each with opacity alpha(n) (0
+        !! to 1). Copied when `generation` changes, always when it is negative.
+        class(canvas_store_t), intent(inout) :: self
+        character(*), intent(in) :: key
+        integer, intent(in) :: texture, generation, frame_no
+        real, intent(in) :: xy(:, :, :), uv(:, :, :), alpha(:)
+        integer :: n, k
+
+        slot = 0
+        if (texture <= 0) return
+        if (self%layers(texture)%kind /= LAYER_IMAGE) return
+        slot = self%acquire(key, LAYER_SPRITES, frame_no)
+        if (slot == 0) return
+        n = size(xy, 3)
+        associate(l => self%layers(slot))
+            l%vertex_slot = texture
+            l%vertex_serial = self%layers(texture)%serial
+            if (l%has_data .and. generation >= 0 .and. l%generation == generation .and. &
+                l%vertex_count == n) return
+            l%xy = reshape(xy, [2, 4 * n])
+            l%sizes = reshape(uv, [8 * n])
+            if (allocated(l%rgba)) deallocate(l%rgba)
+            allocate(l%rgba(n))
+            do k = 1, n
+                l%rgba(k) = ishft(int(nint(255.0 * max(0.0, min(1.0, alpha(min(k, size(alpha)))))), int32), 24) + &
+                    int(z'00FFFFFF', int32)
+            end do
+            l%vertex_count = n
+            l%generation = generation
+            l%version = l%version + 1
+            l%has_data = .true.
+        end associate
+    end function store_submit_sprites
 
     integer function store_submit_mesh(self, key, generation, xyz, rgba, tris, camera, light, &
             frame_no, flat) result(slot)

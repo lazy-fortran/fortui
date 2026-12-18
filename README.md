@@ -227,6 +227,13 @@ make test-term    # real programs on a pseudo-terminal: text, colours, images,
 image into a world rectangle of a canvas; its pixels are uploaded once per
 generation (GPU texture, terminal raster).
 
+`canvas_texture(key, generation, rgba)` declares an image that is not drawn by
+itself, and `canvas_sprites(key, texture, corners, uv, alpha)` draws quads cut
+from it: each quad's four corners in world units, the part of the texture it
+shows and its opacity. Animating sprites moves only their corners; the texture
+is uploaded once (GPU quads on the desktop, Canvas 2D in browsers, the software
+raster elsewhere).
+
 `fortui_print` is a printing service over IPP, written in Fortran
 (`fortui_ipp`): it talks to the local CUPS server, or straight to a printer
 given by its `ipp://` URI. It lists printers and reports a printer's paper sizes
