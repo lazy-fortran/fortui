@@ -13,18 +13,20 @@ module fortui_controls
         UI_TEXT_AREA, UI_CANVAS, UI_CAPTION, UI_HEADING, &
         UI_BODY, UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
         UI_TONE_ACCENT, UI_TONE_ATTENTION, UI_EMPHASIS_QUIET, label_size, style_size, &
-        style_weight, ui_control_height, ui_control_padding, ui_control_min_width
+        style_weight, ui_control_height, ui_control_padding, ui_control_min_width, UI_GROUP, &
+        ui_scroll_padding
     use fortui_layout, only: layout_get_cursor, layout_available, layout_fill_width, &
         row_begin, row_end, column_begin, column_end, dialog_begin, dialog_end, &
         scroll_region_begin, scroll_region_end, float_begin, float_end, layout_set_padding, &
-        KIND_POPUP, KIND_TOASTS, KIND_SCROLL
+        KIND_POPUP, KIND_TOASTS, KIND_SCROLL, group_layout_begin, group_layout_end, &
+        layout_node_view, layout_note_node
     use fortui_widgets, only: button, text, text_input, scoped_id, claim, composing, &
         resolve_width, width_mode, set_enabled, decorate_from_input, place_and_emit, &
         icon_size, ICON_GAP, parse_number
     use fortui_input, only: input_activated, input_host_value, input_host_dismissed, &
         input_key_arrived, input_hovered, KEY_ESCAPE, KEY_ARROW_UP, KEY_ARROW_DOWN
     use fortui_icons, only: icon_path, icon_glyph
-    use fortui_text, only: text_width, text_line_height, ui_str
+    use fortui_text, only: text_width, text_line_height, ui_str, text_cell
     use fortui_core, only: ui_wake_after, ui_time, ui_window_size
     use fortui_canvas, only: ui_rgba
     use iso_fortran_env, only: int32
@@ -32,7 +34,7 @@ module fortui_controls
     private
 
     public :: icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour
-    public :: toast, modal_begin, modal_end
+    public :: toast, modal_begin, modal_end, group_begin, group_end
     public :: scroll_begin, scroll_end, virtual_list_begin, virtual_list_end
     public :: grid_state_t, data_grid
 
@@ -556,6 +558,57 @@ contains
     subroutine modal_end()
         call dialog_end()
     end subroutine modal_end
+
+    ! --- groups -------------------------------------------------------------------------
+
+    subroutine group_begin(id, title, height, gap)
+        !! A titled frame around what follows until group_end: on a terminal a
+        !! box with the title in its top edge, on the desktop a group box
+        !! (classic) or a card (fluent). It takes the remaining width and
+        !! `height` (default: the remaining height), and is shown active while
+        !! the keyboard focus is inside. `id` scopes the identities inside.
+        character(*), intent(in) :: id, title
+        real, intent(in), optional :: height, gap
+        type(fortui_context_t), pointer :: ctx
+        type(ui_node_t) :: node
+        real :: aw, ah, cw, ch, pad, th, g
+        integer :: ignored
+        character(len=:), allocatable :: focus
+
+        ctx => get_default_context()
+        if (.not. composing(ctx)) return
+        node%kind = UI_GROUP
+        node%id = scoped_id(id)
+        node%text = title
+        node%text_size = label_size()
+        call layout_get_cursor(node%x, node%y)
+        call layout_available(aw, ah)
+        node%width = aw
+        node%height = ah
+        if (present(height)) node%height = max(1.0, min(height, ah))
+        focus = trim(ctx%input%focus_id)
+        node%focused = index(focus, trim(node%id) // "/") == 1
+        call layout_node_view(node%clip, node%layer)
+        node%box = layout_note_node()
+        ignored = ctx%current_frame%append(node)
+        g = 0.0
+        if (present(gap)) g = gap
+        call text_cell(cw, ch)
+        if (cw > 0.0) then
+            ! One cell of frame on every side; the title sits in the top edge.
+            call group_layout_begin(id, node%x, node%y, node%width, node%height, cw, ch, &
+                cw, ch, g)
+        else
+            pad = ui_scroll_padding()
+            th = text_line_height(node%text_size)
+            call group_layout_begin(id, node%x, node%y, node%width, node%height, pad, &
+                th + pad, pad, pad, g)
+        end if
+    end subroutine group_begin
+
+    subroutine group_end()
+        call group_layout_end()
+    end subroutine group_end
 
     ! --- scrolling ----------------------------------------------------------------------
 

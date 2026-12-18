@@ -22,7 +22,7 @@ module fortui_paint
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, &
         UI_CHIP, UI_ICON, UI_SELECT, UI_MENU_ITEM, UI_SEPARATOR, UI_EMPHASIS_NORMAL, UI_CAPTION, UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
         UI_TONE_ACCENT, UI_TONE_KEYWORD, UI_TONE_HUNK, UI_TONE_LINK, UI_TONE_ATTENTION, &
-        UI_EMPHASIS_PRIMARY, UI_EMPHASIS_QUIET, style_weight
+        UI_EMPHASIS_PRIMARY, UI_EMPHASIS_QUIET, style_weight, UI_GROUP, ui_scroll_padding
     use fortui_text, only: text_width, text_fit, text_line_height, TEXT_STYLE_REGULAR, &
         TEXT_STYLE_BOLD, TEXT_STYLE_MONO
     implicit none
@@ -401,6 +401,8 @@ contains
             else
                 call paint_menu_item(list, node)
             end if
+        case (UI_GROUP)
+            call paint_group(list, node)
         case (UI_SEPARATOR)
             call paint_separator(list, node)
         case (UI_CHIP)
@@ -507,6 +509,45 @@ contains
     end subroutine focus_rect
 
     ! --- classic (Windows 95) ---------------------------------------------------------
+
+    subroutine paint_group(list, node)
+        !! Classic: an etched frame from half the title's height with the title
+        !! over it, as a Windows group box, which looks the same with the focus
+        !! inside. Fluent: a card with a 1 px stroke,
+        !! the brand colour while the focus is inside, and the title in it.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        real :: x, y, w, h, th, ty, pad, tw
+        call node_box(node, x, y, w, h)
+        th = real(nint(text_line_height(node%text_size) * s))
+        pad = real(nint(ui_scroll_padding() * s))
+        tw = text_width(trim(node%text), node%text_size) * s
+        if (theme%kind == STYLE_CLASSIC) then
+            ty = y + real(floor(0.5 * th))
+            call frame_lines(x + u, ty + u, w - u, h - (ty - y) - u, theme%hilight)
+            call frame_lines(x, ty, w - u, h - (ty - y) - u, theme%shadow)
+            if (len_trim(node%text) > 0) then
+                call rect(list, x + 6.0 * u, y, tw + 4.0 * u, th, theme%face)
+                call label(list, trim(node%text), x + 8.0 * u, y, th, node%text_size, &
+                    TEXT_STYLE_REGULAR, theme%on_surface)
+            end if
+        else
+            call rect(list, x, y, w, h, theme%surface, radius=4.0 * s, border=1.0 * s, &
+                stroke=merge(theme%primary, theme%outline_variant, node%focused))
+            if (len_trim(node%text) > 0) call label(list, trim(node%text), x + pad, &
+                y + real(floor(0.5 * pad)), th, node%text_size, TEXT_STYLE_BOLD, &
+                merge(theme%primary, theme%on_surface, node%focused))
+        end if
+    contains
+        subroutine frame_lines(fx, fy, fw, fh, c)
+            real, intent(in) :: fx, fy, fw, fh
+            integer(int32), intent(in) :: c
+            call rect(list, fx, fy, fw, u, c)
+            call rect(list, fx, fy + fh - u, fw, u, c)
+            call rect(list, fx, fy, u, fh, c)
+            call rect(list, fx + fw - u, fy, u, fh, c)
+        end subroutine frame_lines
+    end subroutine paint_group
 
     subroutine bevel(list, x, y, w, h, tl_out, br_out, tl_in, br_in)
         !! Two-pixel 3D edge as DrawEdge draws it: top/left lines first, then

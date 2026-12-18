@@ -230,7 +230,11 @@ compared with lazygit in the terminal and checked on the desktop in both themes.
 - [x] G2 Asynchronous processes (piped output, exit status, cancellation) and
       terminal suspend for an external editor; the terminal backend wakes
       from other threads.
-- [ ] G3 fortgit on G1 and G2, with a measured comparison against lazygit.
+- [x] G3 Titled groups (`group_begin`): a box with the title in its top edge
+      in the terminal, a group box in classic and a card in fluent; lists keep
+      Space for the application, show the selection strongly only with the
+      focus, and start at the first row of a terminal.
+- [ ] G4 fortgit on G1 to G3, with a measured comparison against lazygit.
 
 ## Consumer slice: canvas resources, text, idle (branch `canvas-resources`)
 
@@ -431,8 +435,8 @@ bounded work for a large collection, and no unsupported performance claims.
       fonts), both first class; Material was removed; user choice through
       FORTUI_THEME or ~/.config/fortui/config; installed fonts via fontconfig,
       none shipped; opt-in themes in the browser through data-theme.
-- [ ] Group boxes, drop-down choices, scrolling containers and file dialogs
-      (SDL dialogs) in both themes; tabs sized to their labels in classic.
+- [ ] Drop-down choices, scrolling containers and file dialogs (SDL dialogs)
+      in both themes; tabs sized to their labels in classic. Group boxes: G3.
 - [x] Desktop backend in Fortran (Chris, 2026-11-15: no SDL, no other
       dependencies): `fortui_gui` on fortwin (X11 through libxcb opened at run
       time), fortgfx (Vulkan 1.3, CPU renderer for offscreen frames without a

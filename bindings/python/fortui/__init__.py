@@ -71,6 +71,8 @@ _SIGNATURES = {
     "virtual_list_end": (None, []),
     "modal_begin": (None, [_P, _P, _F, _F]),
     "modal_end": (None, []),
+    "group_begin": (None, [_P, _P, _F]),
+    "group_end": (None, []),
     "text": (None, [_P, _I, _I, _F, _I, _P]),
     "text_runs": (None, [_P, _PI, _PI, _I, _I, _F, _I]),
     "button": (_I, [_P, _P, c_int32, _F, _I, _I]),
@@ -285,6 +287,14 @@ def modal(id, title, width=None, height=None):
     _lib.fortui_modal_begin(_s(id), _s(title), _size(width), _size(height))
     yield
     _lib.fortui_modal_end()
+
+
+@contextlib.contextmanager
+def group(id, title, height=None):
+    """A titled frame around what the block composes."""
+    _lib.fortui_group_begin(_s(id), _s(title), _size(height))
+    yield
+    _lib.fortui_group_end()
 
 
 # --- widgets ------------------------------------------------------------------------
