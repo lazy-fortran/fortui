@@ -119,6 +119,10 @@ class Headless(unittest.TestCase):
             t.start()
             t.join()
 
+    def test_run_external(self):
+        self.assertEqual(ui.run_external(["sh", "-c", "exit 5"]), 5)
+        self.assertEqual(ui.run_external(["pwd"], cwd="/"), 0)
+
     def test_unknown_backend(self):
         with self.assertRaises(ui.BackendError):
             ui.init("no-such-backend")

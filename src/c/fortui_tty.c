@@ -21,6 +21,8 @@
 
 static int tty = -1;
 static int winch_pipe[2] = {-1, -1};
+/* Made once and never closed: other threads may write to it at any time. */
+static int wake_pipe[2] = {-1, -1};
 static struct termios saved_tios;
 static struct sigaction saved_winch;
 
@@ -40,12 +42,25 @@ static void close_pipe(void) {
     winch_pipe[0] = winch_pipe[1] = -1;
 }
 
+/* Wake fortui_tty_read from any thread (async-signal-safe). */
+void fortui_tty_wake(void) {
+    char c = 0;
+    if (wake_pipe[1] >= 0 && write(wake_pipe[1], &c, 1) < 0) { /* full: a wake is pending */ }
+}
+
 /* Raw mode on /dev/tty; 0 on success, -1 if there is no terminal. */
 int fortui_tty_open(void) {
     struct termios tios;
     struct sigaction sa;
     int k;
     if (tty >= 0) return -1;
+    if (wake_pipe[0] < 0) {
+        if (pipe(wake_pipe) != 0) return -1;
+        for (k = 0; k < 2; k++) {
+            fcntl(wake_pipe[k], F_SETFL, fcntl(wake_pipe[k], F_GETFL) | O_NONBLOCK);
+            fcntl(wake_pipe[k], F_SETFD, FD_CLOEXEC);
+        }
+    }
     tty = open("/dev/tty", O_RDWR | O_NOCTTY | O_CLOEXEC);
     if (tty < 0) return -1;
     if (tcgetattr(tty, &saved_tios) != 0 || pipe(winch_pipe) != 0) {
@@ -99,15 +114,17 @@ int fortui_tty_close(void) {
 /*
  * Wait up to timeout_ms (negative: without limit) and read at most cap bytes.
  * Returns the number of bytes, 0 when the time is up, -2 when the window size
- * changed, -1 on failure.
+ * changed, -3 when fortui_tty_wake was called, -1 on failure.
  */
 /* select(), not poll(): macOS reports POLLNVAL for terminal devices. */
-static int wait_fds(int a, int b, int writing, int timeout_ms, fd_set *ready) {
+static int wait_fds3(int a, int b, int c, int writing, int timeout_ms, fd_set *ready) {
     struct timeval tv, *tp = NULL;
     int top = a > b ? a : b;
+    if (c > top) top = c;
     FD_ZERO(ready);
     if (a >= 0) FD_SET(a, ready);
     if (b >= 0) FD_SET(b, ready);
+    if (c >= 0) FD_SET(c, ready);
     if (timeout_ms >= 0) {
         tv.tv_sec = timeout_ms / 1000;
         tv.tv_usec = (timeout_ms % 1000) * 1000;
@@ -116,19 +133,27 @@ static int wait_fds(int a, int b, int writing, int timeout_ms, fd_set *ready) {
     return select(top + 1, writing ? NULL : ready, writing ? ready : NULL, NULL, tp);
 }
 
+static int wait_fds(int a, int b, int writing, int timeout_ms, fd_set *ready) {
+    return wait_fds3(a, b, -1, writing, timeout_ms, ready);
+}
+
 long fortui_tty_read(char *buf, long cap, int timeout_ms) {
     fd_set ready;
     char drain[64];
     int r;
     if (tty < 0) return -1;
     for (;;) {
-        r = wait_fds(winch_pipe[0], tty, 0, timeout_ms, &ready);
+        r = wait_fds3(winch_pipe[0], tty, wake_pipe[0], 0, timeout_ms, &ready);
         if (r < 0 && errno == EINTR) continue;
         if (r < 0) return -1;
         if (r == 0) return 0;
         if (winch_pipe[0] >= 0 && FD_ISSET(winch_pipe[0], &ready)) {
             while (read(winch_pipe[0], drain, sizeof drain) > 0) {}
             return -2;
+        }
+        if (wake_pipe[0] >= 0 && FD_ISSET(wake_pipe[0], &ready)) {
+            while (read(wake_pipe[0], drain, sizeof drain) > 0) {}
+            return -3;
         }
         if (FD_ISSET(tty, &ready)) {
             ssize_t n = read(tty, buf, (size_t)cap);
@@ -230,6 +255,9 @@ static HANDLE input = INVALID_HANDLE_VALUE, output = INVALID_HANDLE_VALUE;
 static DWORD saved_in, saved_out, saved_input_cp, saved_output_cp;
 static DWORD last_buttons;
 static char pending[128]; static long available;
+/* Windows: the console read loop polls with a timeout; nothing to wake. */
+void fortui_tty_wake(void) {}
+
 int fortui_tty_available(void) {
     DWORD mode;
     return GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode) != 0;

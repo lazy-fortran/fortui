@@ -111,6 +111,12 @@ int main(void) {
     check(fortui_theme_name(buf, sizeof buf) > 0, "the theme has a name");
     check(fortui_set_theme("no-such-theme") != 0, "an unknown theme is an error");
 
+    {
+        static const char *const ok[] = {"sh", "-c", "exit 4"};
+        static const char *const missing[] = {"fortui-no-such-program"};
+        check(fortui_run_external(ok, 3, NULL) == 4, "a program on the terminal returns its code");
+        check(fortui_run_external(missing, 1, NULL) == 127, "a missing program returns 127");
+    }
     fortui_request_quit();
     check(fortui_should_close(), "a requested quit closes");
     fortui_shutdown();

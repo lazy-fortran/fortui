@@ -227,8 +227,9 @@ compared with lazygit in the terminal and checked on the desktop in both themes.
 - [x] G1 `include/fortui.h` and `libfortui.so` exporting only its functions;
       `bindings/python/fortui` on `ctypes`; C and Python tests headless, demos
       checked in tmux and under Xvfb in Fluent and Classic.
-- [ ] G2 Asynchronous processes (piped output, exit status, cancellation) and
-      terminal suspend for an external editor.
+- [x] G2 Asynchronous processes (piped output, exit status, cancellation) and
+      terminal suspend for an external editor; the terminal backend wakes
+      from other threads.
 - [ ] G3 fortgit on G1 and G2, with a measured comparison against lazygit.
 
 ## Consumer slice: canvas resources, text, idle (branch `canvas-resources`)
