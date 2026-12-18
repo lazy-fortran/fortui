@@ -78,7 +78,7 @@ _SIGNATURES = {
     "slider_int": (_I, [_P, _I, _I, _PI, _I, c_int32, _F]),
     "slider_real": (_I, [_P, _F, _F, _PF, _F, c_int32, _F]),
     "tabs": (_I, [_P, c_void_p, _I, _PI]),
-    "list_box": (_I, [_P, c_void_p, _I, _PI, _F, _F, _PI, _PI, _PI]),
+    "list_box": (_I, [_P, c_void_p, _I, _PI, _F, _F, _PI, _PI, _PI, _I]),
     "text_input": (_I, [_P, c_void_p, c_size_t, _P, _F, _I, _I]),
     "scroll_text": (None, [_P, _P, _F, _F]),
     "tree_view": (_I, [_P, c_void_p, _PI, _PI, _I, _PI, _F]),
@@ -342,13 +342,14 @@ def _ints(values):
 
 
 def list_box(id, items, selected, width=None, height=None, tones=None, lead=None,
-             lead_tones=None):
+             lead_tones=None, style=0):
     """(changed, selected, activated); `selected` 0-based, -1 for none.
     `tones[k]` colours item k, whose first `lead[k]` bytes take `lead_tones[k]`."""
     p, _keep = _strings(items)
     v = c_int(selected + 1)
     flags = _lib.fortui_list_box(_s(id), p, len(items), ctypes.byref(v), _size(width),
-                                 _size(height), _ints(tones), _ints(lead), _ints(lead_tones))
+                                 _size(height), _ints(tones), _ints(lead), _ints(lead_tones),
+                                 style)
     return bool(flags & CHANGED), v.value - 1, bool(flags & SUBMITTED)
 
 

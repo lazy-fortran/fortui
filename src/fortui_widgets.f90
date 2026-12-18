@@ -257,15 +257,16 @@ contains
     end subroutine text
 
     logical function list_box(id, items, selected, activated, width, height, tones, lead, &
-            lead_tones) result(changed)
+            lead_tones, style) result(changed)
         !! A single selection, with wheel, pointer and keyboard navigation.
         !! `tones(k)` colours item k; its first `lead(k)` bytes (a status, a
-        !! hash, a marker) take `lead_tones(k)` instead.
+        !! hash, a marker) take `lead_tones(k)` instead. `style` UI_CODE shows
+        !! the items monospaced (diffs, logs).
         character(*), intent(in) :: id, items(:)
         integer, intent(inout) :: selected
         logical, intent(out), optional :: activated
         real, intent(in), optional :: width, height
-        integer, intent(in), optional :: tones(:), lead(:), lead_tones(:)
+        integer, intent(in), optional :: tones(:), lead(:), lead_tones(:), style
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
         real :: aw, ah, lh, pad, wheel
@@ -282,6 +283,7 @@ contains
         node%focusable = .true.
         node%text = "Files and folders"
         node%text_size = label_size()
+        if (present(style)) node%text_size = style_size(style)
         node%width_mode = width_mode(width)
         call layout_get_cursor(node%x, node%y)
         call layout_available(aw, ah)
@@ -351,14 +353,17 @@ contains
         node%value = real(selected)
         node%line_count = size(items)
         allocate(node%lines(size(items)))
-        node%body = ""
+        ! One allocation for the body: appending item by item is quadratic.
+        allocate(character(len=sum(len_trim(items)) + size(items)) :: node%body)
+        first = 1
         do k = 1, size(items)
-            first = len(node%body) + 1
-            node%body = node%body // trim(items(k)) // new_line('a')
             node%lines(k)%first = first
-            node%lines(k)%last = len(node%body) - 1
+            node%lines(k)%last = first + len_trim(items(k)) - 1
+            node%body(first:node%lines(k)%last + 1) = trim(items(k)) // new_line('a')
+            first = node%lines(k)%last + 2
             node%lines(k)%y = (k - 1) * lh
             node%lines(k)%size = node%text_size
+            if (present(style)) node%lines(k)%style = style_weight(style)
         end do
         if (present(tones) .or. (present(lead) .and. present(lead_tones))) &
             call item_runs(node, tones, lead, lead_tones)

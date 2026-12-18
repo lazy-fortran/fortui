@@ -453,17 +453,17 @@ contains
     end function fortui_tabs
 
     integer(c_int) function fortui_list_box(id, items, n, selected, width, height, tones, lead, &
-            lead_tones) bind(C, name="fortui_list_box")
+            lead_tones, style) bind(C, name="fortui_list_box")
         !! FORTUI_CHANGED when the selection moved, FORTUI_SUBMITTED when an
         !! item was activated (Enter, double click). `tones`, `lead` and
         !! `lead_tones` are arrays of `n` or null, as in list_box.
         type(c_ptr), value :: id, items, tones, lead, lead_tones
-        integer(c_int), value :: n
+        integer(c_int), value :: n, style
         integer(c_int), intent(inout) :: selected
         real(c_float), value :: width, height
         character(len=:), allocatable :: a(:)
         real, allocatable :: w, h
-        integer, allocatable :: t(:), l(:), lt(:)
+        integer, allocatable :: t(:), l(:), lt(:), st
         logical :: activated
         integer :: s
         call str_array(items, n, a)
@@ -472,9 +472,10 @@ contains
         call opt_ints(tones, n, t)
         call opt_ints(lead, n, l)
         call opt_ints(lead_tones, n, lt)
+        if (style > 0) st = int(style)
         s = int(selected)
         fortui_list_box = flag(list_box(str(id), a, s, activated, width=w, height=h, tones=t, &
-            lead=l, lead_tones=lt))
+            lead=l, lead_tones=lt, style=st))
         if (activated) fortui_list_box = ior(fortui_list_box, RESULT_SUBMITTED)
         selected = int(s, c_int)
     end function fortui_list_box

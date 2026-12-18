@@ -121,10 +121,11 @@ int fortui_slider_real(const char *id, float lo, float hi, float *value, float s
                        int32_t key, float width);
 int fortui_tabs(const char *id, const char *const *labels, int n, int *selected);
 /* tones[k] colours item k, whose first lead[k] bytes take lead_tones[k];
- * each array has n elements or is NULL. */
+ * each array has n elements or is NULL. style 0 is the default, FORTUI_CODE
+ * monospaced. */
 int fortui_list_box(const char *id, const char *const *items, int n, int *selected,
                     float width, float height, const int *tones, const int *lead,
-                    const int *lead_tones);
+                    const int *lead_tones, int style);
 int fortui_text_input(const char *id, char *buf, size_t cap, const char *placeholder,
                       float width, int enabled, int lines);
 void fortui_scroll_text(const char *id, const char *value, float width, float height);
