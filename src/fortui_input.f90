@@ -48,9 +48,11 @@ module fortui_input
     ! What the control with the focus does itself with unmodified keys: nothing;
     ! Enter and Space (a button); also the navigation keys (a slider); all but
     ! ArrowUp, ArrowDown, Enter and Escape (a text field of one line); all but
-    ! Escape (a text field of several lines).
+    ! Escape (a text field of several lines); Enter and the navigation keys (a
+    ! list, which leaves Space to the application).
     integer, parameter, public :: FOCUS_UNKNOWN = -1, FOCUS_PLAIN = 0, FOCUS_CONTROL = 1, &
-        FOCUS_RANGE = 2, FOCUS_FIELD = 3, FOCUS_EDITOR = 4, FOCUS_TERMINAL = 5
+        FOCUS_RANGE = 2, FOCUS_FIELD = 3, FOCUS_EDITOR = 4, FOCUS_TERMINAL = 5, &
+        FOCUS_LIST = 6
     ! Answer to a host that asks about a key press before its own default action.
     integer, parameter, public :: CLAIM_DELIVER = 1, CLAIM_PREVENT = 2
     ! Presses waiting for their frame; further ones are dropped.
@@ -671,6 +673,8 @@ contains
         case (FOCUS_RANGE)
             uses = key == KEY_ENTER .or. key == KEY_SPACE .or. &
                 (key >= KEY_HOME .and. key <= KEY_PAGE_DOWN)
+        case (FOCUS_LIST)
+            uses = key == KEY_ENTER .or. (key >= KEY_HOME .and. key <= KEY_PAGE_DOWN)
         case (FOCUS_FIELD)
             uses = key /= KEY_ARROW_UP .and. key /= KEY_ARROW_DOWN .and. &
                 key /= KEY_ENTER .and. key /= KEY_ESCAPE

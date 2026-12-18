@@ -41,7 +41,9 @@ class Headless(unittest.TestCase):
                                                               width=200)
                 self.submitted |= submitted
                 _, self.item, _ = ui.list_box("list", ["one", "two", "three"], self.item,
-                                              width=200, height=100)
+                                              width=200, height=100,
+                                              tones=[ui.TONE_NORMAL, ui.TONE_MUTED, ui.TONE_ADDED],
+                                              lead=[1, 0, 0], lead_tones=[ui.TONE_ACCENT, 0, 0])
                 ui.tree_view("tree", ["src", "main.f90", "doc"], [1, 2, 1], self.open, -1,
                              height=80)
                 with ui.virtual_list("rows", 10000, 20, 100) as rows:
@@ -87,6 +89,9 @@ class Headless(unittest.TestCase):
 
     def test_list_keys(self):
         self.click("main/list")
+        with ui.frame():
+            self.assertTrue(ui.has_focus("list"))
+            self.assertFalse(ui.has_focus("name"))
         start = self.item
         ui.testing.key(ui.KEY_DOWN)
         self.frame()

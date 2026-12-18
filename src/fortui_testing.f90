@@ -28,7 +28,7 @@ module fortui_testing
 
     public :: ui_inject_pointer, ui_inject_wheel, ui_inject_key, ui_inject_text, ui_inject_pointer_event
     public :: ui_inject_time, ui_inject_resize, ui_inject_menu, ui_menu_spec, ui_inject_secondary
-    public :: ui_stats, ui_layer_uploads, ui_node_rect, ui_node_text, ui_node_count
+    public :: ui_stats, ui_layer_uploads, ui_node_rect, ui_node_text, ui_node_count, ui_node_runs
     public :: ui_focused_id, ui_node_scroll, ui_inject_host, ui_frame_boxes
     public :: ui_inject_press, ui_host_key_claim, ui_node_revealed
 
@@ -286,6 +286,23 @@ contains
             value = trim(ctx%previous_frame%nodes(i)%text)
         end if
     end function ui_node_text
+
+    subroutine ui_node_runs(id, ends, tones)
+        !! The rich-text runs of node `id` in the last presented frame: the
+        !! byte where each ends (in its text or body) and its tone.
+        character(*), intent(in) :: id
+        integer, allocatable, intent(out) :: ends(:), tones(:)
+        type(fortui_context_t), pointer :: ctx
+        integer :: i
+        allocate(ends(0), tones(0))
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        i = ctx%previous_frame%find(id)
+        if (i == 0) return
+        if (.not. allocated(ctx%previous_frame%nodes(i)%run_end)) return
+        ends = ctx%previous_frame%nodes(i)%run_end
+        tones = ctx%previous_frame%nodes(i)%run_tone
+    end subroutine ui_node_runs
 
     integer function ui_node_count() result(n)
         !! Number of semantic nodes in the last presented frame.

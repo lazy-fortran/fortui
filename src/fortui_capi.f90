@@ -32,7 +32,7 @@ module fortui_capi
         fortui_slider_int, fortui_slider_real, fortui_tabs, fortui_list_box, &
         fortui_text_input, fortui_scroll_text, fortui_tree_view, fortui_menu, &
         fortui_dropdown, fortui_badge, fortui_toast, fortui_key_pressed, fortui_shortcut, &
-        fortui_run_external, &
+        fortui_run_external, fortui_has_focus, &
         fortui_focus, fortui_reveal, fortui_clipboard_set, fortui_clipboard_text, &
         fortui_test_key, fortui_test_press, fortui_test_text, fortui_test_pointer, &
         fortui_test_wheel, fortui_test_rect, fortui_test_text_of, fortui_test_focused
@@ -149,6 +149,17 @@ contains
         integer, allocatable, intent(out) :: k
         if (v /= NO_KEY) k = int(v)
     end subroutine opt_key
+
+    subroutine opt_ints(p, n, a)
+        !! The `n` integers at `p`, allocated only for a non-null `p`.
+        type(c_ptr), intent(in) :: p
+        integer(c_int), intent(in) :: n
+        integer, allocatable, intent(out) :: a(:)
+        integer(c_int), pointer :: v(:)
+        if (.not. c_associated(p) .or. n < 1) return
+        call c_f_pointer(p, v, [n])
+        a = int(v)
+    end subroutine opt_ints
 
     integer(c_int) function flag(x)
         logical, intent(in) :: x
@@ -441,23 +452,30 @@ contains
         selected = int(s, c_int)
     end function fortui_tabs
 
-    integer(c_int) function fortui_list_box(id, items, n, selected, width, height) &
-            bind(C, name="fortui_list_box")
+    integer(c_int) function fortui_list_box(id, items, n, selected, width, height, tones, lead, &
+            lead_tones, style) bind(C, name="fortui_list_box")
         !! FORTUI_CHANGED when the selection moved, FORTUI_SUBMITTED when an
-        !! item was activated (Enter, double click).
-        type(c_ptr), value :: id, items
-        integer(c_int), value :: n
+        !! item was activated (Enter, double click). `tones`, `lead` and
+        !! `lead_tones` are arrays of `n` or null, as in list_box.
+        type(c_ptr), value :: id, items, tones, lead, lead_tones
+        integer(c_int), value :: n, style
         integer(c_int), intent(inout) :: selected
         real(c_float), value :: width, height
         character(len=:), allocatable :: a(:)
         real, allocatable :: w, h
+        integer, allocatable :: t(:), l(:), lt(:), st
         logical :: activated
         integer :: s
         call str_array(items, n, a)
         call opt_size(width, w)
         call opt_size(height, h)
+        call opt_ints(tones, n, t)
+        call opt_ints(lead, n, l)
+        call opt_ints(lead_tones, n, lt)
+        if (style > 0) st = int(style)
         s = int(selected)
-        fortui_list_box = flag(list_box(str(id), a, s, activated, width=w, height=h))
+        fortui_list_box = flag(list_box(str(id), a, s, activated, width=w, height=h, tones=t, &
+            lead=l, lead_tones=lt, style=st))
         if (activated) fortui_list_box = ior(fortui_list_box, RESULT_SUBMITTED)
         selected = int(s, c_int)
     end function fortui_list_box
@@ -583,6 +601,14 @@ contains
         call opt_key(key, k)
         call ui_focus(str(id), key=k)
     end subroutine fortui_focus
+
+    integer(c_int) function fortui_has_focus(id, key) bind(C, name="fortui_has_focus")
+        type(c_ptr), value :: id
+        integer(c_int32_t), value :: key
+        integer, allocatable :: k
+        call opt_key(key, k)
+        fortui_has_focus = flag(ui_has_focus(str(id), key=k))
+    end function fortui_has_focus
 
     subroutine fortui_reveal(id, key) bind(C, name="fortui_reveal")
         type(c_ptr), value :: id

@@ -171,6 +171,29 @@ contains
         call list%add(cmd)
     end subroutine line
 
+    subroutine line_runs(list, node, first, last, x, y, line_h, face, text_size, s)
+        !! Bytes `first` to `last` of the body in the tones of the runs over them.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        integer, intent(in) :: first, last, face
+        real, intent(in) :: x, y, line_h, text_size, s
+        integer :: r, a, b
+        real :: tx
+        a = first
+        tx = x
+        do r = 1, size(node%run_end)
+            if (node%run_end(r) < a) cycle
+            b = min(node%run_end(r), last)
+            if (b >= a) then
+                call text_run(list, node%body(a:b), tx, y, line_h, face, text_size * s, &
+                    tone_colour(node%run_tone(r)))
+                tx = tx + text_width(node%body(a:b), text_size, face_weight(face)) * s
+            end if
+            a = b + 1
+            if (a > last) exit
+        end do
+    end subroutine line_runs
+
     subroutine text_run(list, str, x, y, line_h, face, size_px, c)
         !! Text whose line box starts at (x, y) and is `line_h` tall.
         type(paint_list_t), intent(inout) :: list
@@ -1023,8 +1046,14 @@ contains
                         end if
                     end if
                 end if
-                if (ln%last >= ln%first) call text_run(list, node%body(ln%first:ln%last), &
-                    x + pad, ly, lh, paint_face(ln%style), ln%size * s, ink)
+                if (ln%last < ln%first) cycle
+                if (allocated(node%run_end) .and. ink == theme%on_field) then
+                    call line_runs(list, node, ln%first, ln%last, x + pad, ly, lh, &
+                        paint_face(ln%style), ln%size, s)
+                else
+                    call text_run(list, node%body(ln%first:ln%last), x + pad, ly, lh, &
+                        paint_face(ln%style), ln%size * s, ink)
+                end if
             end associate
         end do
         call unclip(list)

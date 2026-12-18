@@ -16,7 +16,7 @@ module fortui_widgets
         LAYER_VERTICES, LAYER_IMAGE, ui_scroll_padding, ui_scrollbar_width, ui_input_padding, &
         ui_control_padding, ui_control_height, ui_control_min_width, ui_check_size, &
         ui_check_gap, ui_tab_height, label_size, style_size, style_weight, WIDTH_NATURAL, &
-        WIDTH_FIXED, WIDTH_FILL, UI_TONE_LINK
+        WIDTH_FIXED, WIDTH_FILL, UI_TONE_LINK, UI_TONE_NORMAL
     use fortui_layout, only: layout_get_cursor, layout_advance, layout_available, &
         layout_scope, layout_fill_width, layout_place, layout_note_node, row_begin, row_end, &
         layout_marks, layout_node_view
@@ -58,7 +58,7 @@ module fortui_widgets
     public :: text, button, link, slider, checkbox, tabs, list_box
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
     public :: canvas_run, canvas_rect, canvas_path
-    public :: canvas_label, canvas_image, canvas_texture, canvas_sprites, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal
+    public :: canvas_label, canvas_image, canvas_texture, canvas_sprites, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal, ui_has_focus
 
     ! Space on each side of a tab's label.
     real, parameter :: TAB_PADDING = 14.0
@@ -256,12 +256,17 @@ contains
         call place_and_emit(ctx, node)
     end subroutine text
 
-    logical function list_box(id, items, selected, activated, width, height) result(changed)
+    logical function list_box(id, items, selected, activated, width, height, tones, lead, &
+            lead_tones, style) result(changed)
         !! A single selection, with wheel, pointer and keyboard navigation.
+        !! `tones(k)` colours item k; its first `lead(k)` bytes (a status, a
+        !! hash, a marker) take `lead_tones(k)` instead. `style` UI_CODE shows
+        !! the items monospaced (diffs, logs).
         character(*), intent(in) :: id, items(:)
         integer, intent(inout) :: selected
         logical, intent(out), optional :: activated
         real, intent(in), optional :: width, height
+        integer, intent(in), optional :: tones(:), lead(:), lead_tones(:), style
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
         real :: aw, ah, lh, pad, wheel
@@ -278,6 +283,7 @@ contains
         node%focusable = .true.
         node%text = "Files and folders"
         node%text_size = label_size()
+        if (present(style)) node%text_size = style_size(style)
         node%width_mode = width_mode(width)
         call layout_get_cursor(node%x, node%y)
         call layout_available(aw, ah)
@@ -335,6 +341,9 @@ contains
             go = go .or. input_host_submitted(inp, trim(node%id))
             if (inp%double_click_id == node%id .and. selected == old) go = .true.
             selected = max(0, min(size(items), selected))
+            ! A selection the application moved (j and k) also scrolls into view.
+            if (selected /= state%caret) reveal = .true.
+            state%caret = selected
             if (reveal .and. selected > 0) then
                 state%scroll = min(state%scroll, (selected - 1) * lh)
                 state%scroll = max(state%scroll, selected * lh + 2 * pad - node%height)
@@ -347,20 +356,57 @@ contains
         node%value = real(selected)
         node%line_count = size(items)
         allocate(node%lines(size(items)))
-        node%body = ""
+        ! One allocation for the body: appending item by item is quadratic.
+        allocate(character(len=sum(len_trim(items)) + size(items)) :: node%body)
+        first = 1
         do k = 1, size(items)
-            first = len(node%body) + 1
-            node%body = node%body // trim(items(k)) // new_line('a')
             node%lines(k)%first = first
-            node%lines(k)%last = len(node%body) - 1
+            node%lines(k)%last = first + len_trim(items(k)) - 1
+            node%body(first:node%lines(k)%last + 1) = trim(items(k)) // new_line('a')
+            first = node%lines(k)%last + 2
             node%lines(k)%y = (k - 1) * lh
             node%lines(k)%size = node%text_size
+            if (present(style)) node%lines(k)%style = style_weight(style)
         end do
+        if (present(tones) .or. (present(lead) .and. present(lead_tones))) &
+            call item_runs(node, tones, lead, lead_tones)
         changed = selected /= old
         if (present(activated)) activated = go .and. selected > 0
         if (changed .or. go) ctx%followup = .true.
         call place_and_emit(ctx, node)
     end function list_box
+
+    subroutine item_runs(node, tones, lead, lead_tones)
+        !! Runs over the body of a list: per item its lead, then the rest with
+        !! its newline.
+        type(ui_node_t), intent(inout) :: node
+        integer, intent(in), optional :: tones(:), lead(:), lead_tones(:)
+        integer :: k, m, t, n
+        integer, allocatable :: ends(:), tones_of(:)
+        n = node%line_count
+        allocate(ends(2 * n), tones_of(2 * n))
+        m = 0
+        do k = 1, n
+            t = UI_TONE_NORMAL
+            if (present(tones)) then
+                if (k <= size(tones)) t = tones(k)
+            end if
+            if (present(lead) .and. present(lead_tones)) then
+                if (k <= size(lead) .and. k <= size(lead_tones)) then
+                    if (lead(k) > 0) then
+                        m = m + 1
+                        ends(m) = min(node%lines(k)%first + lead(k) - 1, node%lines(k)%last)
+                        tones_of(m) = lead_tones(k)
+                    end if
+                end if
+            end if
+            m = m + 1
+            ends(m) = node%lines(k)%last + 1
+            tones_of(m) = t
+        end do
+        node%run_end = ends(1:m)
+        node%run_tone = tones_of(1:m)
+    end subroutine item_runs
 
     logical function button(id, label, key, width, height, enabled, ellipsis, size, &
             look, anchor, emphasis, pressed, tooltip, icon) result(clicked)
@@ -1609,6 +1655,28 @@ contains
         ctx%focus_request = scoped_id(id, key)
         ctx%focus_name = plain_id(id, key)
     end subroutine ui_focus
+
+    logical function ui_has_focus(id, key) result(has)
+        !! True when the control `id` (named as for ui_focus) has the keyboard
+        !! focus: keys of this frame go to it.
+        character(*), intent(in) :: id
+        integer, intent(in), optional :: key
+        type(fortui_context_t), pointer :: ctx
+        character(len=:), allocatable :: focus, name
+        integer :: n
+        has = .false.
+        ctx => get_default_context()
+        if (.not. composing(ctx)) return
+        focus = trim(ctx%input%focus_id)
+        if (len(focus) == 0) return
+        if (focus == scoped_id(id, key)) then
+            has = .true.
+            return
+        end if
+        name = "/" // plain_id(id, key)
+        n = len(name)
+        if (len(focus) > n) has = focus(len(focus) - n + 1:) == name
+    end function ui_has_focus
 
     subroutine ui_reveal(id, key)
         !! Scrolls the widget `id` of this frame (named as for ui_focus) into
