@@ -394,7 +394,8 @@ contains
                     US//clean(trim(b%anchor))//US//trim(merge('1', '0', b%wrap))//US// &
                     ui_str(nint(b%viewport))//US//ui_str(nint(b%pad_before))//US// &
                     ui_str(nint(b%pad_after))//US//ui_str(merge(1, 0, b%stick) + &
-                    merge(2, 0, b%reports))//US//label_of(b)//RS
+                    merge(2, 0, b%reports))//US//label_of(b)//US// &
+                    ui_str(b%bounds(1), 1)//US//ui_str(b%bounds(2), 1)//RS
             end associate
             call add(rec)
         end do
