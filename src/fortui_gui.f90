@@ -17,7 +17,7 @@ module fortui_gui
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t
     use fortui_net_transport, only: net_transport_t
     use fortui_net_posix, only: posix_transport
-    use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, LAYER_POINTS, LAYER_IMAGE, LAYER_CELLS, LAYER_MESH, &
+    use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, LAYER_POINTS, LAYER_IMAGE, LAYER_CELLS, LAYER_MESH, LAYER_SPRITES, &
         CELL_UNDERLINE, CELL_STRIKE, CELL_CONT, CELL_WIDE, CELL_CURSOR, CELL_BAR, &
         UI_TEXT_INPUT, UI_TEXT_AREA, UI_LINK
     use fortui_canvas, only: canvas_layer_t, canvas_store_t
@@ -1754,6 +1754,10 @@ contains
             call record_rects(self, frame, node, ox, oy, z)
             do j = node%layer_first, node%layer_first + node%layer_count - 1
                 associate (ref => frame%layers(j))
+                    if (ref%kind == LAYER_SPRITES) then
+                        call record_sprites(self, store, store%layers(ref%slot), ox, oy, z)
+                        cycle
+                    end if
                     if (ref%vertex_slot > 0) upload = self%canvas%vertices(store, &
                         ref%vertex_slot, .false.)
                     fresh = self%layers(ref%slot)%serial /= ref%serial
@@ -1798,6 +1802,34 @@ contains
         end associate
         self%clip = saved
     end subroutine record_canvas
+
+    subroutine record_sprites(self, store, l, ox, oy, z)
+        !! Sprites as textured quads of their image's texture, which is
+        !! uploaded only when the image changed; the quads cost four corners
+        !! each and no drawing on the CPU.
+        type(gui_backend_t), intent(inout) :: self
+        type(canvas_store_t), intent(in), target :: store
+        type(canvas_layer_t), intent(in) :: l
+        real, intent(in) :: ox, oy, z
+        integer :: k, tex
+        real :: xy(2, 4), uv(2, 4)
+        type(ui_layer_ref_t) :: image
+        logical :: attributes, indices
+        if (l%vertex_slot <= 0 .or. .not. allocated(l%xy) .or. .not. allocated(l%sizes)) return
+        image = store%ref(l%vertex_slot)
+        ! counted as the image's uploads, as for an image layer
+        call self%canvas%layer(image, self%layers(image%slot)%serial /= image%serial, attributes, indices)
+        call prepare_layer(self, store, image)
+        tex = self%layers(l%vertex_slot)%texture
+        if (tex == 0) return
+        do k = 1, l%vertex_count
+            xy(1, :) = ox + l%xy(1, 4 * k - 3:4 * k) * z
+            xy(2, :) = oy + l%xy(2, 4 * k - 3:4 * k) * z
+            uv = reshape(l%sizes(8 * k - 7:8 * k), [2, 4])
+            call gfx_add_quad(self%list, self%clip, tex, .true., xy, uv, &
+                [1.0, 1.0, 1.0, real(iand(ishft(l%rgba(k), -24), 255_int32)) / 255.0])
+        end do
+    end subroutine record_sprites
 
     subroutine record_mesh(self, store, ref, x, y, w, h)
         !! A mesh layer rasterized with depth into a texture of the canvas's
