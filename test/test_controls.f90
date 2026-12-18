@@ -192,6 +192,11 @@ program test_controls
     call check(.not. ui_has_focus('other'), 'another id does not')
     if (list_box('files', [character(12) :: 'a', 'b'], pick)) continue
     call ui_present()
+    call ui_inject_key(KEY_SPACE)
+    call ui_frame_begin()
+    if (list_box('files', [character(12) :: 'a', 'b'], pick)) continue
+    call check(ui_shortcut('Space'), 'a focused list leaves Space to the application')
+    call ui_present()
 
     if (fails > 0) error stop 1
     print '(a)', 'test_controls: all passed'
