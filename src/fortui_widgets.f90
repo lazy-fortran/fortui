@@ -16,7 +16,7 @@ module fortui_widgets
         LAYER_VERTICES, LAYER_IMAGE, ui_scroll_padding, ui_scrollbar_width, ui_input_padding, &
         ui_control_padding, ui_control_height, ui_control_min_width, ui_check_size, &
         ui_check_gap, ui_tab_height, label_size, style_size, style_weight, WIDTH_NATURAL, &
-        WIDTH_FIXED, WIDTH_FILL, UI_TONE_LINK
+        WIDTH_FIXED, WIDTH_FILL, UI_TONE_LINK, UI_TONE_NORMAL
     use fortui_layout, only: layout_get_cursor, layout_advance, layout_available, &
         layout_scope, layout_fill_width, layout_place, layout_note_node, row_begin, row_end, &
         layout_marks, layout_node_view
@@ -256,12 +256,16 @@ contains
         call place_and_emit(ctx, node)
     end subroutine text
 
-    logical function list_box(id, items, selected, activated, width, height) result(changed)
+    logical function list_box(id, items, selected, activated, width, height, tones, lead, &
+            lead_tones) result(changed)
         !! A single selection, with wheel, pointer and keyboard navigation.
+        !! `tones(k)` colours item k; its first `lead(k)` bytes (a status, a
+        !! hash, a marker) take `lead_tones(k)` instead.
         character(*), intent(in) :: id, items(:)
         integer, intent(inout) :: selected
         logical, intent(out), optional :: activated
         real, intent(in), optional :: width, height
+        integer, intent(in), optional :: tones(:), lead(:), lead_tones(:)
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
         real :: aw, ah, lh, pad, wheel
@@ -356,11 +360,45 @@ contains
             node%lines(k)%y = (k - 1) * lh
             node%lines(k)%size = node%text_size
         end do
+        if (present(tones) .or. (present(lead) .and. present(lead_tones))) &
+            call item_runs(node, tones, lead, lead_tones)
         changed = selected /= old
         if (present(activated)) activated = go .and. selected > 0
         if (changed .or. go) ctx%followup = .true.
         call place_and_emit(ctx, node)
     end function list_box
+
+    subroutine item_runs(node, tones, lead, lead_tones)
+        !! Runs over the body of a list: per item its lead, then the rest with
+        !! its newline.
+        type(ui_node_t), intent(inout) :: node
+        integer, intent(in), optional :: tones(:), lead(:), lead_tones(:)
+        integer :: k, m, t, n
+        integer, allocatable :: ends(:), tones_of(:)
+        n = node%line_count
+        allocate(ends(2 * n), tones_of(2 * n))
+        m = 0
+        do k = 1, n
+            t = UI_TONE_NORMAL
+            if (present(tones)) then
+                if (k <= size(tones)) t = tones(k)
+            end if
+            if (present(lead) .and. present(lead_tones)) then
+                if (k <= size(lead) .and. k <= size(lead_tones)) then
+                    if (lead(k) > 0) then
+                        m = m + 1
+                        ends(m) = min(node%lines(k)%first + lead(k) - 1, node%lines(k)%last)
+                        tones_of(m) = lead_tones(k)
+                    end if
+                end if
+            end if
+            m = m + 1
+            ends(m) = node%lines(k)%last + 1
+            tones_of(m) = t
+        end do
+        node%run_end = ends(1:m)
+        node%run_tone = tones_of(1:m)
+    end subroutine item_runs
 
     logical function button(id, label, key, width, height, enabled, ellipsis, size, &
             look, anchor, emphasis, pressed, tooltip, icon) result(clicked)

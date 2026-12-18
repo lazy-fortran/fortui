@@ -150,6 +150,17 @@ contains
         if (v /= NO_KEY) k = int(v)
     end subroutine opt_key
 
+    subroutine opt_ints(p, n, a)
+        !! The `n` integers at `p`, allocated only for a non-null `p`.
+        type(c_ptr), intent(in) :: p
+        integer(c_int), intent(in) :: n
+        integer, allocatable, intent(out) :: a(:)
+        integer(c_int), pointer :: v(:)
+        if (.not. c_associated(p) .or. n < 1) return
+        call c_f_pointer(p, v, [n])
+        a = int(v)
+    end subroutine opt_ints
+
     integer(c_int) function flag(x)
         logical, intent(in) :: x
         flag = merge(1_c_int, 0_c_int, x)
@@ -441,23 +452,29 @@ contains
         selected = int(s, c_int)
     end function fortui_tabs
 
-    integer(c_int) function fortui_list_box(id, items, n, selected, width, height) &
-            bind(C, name="fortui_list_box")
+    integer(c_int) function fortui_list_box(id, items, n, selected, width, height, tones, lead, &
+            lead_tones) bind(C, name="fortui_list_box")
         !! FORTUI_CHANGED when the selection moved, FORTUI_SUBMITTED when an
-        !! item was activated (Enter, double click).
-        type(c_ptr), value :: id, items
+        !! item was activated (Enter, double click). `tones`, `lead` and
+        !! `lead_tones` are arrays of `n` or null, as in list_box.
+        type(c_ptr), value :: id, items, tones, lead, lead_tones
         integer(c_int), value :: n
         integer(c_int), intent(inout) :: selected
         real(c_float), value :: width, height
         character(len=:), allocatable :: a(:)
         real, allocatable :: w, h
+        integer, allocatable :: t(:), l(:), lt(:)
         logical :: activated
         integer :: s
         call str_array(items, n, a)
         call opt_size(width, w)
         call opt_size(height, h)
+        call opt_ints(tones, n, t)
+        call opt_ints(lead, n, l)
+        call opt_ints(lead_tones, n, lt)
         s = int(selected)
-        fortui_list_box = flag(list_box(str(id), a, s, activated, width=w, height=h))
+        fortui_list_box = flag(list_box(str(id), a, s, activated, width=w, height=h, tones=t, &
+            lead=l, lead_tones=lt))
         if (activated) fortui_list_box = ior(fortui_list_box, RESULT_SUBMITTED)
         selected = int(s, c_int)
     end function fortui_list_box

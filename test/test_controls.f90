@@ -5,7 +5,7 @@ program test_controls
     use fortui
     use fortui_backend_headless, only: headless_backend_t
     use fortui_testing, only: ui_node_rect, ui_inject_pointer, ui_inject_wheel, ui_inject_host, &
-        ui_inject_key, ui_node_count
+        ui_inject_key, ui_node_count, ui_node_runs
     use fortui_icons, only: icon_svg, icon_polylines, icon_path
     use fortui_input, only: HOST_VALUE, HOST_DISMISS
     implicit none
@@ -17,7 +17,7 @@ program test_controls
     character(len=12) :: options(3), cols(2), cells(2, 5)
     type(grid_state_t) :: grid
     real, allocatable :: xy(:, :)
-    integer, allocatable :: starts(:)
+    integer, allocatable :: starts(:), ends(:), tones(:)
     integer :: n
     double precision :: t0
 
@@ -157,6 +157,21 @@ program test_controls
     call check(n == 2 .and. starts(3) == 5, 'the close symbol is two strokes')
     call check(all([(len(icon_path(icon_names_at(k))) > 0, k = 1, size(icon_names()))]), &
         'every symbol has strokes')
+
+    ! --- coloured list items ---------------------------------------------------------------
+    ! "M  a.f90" staged (lead "M " positive), "?? new" untracked (muted all).
+    call ui_frame_begin()
+    pick = 1
+    if (list_box('files', [character(12) :: 'M  a.f90', '?? new'], pick, &
+        tones=[UI_TONE_NORMAL, UI_TONE_MUTED], lead=[2, 0], &
+        lead_tones=[UI_TONE_POSITIVE, UI_TONE_NORMAL])) continue
+    call ui_present()
+    call ui_node_runs('files', ends, tones)
+    ! Body "M  a.f90\n?? new\n": runs end at 2 (lead), 9 (rest of item 1 with
+    ! its newline) and 16 (item 2 with its newline).
+    call check(all(ends == [2, 9, 16]), 'list runs end at the lead and after each item')
+    call check(all(tones == [UI_TONE_POSITIVE, UI_TONE_NORMAL, UI_TONE_MUTED]), &
+        'list runs carry the lead and item tones')
 
     if (fails > 0) error stop 1
     print '(a)', 'test_controls: all passed'
