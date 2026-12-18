@@ -29,6 +29,9 @@ program test_http
     call check(index(req, 'POST /p HTTP/1.1' // CRLF) == 1 .and. index(req, 'Host: h:81' // CRLF) > 0 .and. &
         index(req, 'Content-Length: 3' // CRLF) > 0 .and. req(len(req) - 6:) == CRLF // CRLF // 'a=1', &
         'request text')
+    req = http_request_text('POST', u, 'a=1', 'text/plain', .true., 'Authorization: Bearer x')
+    call check(index(req, 'Authorization: Bearer x' // CRLF) > 0 .and. req(len(req) - 6:) == CRLF // CRLF // 'a=1', &
+        'header lines before the body, each ended')
 
     answer = 'HTTP/1.1 200 OK' // CRLF // 'Content-Length: 11' // CRLF // CRLF // 'hello world' // 'extra'
     do step = 1, len(answer)
