@@ -32,7 +32,7 @@ module fortui_capi
         fortui_slider_int, fortui_slider_real, fortui_tabs, fortui_list_box, &
         fortui_text_input, fortui_scroll_text, fortui_tree_view, fortui_menu, &
         fortui_dropdown, fortui_badge, fortui_toast, fortui_key_pressed, fortui_shortcut, &
-        fortui_run_external, fortui_has_focus, &
+        fortui_run_external, fortui_has_focus, fortui_group_begin, fortui_group_end, &
         fortui_focus, fortui_reveal, fortui_clipboard_set, fortui_clipboard_text, &
         fortui_test_key, fortui_test_press, fortui_test_text, fortui_test_pointer, &
         fortui_test_wheel, fortui_test_rect, fortui_test_text_of, fortui_test_focused
@@ -343,6 +343,18 @@ contains
     subroutine fortui_modal_end() bind(C, name="fortui_modal_end")
         call modal_end()
     end subroutine fortui_modal_end
+
+    subroutine fortui_group_begin(id, title, height) bind(C, name="fortui_group_begin")
+        type(c_ptr), value :: id, title
+        real(c_float), value :: height
+        real, allocatable :: h
+        call opt_size(height, h)
+        call group_begin(str(id), str(title), height=h)
+    end subroutine fortui_group_begin
+
+    subroutine fortui_group_end() bind(C, name="fortui_group_end")
+        call group_end()
+    end subroutine fortui_group_end
 
     ! --- widgets ----------------------------------------------------------------------
 
