@@ -1,6 +1,7 @@
 program test_pointer
     !! Pointer kinds, pressure, tilt and coalesced samples on a canvas, and
-    !! two-finger gestures (pinch and pan) that never press.
+    !! two-finger gestures (pinch and pan) that never press, and taps quicker
+    !! than a frame.
     use fortui
     use fortui_backend_headless, only: headless_backend_t
     use fortui_testing, only: ui_inject_pointer_event
@@ -48,6 +49,14 @@ program test_pointer
     call ui_inject_pointer_event(120.0, 120.0, .false., POINTER_TOUCH, id=9)
     call frame()
     call check(ev%clicked, 'after the gesture a tap clicks again')
+    call frame()
+
+    ! A quick tap: press and release arrive before one frame (a slow frame).
+    call ui_inject_pointer_event(150.0, 150.0, .true., POINTER_MOUSE)
+    call ui_inject_pointer_event(150.0, 150.0, .false., POINTER_MOUSE)
+    call frame()
+    call check(ev%pressed .and. ev%released .and. ev%clicked, &
+        'a press and release within one frame press, release and click')
 
     if (fails > 0) error stop 1
     print '(a)', 'test_pointer: all passed'
