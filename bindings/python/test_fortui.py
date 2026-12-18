@@ -89,6 +89,9 @@ class Headless(unittest.TestCase):
 
     def test_list_keys(self):
         self.click("main/list")
+        with ui.frame():
+            self.assertTrue(ui.has_focus("list"))
+            self.assertFalse(ui.has_focus("name"))
         start = self.item
         ui.testing.key(ui.KEY_DOWN)
         self.frame()

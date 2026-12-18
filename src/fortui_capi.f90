@@ -32,7 +32,7 @@ module fortui_capi
         fortui_slider_int, fortui_slider_real, fortui_tabs, fortui_list_box, &
         fortui_text_input, fortui_scroll_text, fortui_tree_view, fortui_menu, &
         fortui_dropdown, fortui_badge, fortui_toast, fortui_key_pressed, fortui_shortcut, &
-        fortui_run_external, &
+        fortui_run_external, fortui_has_focus, &
         fortui_focus, fortui_reveal, fortui_clipboard_set, fortui_clipboard_text, &
         fortui_test_key, fortui_test_press, fortui_test_text, fortui_test_pointer, &
         fortui_test_wheel, fortui_test_rect, fortui_test_text_of, fortui_test_focused
@@ -601,6 +601,14 @@ contains
         call opt_key(key, k)
         call ui_focus(str(id), key=k)
     end subroutine fortui_focus
+
+    integer(c_int) function fortui_has_focus(id, key) bind(C, name="fortui_has_focus")
+        type(c_ptr), value :: id
+        integer(c_int32_t), value :: key
+        integer, allocatable :: k
+        call opt_key(key, k)
+        fortui_has_focus = flag(ui_has_focus(str(id), key=k))
+    end function fortui_has_focus
 
     subroutine fortui_reveal(id, key) bind(C, name="fortui_reveal")
         type(c_ptr), value :: id

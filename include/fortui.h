@@ -141,6 +141,7 @@ void fortui_toast(const char *message, int tone, float seconds);
 int fortui_key_pressed(int key);
 int fortui_shortcut(const char *chord, const char *label);
 void fortui_focus(const char *id, int32_t key);
+int fortui_has_focus(const char *id, int32_t key);
 void fortui_reveal(const char *id, int32_t key);
 void fortui_clipboard_set(const char *value);
 size_t fortui_clipboard_text(char *buf, size_t cap);

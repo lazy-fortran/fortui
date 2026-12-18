@@ -58,7 +58,7 @@ module fortui_widgets
     public :: text, button, link, slider, checkbox, tabs, list_box
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
     public :: canvas_run, canvas_rect, canvas_path
-    public :: canvas_label, canvas_image, canvas_texture, canvas_sprites, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal
+    public :: canvas_label, canvas_image, canvas_texture, canvas_sprites, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal, ui_has_focus
 
     ! Space on each side of a tab's label.
     real, parameter :: TAB_PADDING = 14.0
@@ -1652,6 +1652,28 @@ contains
         ctx%focus_request = scoped_id(id, key)
         ctx%focus_name = plain_id(id, key)
     end subroutine ui_focus
+
+    logical function ui_has_focus(id, key) result(has)
+        !! True when the control `id` (named as for ui_focus) has the keyboard
+        !! focus: keys of this frame go to it.
+        character(*), intent(in) :: id
+        integer, intent(in), optional :: key
+        type(fortui_context_t), pointer :: ctx
+        character(len=:), allocatable :: focus, name
+        integer :: n
+        has = .false.
+        ctx => get_default_context()
+        if (.not. composing(ctx)) return
+        focus = trim(ctx%input%focus_id)
+        if (len(focus) == 0) return
+        if (focus == scoped_id(id, key)) then
+            has = .true.
+            return
+        end if
+        name = "/" // plain_id(id, key)
+        n = len(name)
+        if (len(focus) > n) has = focus(len(focus) - n + 1:) == name
+    end function ui_has_focus
 
     subroutine ui_reveal(id, key)
         !! Scrolls the widget `id` of this frame (named as for ui_focus) into

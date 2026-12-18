@@ -89,6 +89,7 @@ _SIGNATURES = {
     "key_pressed": (_I, [_I]),
     "shortcut": (_I, [_P, _P]),
     "focus": (None, [_P, c_int32]),
+    "has_focus": (_I, [_P, c_int32]),
     "reveal": (None, [_P, c_int32]),
     "clipboard_set": (None, [_P]),
     "clipboard_text": (c_size_t, [c_void_p, c_size_t]),
@@ -413,6 +414,10 @@ def shortcut(chord, label=None):
 
 def focus(id, key=None):
     _lib.fortui_focus(_s(id), _key(key))
+
+
+def has_focus(id, key=None):
+    return bool(_lib.fortui_has_focus(_s(id), _key(key)))
 
 
 def reveal(id, key=None):

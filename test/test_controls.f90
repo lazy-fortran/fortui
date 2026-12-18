@@ -173,6 +173,17 @@ program test_controls
     call check(all(tones == [UI_TONE_POSITIVE, UI_TONE_NORMAL, UI_TONE_MUTED]), &
         'list runs carry the lead and item tones')
 
+    ! --- focus query ------------------------------------------------------------------------
+    call ui_frame_begin()
+    call ui_focus('files')
+    if (list_box('files', [character(12) :: 'a', 'b'], pick)) continue
+    call ui_present()
+    call ui_frame_begin()
+    call check(ui_has_focus('files'), 'the focused list reports the focus')
+    call check(.not. ui_has_focus('other'), 'another id does not')
+    if (list_box('files', [character(12) :: 'a', 'b'], pick)) continue
+    call ui_present()
+
     if (fails > 0) error stop 1
     print '(a)', 'test_controls: all passed'
 
