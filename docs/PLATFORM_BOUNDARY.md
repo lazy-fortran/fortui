@@ -212,6 +212,10 @@ Use `iso_c_binding` interoperable scalars and explicit pointer/length views at a
 narrow foreign boundary. Do not expose allocatable/deferred-length strings or
 polymorphic Fortran objects as though they were C structs. Document who allocates,
 copies, frees, and retains each buffer, including callback payloads.
+The C interface (`include/fortui.h`) takes strings as NUL-terminated UTF-8
+copied during the call and returns them into caller buffers with their full
+length; absent optional arguments are sentinels that become absent Fortran
+arguments.
 
 Prefer generation-checked opaque handles for windows, editors, services, graphics,
 and callbacks. A native callback may reference an application handle only while
