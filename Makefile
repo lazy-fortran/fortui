@@ -36,7 +36,7 @@ shared:
 	$(FC) -shared -o $(CAPI)/lib/libfortui.so -Wl,--version-script=$(CAPI)/fortui.map \
 		$(CAPI)/src_fortui_capi.f90.o $(CAPI)/lib/libfortui.a -lpthread
 	nm -D --defined-only $(CAPI)/lib/libfortui.so | awk '{print $$3}' | sort > $(CAPI)/exported
-	diff $(CAPI)/declared $(CAPI)/exported || { ls -l $(CAPI)/lib $(CAPI)/*.o; \
+	diff $(CAPI)/declared $(CAPI)/exported || { nm $(CAPI)/src_fortui_capi.f90.o | grep -w fortui_init; \
 		echo 'libfortui.so must export exactly the functions of fortui.h'; exit 1; }
 
 test-bindings: shared

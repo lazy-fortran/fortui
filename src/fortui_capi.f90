@@ -19,6 +19,22 @@ module fortui_capi
         ui_inject_press, ui_node_rect, ui_node_text, ui_focused_id
     implicit none
     private
+    ! Binding labels make these global for C; public keeps every compiler
+    ! from giving them internal linkage.
+    public :: fortui_abi_version, fortui_init, fortui_shutdown, fortui_frame_begin, &
+        fortui_present, fortui_should_close, fortui_request_quit, fortui_request_frame, &
+        fortui_wake_after, fortui_waker, fortui_time, fortui_set_theme, fortui_theme_name, &
+        fortui_window_size, fortui_set_title, fortui_row_begin, fortui_row_end, &
+        fortui_column_begin, fortui_column_end, fortui_split_begin, fortui_split_next, &
+        fortui_split_end, fortui_scroll_begin, fortui_scroll_end, &
+        fortui_virtual_list_begin, fortui_virtual_list_end, fortui_modal_begin, &
+        fortui_modal_end, fortui_text, fortui_text_runs, fortui_button, fortui_checkbox, &
+        fortui_slider_int, fortui_slider_real, fortui_tabs, fortui_list_box, &
+        fortui_text_input, fortui_scroll_text, fortui_tree_view, fortui_menu, &
+        fortui_dropdown, fortui_badge, fortui_toast, fortui_key_pressed, fortui_shortcut, &
+        fortui_focus, fortui_reveal, fortui_clipboard_set, fortui_clipboard_text, &
+        fortui_test_key, fortui_test_press, fortui_test_text, fortui_test_pointer, &
+        fortui_test_wheel, fortui_test_rect, fortui_test_text_of, fortui_test_focused
 
     !> Version of this interface; a binding refuses a library it does not match.
     integer(c_int), parameter :: ABI_VERSION = 1
