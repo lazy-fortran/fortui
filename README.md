@@ -141,6 +141,37 @@ X display is there, and "auto" then the terminal; `FORTUI_BACKEND=gui|tui|headle
 chooses. An explicit backend request must not silently fall back. The window,
 GPU and terminal layers are replaceable adapters rather than framework semantics.
 
+## C and Python
+
+`include/fortui.h` is the C interface: the same frame loop and widgets for C
+and the foreign-function interfaces of other languages, in one library that
+exports only these functions. `bindings/python/fortui` uses it through the
+standard library's `ctypes` alone.
+
+```sh
+make shared         # build/capi/lib/libfortui.so
+make test-bindings  # the C interface and the Python package, headless
+cc -Iinclude bindings/c/demo.c -Lbuild/capi/lib -lfortui -o demo && ./demo tui
+FORTUI_LIB=build/capi/lib/libfortui.so PYTHONPATH=bindings/python \
+    python3 bindings/python/demo.py tui
+```
+
+```python
+import fortui as ui
+
+with ui.app("auto", 900, 600, "Demo"):       # restores the terminal on errors
+    while not ui.should_close():
+        with ui.frame():
+            if ui.button("save", "Save"):
+                save()
+            changed, width = ui.slider("width", 1, 10, width)
+```
+
+Strings go in as NUL-terminated UTF-8 and are copied during the call; strings
+come out into a caller's buffer whose full length is returned, as with
+`snprintf`. Edited values pass by pointer. No callback runs from the library
+into the caller, so a binding holds no references across calls.
+
 ## Themes
 
 The theme decides colours, metrics, type scale and fonts; the theme painter
