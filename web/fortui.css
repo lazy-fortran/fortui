@@ -1,7 +1,7 @@
 /* Base styles of the fortui browser backend. Pages include this in <head>, so
-   a page rendered by the server is laid out before any script runs. Colours
-   and fonts belong to the page, except the attention tone and the themes an
-   application asks for (below). */
+   a page rendered by the server is laid out before any script runs. Without a
+   theme the default look below applies, at zero specificity, so every rule of
+   the page wins over it; the themes an application asks for replace it. */
 .fui-box { display: flex; box-sizing: border-box; min-width: 0; }
 .fui-col { flex-direction: column; align-items: flex-start; }
 .fui-row { flex-direction: row; align-items: flex-start; }
@@ -46,6 +46,44 @@ body.fui-app { margin: 0; height: var(--fui-visible-height, 100dvh); overflow: h
 /* Attention (UI_TONE_ATTENTION): a person's turn, amber for the colour scheme
    the page declares (color-scheme), light where it declares none. */
 .fui[data-tone="17"], .fui [data-t="17"] { color: #9a6700; color: light-dark(#9a6700, #d29922); }
+
+/* Default look: the browser's own controls in the system font and colours
+   (light or dark as the visitor prefers), spaced for touch where the pointer
+   is coarse. Canvases draw only what the application paints. */
+:where(.fui-root:not([data-theme])) {
+  font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  color-scheme: light dark; color: CanvasText; background: Canvas;
+  --fui-line: color-mix(in srgb, CanvasText 22%, transparent);
+  --fui-shade: color-mix(in srgb, CanvasText 6%, Canvas);
+  --fui-hover: color-mix(in srgb, CanvasText 10%, transparent);
+}
+:where(.fui-root:not([data-theme])) :where(canvas.fui) { display: block; }
+/* The menu bar scrolls sideways where its titles do not fit (phones). */
+:where(.fui-root:not([data-theme])) :where(.fui-box[data-look="fui-menubar"]) {
+  overflow-x: auto; scrollbar-width: none; max-width: 100%; gap: 2px; padding: 2px 4px;
+  background: var(--fui-shade); border-bottom: 1px solid var(--fui-line); }
+:where(.fui-root:not([data-theme])) :where(.fui-k15) {
+  flex-shrink: 0; padding: 4px 10px; border-radius: 6px; cursor: default;
+  -webkit-user-select: none; user-select: none; }
+:where(.fui-root:not([data-theme])) :where(.fui-k15:hover, .fui-k15[aria-expanded="true"]) {
+  background: var(--fui-hover); }
+:where(.fui-root:not([data-theme])) :where(button.fui) {
+  font: inherit; color: inherit; min-height: 32px; min-width: 32px; padding: 0 8px;
+  border: 1px solid var(--fui-line); border-radius: 6px; background: var(--fui-shade); }
+:where(.fui-root:not([data-theme])) :where(button.fui:hover:not(:disabled)) { background: var(--fui-hover); }
+:where(.fui-root:not([data-theme])) :where(button.fui:disabled) { opacity: 0.45; }
+:where(.fui-root:not([data-theme])) :where(input.fui, select.fui, textarea.fui, .fui-k14) {
+  font: inherit; color: inherit; min-height: 32px; padding: 2px 8px;
+  border: 1px solid var(--fui-line); border-radius: 6px; background: Field; }
+:where(.fui-root:not([data-theme])) :where(.fui-box.fui-row) { gap: 4px; }
+:where(.fui-root:not([data-theme])) :where(.fui-popup, .fui-box[data-look="fui-menu"]) {
+  background: Canvas; border: 1px solid var(--fui-line); border-radius: 8px; padding: 4px;
+  box-shadow: 0 6px 24px color-mix(in srgb, CanvasText 18%, transparent); }
+@media (pointer: coarse) {
+  :where(.fui-root:not([data-theme])) :where(button.fui, input.fui, select.fui, .fui-k14) {
+    min-height: 40px; min-width: 40px; }
+  :where(.fui-root:not([data-theme])) :where(.fui-k15) { padding: 8px 12px; }
+}
 
 /* Themes an application asks for (ui_init theme=): data-theme on the root.
    Without one the page keeps its own look. Fonts come from the visitor's system. */

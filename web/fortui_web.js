@@ -466,7 +466,52 @@ addToLibrary({
         }
       }
     },
-    drawCanvas: function (el, view, layers, texts) {
+    // The fonts in the program's file system (/usr/share/fonts), registered
+    // once under the family, weight and style of their name tables, so canvas
+    // text finds the families the program names.
+    fonts: function () {
+      if (FUI.fontsDone || typeof FS === 'undefined') return;
+      FUI.fontsDone = true;
+      var walk = function (dir) {
+        var names; try { names = FS.readdir(dir); } catch (e) { return; }
+        names.forEach(function (n) {
+          if (n === '.' || n === '..') return;
+          var path = dir + '/' + n;
+          if (FS.isDir(FS.stat(path).mode)) { walk(path); return; }
+          if (!/\.(ttf|otf)$/i.test(n)) return;
+          var bytes = FS.readFile(path), names2 = FUI.fontNames(bytes);
+          if (!names2) return;
+          var sub = names2[1].toLowerCase();
+          var face = new FontFace(names2[0], bytes.slice().buffer, {
+            weight: /bold/.test(sub) ? 'bold' : 'normal', style: /italic|oblique/.test(sub) ? 'italic' : 'normal' });
+          face.load().then(function (f) { document.fonts.add(f); FUI.request(); }, function () {});
+        });
+      };
+      walk('/usr/share/fonts');
+    },
+    // Family (name 1) and subfamily (name 2) of a TrueType or OpenType font.
+    fontNames: function (b) {
+      var u16 = function (o) { return (b[o] << 8) | b[o + 1]; };
+      var u32 = function (o) { return ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0; };
+      var name = 0;
+      for (var t = 0; t < u16(4); t++) {
+        var r = 12 + 16 * t;
+        if (String.fromCharCode(b[r], b[r + 1], b[r + 2], b[r + 3]) === 'name') name = u32(r + 8);
+      }
+      if (!name) return null;
+      var count = u16(name + 2), strings = name + u16(name + 4), found = [null, null];
+      for (var i = 0; i < count; i++) {
+        var rec = name + 6 + 12 * i, platform = u16(rec), id = u16(rec + 6);
+        var len = u16(rec + 8), off = strings + u16(rec + 10);
+        if ((id !== 1 && id !== 2) || found[id - 1] !== null && platform !== 3) continue;
+        var s = '';
+        if (platform === 3 || platform === 0) for (var k = 0; k + 1 < len; k += 2) s += String.fromCharCode(u16(off + k));
+        else for (var k2 = 0; k2 < len; k2++) s += String.fromCharCode(b[off + k2]);
+        found[id - 1] = s;
+      }
+      return found[0] ? [found[0], found[1] || 'Regular'] : null;
+    },
+    drawCanvas: function (el, view, layers, texts, shapes) {
       // The bitmap has device pixels; the element keeps its logical size.
       var dpr = window.devicePixelRatio || 1, w = el._lw || 1, h = el._lh || 1;
       var ctx = el.getContext('2d'), zoom = +view[2], px = +view[3], py = +view[4], fill = +view[5];
@@ -478,6 +523,14 @@ addToLibrary({
       if (fill) { ctx.fillStyle = FUI.colour(fill); ctx.fillRect(0, 0, el.width, el.height); }
       ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * px, dpr * py);
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      shapes = shapes || [];
+      FUI.fonts();
+      // Rectangles under the layers: page backgrounds, shading, rules.
+      shapes.forEach(function (r) {
+        if (r[0] !== 'R') return;
+        ctx.fillStyle = FUI.colour(+r[6]);
+        ctx.fillRect(+r[2], +r[3], Math.max(+r[4], 1 / zoom), Math.max(+r[5], 1 / zoom));
+      });
       el._images = el._images || new Map();
       var used = new Set();
       for (var i = 0; i < layers.length; i++) {
@@ -552,6 +605,35 @@ addToLibrary({
         }
       }
       el._images.forEach(function (_, key) { if (!used.has(key)) el._images.delete(key); });
+      // Paths (even-odd fills, strokes), then runs of text, over the layers.
+      shapes.forEach(function (p) {
+        if (p[0] !== 'P') return;
+        var c = p[6].split(',').map(Number), path = new Path2D();
+        for (var k = 0; k + 1 < c.length; k += 2) (k ? path.lineTo : path.moveTo).call(path, c[k], c[k + 1]);
+        if (p[2] === '1') path.closePath();
+        var fill = +p[3], stroke = +p[4];
+        if (((fill >>> 24) & 255) && c.length >= 6) { ctx.fillStyle = FUI.colour(fill); ctx.fill(path, 'evenodd'); }
+        if ((stroke >>> 24) & 255) {
+          ctx.strokeStyle = FUI.colour(stroke); ctx.lineWidth = Math.max(+p[5], 1 / zoom); ctx.stroke(path);
+        }
+      });
+      shapes.forEach(function (r) {
+        if (r[0] !== 'X') return;
+        var size = +r[4], flags = +r[7], scale = +r[8] || 1, x = +r[2], y = +r[3];
+        if (size * zoom < 3) return;
+        ctx.font = (flags & 2 ? 'italic ' : '') + (flags & 1 ? 'bold ' : '') + size + 'px "' +
+          (r[6] || 'sans-serif') + '", sans-serif';
+        ctx.fillStyle = FUI.colour(+r[5]);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        var text = r[9] || '';
+        if (scale !== 1) { ctx.save(); ctx.translate(x, y); ctx.scale(scale, 1); ctx.fillText(text, 0, 0); ctx.restore(); }
+        else ctx.fillText(text, x, y);
+        if (flags & 12) {
+          var w = ctx.measureText(text).width * scale, t = Math.max(1 / zoom, size / 16);
+          if (flags & 4) ctx.fillRect(x, y + Math.max(1 / zoom, 0.12 * size), w, t);
+          if (flags & 8) ctx.fillRect(x, y - 0.28 * size, w, t);
+        }
+      });
       // Labels at a fixed size, centred below their world point.
       if (texts && texts.length) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1017,7 +1099,7 @@ addToLibrary({
   fortui_web_present__deps: ['$FUI'],
   fortui_web_present: function (ptr, n) {
     var records = UTF8ToString(ptr, n).split('\x1e');
-    var boxes = [null], nodes = [], anon = {}, views = [], layers = [], texts = [], nodeEls = [];
+    var boxes = [null], nodes = [], anon = {}, views = [], layers = [], texts = [], shapes = [], nodeEls = [];
     for (var i = 0; i < records.length; i++) {
       if (records[i] === '') continue;
       var f = records[i].split('\x1f');
@@ -1025,6 +1107,7 @@ addToLibrary({
       else if (f[0] === 'V') views.push(f);
       else if (f[0] === 'L') layers.push(f);
       else if (f[0] === 'T') texts.push(f);
+      else if (f[0] === 'R' || f[0] === 'P' || f[0] === 'X') shapes.push(f);
       else nodes.push(f);
     }
     var seen = new Set(), children = boxes.map(function () { return []; });
@@ -1069,7 +1152,8 @@ addToLibrary({
     for (var v = 0; v < views.length; v++) {
       var cel = nodeEls[+views[v][1]];
       if (cel && cel.getContext) FUI.drawCanvas(cel, views[v], layers.filter(function (l) { return l[1] === views[v][1]; }),
-        texts.filter(function (t) { return t[1] === views[v][1]; }));
+        texts.filter(function (t) { return t[1] === views[v][1]; }),
+        shapes.filter(function (t) { return t[1] === views[v][1]; }));
     }
     var focus = FUI.toFocus, reveal = FUI.toReveal;
     FUI.toFocus = FUI.toReveal = null;

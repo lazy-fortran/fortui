@@ -475,6 +475,32 @@ contains
                         end select
                     end associate
                 end do
+                ! 'R': rectangles; 'P': paths (closed, fill, stroke, width,
+                ! then x,y pairs); 'X': runs (baseline, size, colour, family,
+                ! bold 1, italic 2, underline 4, strike 8, width scale, text).
+                do j = n%rect_first, n%rect_first + n%rect_count - 1
+                    associate (r => frame%rects(j))
+                        call add('R'//US//ui_str(i)//US//ui_str(r%x, 2)//US//ui_str(r%y, 2)//US// &
+                            ui_str(r%w, 2)//US//ui_str(r%h, 2)//US//ui_str(r%rgba)//RS)
+                    end associate
+                end do
+                do j = n%path_first, n%path_first + n%path_count - 1
+                    associate (p => frame%paths(j))
+                        call add('P'//US//ui_str(i)//US//ui_str(merge(1, 0, p%closed))//US// &
+                            ui_str(p%fill)//US//ui_str(p%stroke)//US//ui_str(p%width, 2)//US// &
+                            points(frame, p%first, p%count)//RS)
+                    end associate
+                end do
+                do j = n%run_first, n%run_first + n%run_count - 1
+                    associate (r => frame%runs(j))
+                        if (r%glyph /= 0 .or. .not. allocated(r%text)) cycle
+                        call add('X'//US//ui_str(i)//US//ui_str(r%x, 2)//US//ui_str(r%y, 2)//US// &
+                            ui_str(r%size, 2)//US//ui_str(r%rgba)//US//clean(trim(r%family))//US// &
+                            ui_str(merge(1, 0, r%bold) + merge(2, 0, r%italic) + &
+                            merge(4, 0, r%underline) + merge(8, 0, r%strike))//US// &
+                            ui_str(r%scale, 3)//US//clean(r%text)//RS)
+                    end associate
+                end do
                 ! 'T': labels, centred below their world point at a fixed size.
                 do j = n%label_first, n%label_first + n%label_count - 1
                     associate (lab => frame%labels(j))
@@ -484,6 +510,19 @@ contains
                 end do
             end associate
         end subroutine canvas_records
+
+        function points(frame, first, count) result(s)
+            !! Path points as x,y,x,y in world units.
+            type(ui_frame_t), intent(in) :: frame
+            integer, intent(in) :: first, count
+            character(len=:), allocatable :: s
+            integer :: k
+            s = ""
+            do k = first, first + count - 1
+                if (k > first) s = s//","
+                s = s//ui_str(frame%path_xy(1, k), 2)//","//ui_str(frame%path_xy(2, k), 2)
+            end do
+        end function points
 
         integer function vertices(slot)
             !! Positions in a vertex layer (x, y pairs).
