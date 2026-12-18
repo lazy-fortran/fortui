@@ -765,7 +765,7 @@ contains
         character(len=:), allocatable :: full
         real :: aw, ah, wx, wy
         integer :: st
-        logical :: active
+        logical :: active, tapped
 
         ev = canvas_events_t()
         if (present(events)) events = ev
@@ -812,11 +812,15 @@ contains
                 wx, wy)
             ev%press_x = wx
             ev%press_y = wy
-            ev%pressed = inp%pointer_pressed .and. active
+            ! A press released before this frame was routed (a quick tap in a
+            ! slow frame) left this canvas activated instead of active.
+            tapped = inp%pointer_pressed .and. inp%pointer_released .and. &
+                trim(inp%activated_id) == full
+            ev%pressed = inp%pointer_pressed .and. (active .or. tapped)
             ev%captured = active .and. inp%pointer_down
             ev%dragging = ev%captured .and. inp%drag_exceeded
             ev%drag_started = ev%dragging .and. .not. s%dragging
-            ev%released = inp%pointer_released .and. s%captured
+            ev%released = inp%pointer_released .and. (s%captured .or. tapped)
             ev%drag_ended = s%dragging .and. .not. ev%dragging
             if (ev%captured) then
                 ev%drag_dx = inp%pointer_dx
