@@ -43,12 +43,13 @@ module fortui_http_client
 
 contains
 
-    subroutine http_request(method, url, response, body, content_type, timeout_ms)
+    subroutine http_request(method, url, response, body, content_type, timeout_ms, headers)
         !! Sends method to url with an optional body and waits for the whole
         !! answer, at most timeout_ms (default 30 s) per network step.
+        !! `headers`: further header lines "Name: value", each ended by CR LF.
         character(*), intent(in) :: method, url
         type(http_response_t), intent(out) :: response
-        character(*), intent(in), optional :: body, content_type
+        character(*), intent(in), optional :: body, content_type, headers
         integer, intent(in), optional :: timeout_ms
         type(http_url_t) :: u
         type(http_reader_t) :: r
@@ -74,12 +75,12 @@ contains
         end if
         if (present(body)) then
             if (present(content_type)) then
-                req = http_request_text(method, u, body, content_type, .false.)
+                req = http_request_text(method, u, body, content_type, .false., hdr())
             else
-                req = http_request_text(method, u, body, 'application/octet-stream', .false.)
+                req = http_request_text(method, u, body, 'application/octet-stream', .false., hdr())
             end if
         else
-            req = http_request_text(method, u, '', 'application/octet-stream', .false.)
+            req = http_request_text(method, u, '', 'application/octet-stream', .false., hdr())
         end if
         fd = net_open(u%host // c_null_char, int(u%port, c_int), ms)
         if (fd < 0) then
@@ -115,6 +116,12 @@ contains
         call move_alloc(r%body, response%body)
         response%location = r%location
         response%content_type = r%content_type
+    contains
+        function hdr() result(h)
+            character(:), allocatable :: h
+            h = ''
+            if (present(headers)) h = headers
+        end function hdr
     end subroutine http_request
 
     function itoa(n) result(s)

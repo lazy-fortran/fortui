@@ -208,7 +208,7 @@ contains
         character(:), allocatable :: req
         integer(c_long) :: k
         integer :: i
-        do i = 1, 16
+        do i = 1, 20
             cfd = c_accept(fd, c_null_ptr, c_null_ptr)
             if (cfd < 0) return
             req = ''
@@ -407,6 +407,9 @@ program test_net
     call http_request('GET', 'http://127.0.0.1:' // itoa(port) // '/len', resp)
     call check(resp%error == '' .and. resp%code == 200 .and. resp%body == 'hello', &
         'blocking: Content-Length answer')
+    call http_request('GET', 'http://127.0.0.1:' // itoa(port) // '/hdr', resp, &
+        headers='X-Test: hi' // achar(13) // achar(10))
+    call check(resp%code == 200 .and. resp%body == 'hi', 'blocking: request headers are sent')
     call http_request('POST', 'http://127.0.0.1:' // itoa(port) // '/chunk', resp, body='wxyz')
     call check(resp%code == 200 .and. resp%body == 'abcwxyz', 'blocking: chunked answer to a POST')
     call http_request('POST', 'http://127.0.0.1:' // itoa(port) // '/created', resp, &
