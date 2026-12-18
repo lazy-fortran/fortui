@@ -3,7 +3,7 @@ module fortui_frame
     use iso_fortran_env, only: int32, int64
     use fortui_layout, only: layout_box_t
     use fortui_theme, only: theme, FACE_STRONG, FACE_MONO, ROLE_LABEL, ROLE_COUNT
-    use fortui_text, only: text_line_t, TEXT_DEFAULT_SIZE, TEXT_STYLE_REGULAR, &
+    use fortui_text, only: text_line_t, text_cell, TEXT_DEFAULT_SIZE, TEXT_STYLE_REGULAR, &
         TEXT_STYLE_BOLD, TEXT_STYLE_MONO, text_hash
     implicit none
     private
@@ -34,6 +34,9 @@ module fortui_frame
     integer, parameter, public :: UI_MENU_ITEM = 15
     ! A line between groups of menu items.
     integer, parameter, public :: UI_SEPARATOR = 16
+    ! A titled frame around a group of controls (group_begin): text the title,
+    ! focused while the keyboard focus is inside.
+    integer, parameter, public :: UI_GROUP = 17
 
     integer, parameter, public :: LAYER_POINTS = 1
     integer, parameter, public :: LAYER_LINES = 2
@@ -278,7 +281,12 @@ contains
     ! hit regions) and renderers.
 
     real function ui_scroll_padding()
+        !! Space around scrolling content; none on a grid of character cells,
+        !! where a fraction of a cell would be drawn as a whole one.
+        real :: cw, ch
         ui_scroll_padding = theme%scroll_padding
+        call text_cell(cw, ch)
+        if (cw > 0.0) ui_scroll_padding = 0.0
     end function ui_scroll_padding
 
     real function ui_scrollbar_width()

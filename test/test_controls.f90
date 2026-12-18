@@ -13,7 +13,7 @@ program test_controls
     character(len=8) :: view_id = 'view'
     integer :: fails = 0, stat, lines, k, pick, seg, chosen, first, last, page_clicks
     logical :: stick, show_modal = .false.
-    real :: x, y, w, h, y_before, vx, vy, vw, vh
+    real :: x, y, w, h, y_before, vx, vy, vw, vh, gx, gy, gw, gh
     character(len=12) :: options(3), cols(2), cells(2, 5)
     type(grid_state_t) :: grid
     real, allocatable :: xy(:, :)
@@ -181,6 +181,20 @@ program test_controls
     call long_list_frame()
     call check(ui_node_scroll('long', y, h, n) .and. y > 100.0, &
         'a list scrolls to a selection the application moved')
+
+    ! --- titled groups ----------------------------------------------------------------------
+    call ui_frame_begin()
+    call group_begin('panel', 'Files', height=150.0)
+    if (list_box('items', [character(8) :: 'a', 'b'], pick)) continue
+    call group_end()
+    call text('after', id='after')
+    call ui_present()
+    call check(ui_node_rect('panel', gx, gy, gw, gh) .and. abs(gh - 150.0) < 0.5, &
+        'a group is as tall as asked')
+    call check(ui_node_rect('panel/items', x, y, w, h) .and. x > gx .and. y > gy + 8.0 .and. &
+        x + w < gx + gw .and. y + h < gy + gh, 'what it holds lies inside its frame and below its title')
+    call check(ui_node_rect('after', x, y, w, h) .and. y >= gy + gh - 0.5 .and. &
+        y < gy + gh + 20.0, 'what follows the group starts right below it')
 
     ! --- focus query ------------------------------------------------------------------------
     call ui_frame_begin()
