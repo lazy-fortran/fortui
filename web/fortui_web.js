@@ -774,6 +774,7 @@ addToLibrary({
       el.classList.toggle('fui-scroll', kind === 6);
       el.classList.toggle('fui-popup', kind === 7);
       el.classList.toggle('fui-toasts', kind === 8);
+      el.classList.toggle('fui-overlay', kind === 9);
       if (kind === 6) {
         s.height = b[11] + 'px';
         s.setProperty('--fui-before', (+b[12] || 0) + 'px');
