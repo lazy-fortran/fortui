@@ -866,6 +866,16 @@ addToLibrary({
         if (el._atEnd === undefined) el._atEnd = true;
       }
       if (kind === 7) { el.setAttribute('role', 'menu'); FUI.popups.push(el); }
+      // Floats of the root (an overlay, a bubble or menu the application
+      // places) stand where fortui's layout puts them, as its canvases do;
+      // popups inside a container open below their owner.
+      if ((kind === 7 || kind === 9) && +b[2] === 0 && b[16] !== undefined) {
+        if (getComputedStyle(FUI.root).position === 'static') FUI.root.style.position = 'relative';
+        s.position = 'absolute'; s.left = b[16] + 'px'; s.top = b[17] + 'px';
+        s.right = s.bottom = 'auto'; s.minWidth = '0';
+      } else if (s.left) {
+        s.position = s.left = s.top = s.right = s.bottom = s.minWidth = '';
+      }
       else if (el.getAttribute('role') === 'menu') el.removeAttribute('role');
       if (kind === 8) el.setAttribute('role', 'status');
       else if (el.getAttribute('role') === 'status') el.removeAttribute('role');
