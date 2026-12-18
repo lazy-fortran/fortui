@@ -30,11 +30,14 @@ test-term:
 CAPI = build/capi
 shared:
 	$(FPM) install --profile release --prefix $(CAPI) > /dev/null
-	{ echo '{ global:'; grep -o 'fortui_[a-z0-9_]*(' include/fortui.h | sed 's/($$/;/'; \
-	  echo 'local: *; };'; } > $(CAPI)/fortui.map
+	grep -o 'fortui_[a-z0-9_]*(' include/fortui.h | tr -d '(' | sort -u > $(CAPI)/declared
+	{ echo '{ global:'; sed 's/$$/;/' $(CAPI)/declared; echo 'local: *; };'; } > $(CAPI)/fortui.map
 	cd $(CAPI) && ar x lib/libfortui.a src_fortui_capi.f90.o
 	$(FC) -shared -o $(CAPI)/lib/libfortui.so -Wl,--version-script=$(CAPI)/fortui.map \
 		$(CAPI)/src_fortui_capi.f90.o $(CAPI)/lib/libfortui.a -lpthread
+	nm -D --defined-only $(CAPI)/lib/libfortui.so | awk '{print $$3}' | sort > $(CAPI)/exported
+	diff $(CAPI)/declared $(CAPI)/exported || { ls -l $(CAPI)/lib $(CAPI)/*.o; \
+		echo 'libfortui.so must export exactly the functions of fortui.h'; exit 1; }
 
 test-bindings: shared
 	$(CC) -std=c99 -Wall -Wextra -Werror -pedantic -Iinclude bindings/c/test_capi.c \
