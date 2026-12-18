@@ -92,6 +92,7 @@ _SIGNATURES = {
     "reveal": (None, [_P, c_int32]),
     "clipboard_set": (None, [_P]),
     "clipboard_text": (c_size_t, [c_void_p, c_size_t]),
+    "run_external": (_I, [c_void_p, _I, _P]),
     "test_key": (None, [_I]),
     "test_press": (None, [_I, _I, _I]),
     "test_text": (None, [_P]),
@@ -417,6 +418,13 @@ def clipboard_set(value):
 
 def clipboard_text():
     return _string_result(_lib.fortui_clipboard_text)
+
+
+def run_external(args, cwd=None):
+    """Run a program on the terminal and wait (an editor): the terminal is
+    handed over meanwhile. Its exit code, 127 when it could not start."""
+    p, _keep = _strings(args)
+    return _lib.fortui_run_external(p, len(args), _s(cwd))
 
 
 class testing:
