@@ -56,6 +56,7 @@ module fortui_web
         procedure :: hand_over => web_hand_over
         procedure :: offer_file => web_offer_file
         procedure :: clipboard_set => web_clipboard_set
+        procedure :: set_fullscreen => web_set_fullscreen
         procedure :: network => web_network
         procedure :: locale => web_locale
         procedure :: url_param => web_url_param
@@ -216,6 +217,20 @@ contains
         if (.not. self%active) return
         call js_copy(text, int(len(text), c_int))
     end subroutine web_clipboard_set
+
+    subroutine web_set_fullscreen(self, on)
+        !! The page's full screen; browsers grant it only during a click or key.
+        class(web_backend_t), intent(inout) :: self
+        logical, intent(in) :: on
+        interface
+            subroutine js_fullscreen(on) bind(C, name="fortui_web_fullscreen")
+                import :: c_int
+                integer(c_int), value :: on
+            end subroutine js_fullscreen
+        end interface
+        if (.not. self%active) return
+        call js_fullscreen(merge(1_c_int, 0_c_int, on))
+    end subroutine web_set_fullscreen
 
     subroutine web_set_url_param(self, name, value, push)
         !! The page's address with the parameter changed (history.replaceState,

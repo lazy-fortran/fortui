@@ -38,7 +38,7 @@ module fortui_gui
     use fortui_error, only: report_error
     use fortwin, only: window_t, win_event_t, win_open, win_close, win_next_event, win_wait, &
         win_wake, win_set_title, win_set_size, win_set_visible, win_set_background, &
-        win_maximize, win_set_cursor, &
+        win_maximize, win_set_fullscreen, win_set_cursor, &
         win_clipboard_set, win_clipboard_get, win_primary_set, win_primary_get, win_flush, &
         win_mods_down, win_time, win_native_handle, WIN_EV_CLOSE, WIN_EV_RESIZE, WIN_EV_EXPOSE, WIN_EV_MOTION, &
         WIN_EV_BUTTON_DOWN, WIN_EV_BUTTON_UP, WIN_EV_WHEEL, WIN_EV_PINCH, WIN_EV_KEY_DOWN, WIN_EV_TEXT, &
@@ -178,6 +178,7 @@ module fortui_gui
         procedure :: set_window_size => gb_set_window_size
         procedure :: set_window_visible => gb_set_window_visible
         procedure :: maximize_window => gb_maximize_window
+        procedure :: set_fullscreen => gb_set_fullscreen
         procedure :: open_url => gb_open_url
         procedure :: pop_open_file => gb_pop_open_file
         procedure :: primary_set => gb_primary_set
@@ -521,6 +522,13 @@ contains
         if (.not. self%active .or. self%offscreen) return
         call win_maximize(self%win)
     end subroutine gb_maximize_window
+
+    subroutine gb_set_fullscreen(self, on)
+        class(gui_backend_t), intent(inout) :: self
+        logical, intent(in) :: on
+        if (.not. self%active .or. self%offscreen) return
+        call win_set_fullscreen(self%win, on)
+    end subroutine gb_set_fullscreen
 
     subroutine gb_open_url(self, url)
         !! The desktop's handler (open on macOS, xdg-open elsewhere), not waited for.

@@ -44,7 +44,7 @@ module fortui_core
     public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale, ui_set_cursor
     public :: ui_time, ui_wake_after
     public :: ui_clipboard_set, ui_clipboard_text, ui_clipboard_html, ui_set_title, ui_waker, ui_set_window_margin
-    public :: ui_set_window_size, ui_set_window_visible, ui_maximize_window, ui_open_url, ui_offer_file
+    public :: ui_set_window_size, ui_set_window_visible, ui_maximize_window, ui_set_fullscreen, ui_open_url, ui_offer_file
     public :: ui_pop_open_file
     public :: ui_set_window_background
     public :: ui_primary_set, ui_primary_text
@@ -795,6 +795,16 @@ contains
         if (.not. associated(ctx)) return
         if (ctx%initialized) call ctx%backend%maximize_window()
     end subroutine ui_maximize_window
+
+    subroutine ui_set_fullscreen(on)
+        !! The window over the whole screen, without frame and panels (a
+        !! presentation), or back to its place.
+        logical, intent(in) :: on
+        type(fortui_context_t), pointer :: ctx
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        if (ctx%initialized) call ctx%backend%set_fullscreen(on)
+    end subroutine ui_set_fullscreen
 
     subroutine ui_set_window_visible(visible)
         !! Show (and raise) or hide the window.
