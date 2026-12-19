@@ -1112,8 +1112,6 @@ contains
         integer :: ignored
 
         ignored = ctx%current_frame%append_layer(ctx%canvas%ref(slot))
-        ctx%current_frame%layers(ignored)%rects_before = ctx%current_frame%rect_count
-        ctx%current_frame%layers(ignored)%paths_before = ctx%current_frame%path_count
         associate(node => ctx%current_frame%nodes(ctx%canvas_node))
             node%layer_count = node%layer_count + 1
         end associate
@@ -1332,8 +1330,7 @@ contains
 
     subroutine canvas_rect(x, y, width, height, rgba)
         !! A filled rectangle in world coordinates, drawn in order with the
-        !! canvas's paths and layers, under its runs (backgrounds, shading,
-        !! rules).
+        !! canvas's other parts (backgrounds, shading, rules).
         real, intent(in) :: x, y, width, height
         integer(int32), intent(in) :: rgba
         type(fortui_context_t), pointer :: ctx
@@ -1349,8 +1346,7 @@ contains
         !! A polygon (closed, the default) or polyline through the points
         !! xy(:, k) in world coordinates, filled by the even-odd rule and
         !! stroked `width` world units wide; an alpha of 0 leaves the fill or
-        !! the stroke out. Drawn in order with the canvas's rectangles and
-        !! layers, under its runs.
+        !! the stroke out. Drawn in order with the canvas's other parts.
         real, intent(in) :: xy(:, :)
         integer(int32), intent(in) :: fill, stroke
         real, intent(in), optional :: width

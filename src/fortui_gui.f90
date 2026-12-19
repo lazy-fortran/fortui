@@ -1050,29 +1050,37 @@ contains
         width = (real(pen26) / 64.0) * ratio * sx
     end subroutine add_glyphs
 
-    subroutine record_until(self, frame, node, ox, oy, z, rects, paths, r_done, p_done)
-        !! A canvas's rectangles and paths up to the frame's rects-th and
-        !! paths-th, each path over the rectangles submitted before it;
-        !! r_done and p_done the last ones recorded.
+    subroutine record_until(self, frame, node, ox, oy, z, zooming, upto, r_done, p_done, u_done)
+        !! A canvas's rectangles, paths and runs that came before part `upto`
+        !! (its seq), in the order they came; r_done, p_done and u_done the
+        !! last ones recorded.
         type(gui_backend_t), intent(inout) :: self
         type(ui_frame_t), intent(in) :: frame
         type(ui_node_t), intent(in) :: node
         real, intent(in) :: ox, oy, z
-        integer, intent(in) :: rects, paths
-        integer, intent(inout) :: r_done, p_done
-        integer :: r_last, p_last, upto
-        r_last = node%rect_first + node%rect_count - 1
-        p_last = node%path_first + node%path_count - 1
-        do while (p_done < min(paths, p_last))
-            upto = min(frame%paths(p_done + 1)%rects_before, r_last)
-            if (upto > r_done) call record_rects(self, frame, r_done + 1, upto, ox, oy, z)
-            r_done = max(r_done, upto)
-            call record_paths(self, frame, p_done + 1, p_done + 1, ox, oy, z)
-            p_done = p_done + 1
+        logical, intent(in) :: zooming
+        integer, intent(in) :: upto
+        integer, intent(inout) :: r_done, p_done, u_done
+        integer :: r_seq, p_seq, u_seq
+        do
+            r_seq = huge(1)
+            p_seq = huge(1)
+            u_seq = huge(1)
+            if (r_done < node%rect_first + node%rect_count - 1) r_seq = frame%rects(r_done + 1)%seq
+            if (p_done < node%path_first + node%path_count - 1) p_seq = frame%paths(p_done + 1)%seq
+            if (u_done < node%run_first + node%run_count - 1) u_seq = frame%runs(u_done + 1)%seq
+            if (min(r_seq, p_seq, u_seq) >= upto) exit
+            if (r_seq < p_seq .and. r_seq < u_seq) then
+                r_done = r_done + 1
+                call record_rects(self, frame, r_done, r_done, ox, oy, z)
+            else if (p_seq < u_seq) then
+                p_done = p_done + 1
+                call record_paths(self, frame, p_done, p_done, ox, oy, z)
+            else
+                u_done = u_done + 1
+                call record_runs(self, frame, u_done, u_done, ox, oy, z, zooming)
+            end if
         end do
-        upto = min(rects, r_last)
-        if (upto > r_done) call record_rects(self, frame, r_done + 1, upto, ox, oy, z)
-        r_done = max(r_done, upto)
     end subroutine record_until
 
     subroutine record_rects(self, frame, first, last, ox, oy, z)
@@ -1165,23 +1173,30 @@ contains
         end do
     end subroutine sort_reals
 
-    subroutine record_runs(self, frame, node, ox, oy, z)
-        !! A canvas's runs at zoom z (pixels per world unit).
+    logical function run_zooming(self, z) result(zooming)
+        !! Whether the canvas's zoom z is still changing (runs then take the
+        !! nearest cached size).
         type(gui_backend_t), intent(inout) :: self
-        type(ui_frame_t), intent(in) :: frame
-        type(ui_node_t), intent(in) :: node
-        real, intent(in) :: ox, oy, z
-        integer :: j, slot
-        real :: c(4), width, thick, exact_px, base_f
+        real, intent(in) :: z
         double precision :: now
-        logical :: zooming
         now = real(win_time(), kind(1.0d0))
         if (self%last_run_z > 0.0 .and. abs(z - self%last_run_z) > 1.0e-4 * max(1.0, z)) then
             self%zoom_settled_at = now + 0.12d0
         end if
         self%last_run_z = z
         zooming = self%zoom_settled_at > 0d0 .and. now < self%zoom_settled_at
-        do j = node%run_first, node%run_first + node%run_count - 1
+    end function run_zooming
+
+    subroutine record_runs(self, frame, first, last, ox, oy, z, zooming)
+        !! The frame's runs first to last at zoom z (pixels per world unit).
+        type(gui_backend_t), intent(inout) :: self
+        type(ui_frame_t), intent(in) :: frame
+        integer, intent(in) :: first, last
+        real, intent(in) :: ox, oy, z
+        logical, intent(in) :: zooming
+        integer :: j, slot
+        real :: c(4), width, thick, exact_px, base_f
+        do j = first, last
             associate (r => frame%runs(j))
                 exact_px = r%size * z
                 if (exact_px < 3.0) cycle
@@ -1866,18 +1881,18 @@ contains
     end subroutine free_layer
 
     subroutine record_canvas(self, frame, store, index, x, y, w, h, fill)
-        !! A canvas: fill, its rectangles, paths and layers in the order they
-        !! came (images as textured quads, points and lines from their
-        !! retained buffers), its runs, then its labels.
+        !! A canvas: fill, its rectangles, paths, runs and layers in the
+        !! order they came (images as textured quads, points and lines from
+        !! their retained buffers), then its labels.
         type(gui_backend_t), intent(inout) :: self
         type(ui_frame_t), intent(in) :: frame
         type(canvas_store_t), intent(in), target :: store
         integer, intent(in) :: index
         real, intent(in) :: x, y, w, h
         integer(int32), intent(in) :: fill
-        integer :: j, saved(4), r_done, p_done
+        integer :: j, saved(4), r_done, p_done, u_done
         real :: c(4), z, ox, oy, sx, sy, sw, sh
-        logical :: fresh, attributes, indices, upload
+        logical :: fresh, attributes, indices, upload, zooming
         saved = self%clip
         self%clip = intersect(self%clip, [nint(x), nint(y), nint(w), nint(h)])
         if (fill /= 0) then
@@ -1888,12 +1903,14 @@ contains
             z = node%canvas_view%zoom * self%scale
             ox = (node%x + node%canvas_view%pan_x) * self%scale
             oy = (node%y + node%canvas_view%pan_y) * self%scale
-            ! rectangles, paths and layers in the order they came
+            ! rectangles, paths, runs and layers in the order they came
+            zooming = run_zooming(self, z)
             r_done = node%rect_first - 1
             p_done = node%path_first - 1
+            u_done = node%run_first - 1
             do j = node%layer_first, node%layer_first + node%layer_count - 1
-                call record_until(self, frame, node, ox, oy, z, frame%layers(j)%rects_before, &
-                    frame%layers(j)%paths_before, r_done, p_done)
+                call record_until(self, frame, node, ox, oy, z, zooming, frame%layers(j)%seq, r_done, &
+                    p_done, u_done)
                 associate (ref => frame%layers(j))
                     if (ref%kind == LAYER_SPRITES) then
                         call record_sprites(self, store, store%layers(ref%slot), ox, oy, z)
@@ -1932,8 +1949,7 @@ contains
                     end if
                 end associate
             end do
-            call record_until(self, frame, node, ox, oy, z, huge(1), huge(1), r_done, p_done)
-            call record_runs(self, frame, node, ox, oy, z)
+            call record_until(self, frame, node, ox, oy, z, zooming, huge(1), r_done, p_done, u_done)
             do j = node%label_first, node%label_first + node%label_count - 1
                 associate (lab => frame%labels(j))
                     call add_label(self, lab%text, ox + lab%x * z, oy + lab%y * z, lab%size, &
