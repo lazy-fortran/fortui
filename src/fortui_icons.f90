@@ -12,7 +12,7 @@ module fortui_icons
     public :: icon_path, icon_svg, icon_polylines, icon_glyph, icon_names, icon_known
 
     ! Names, each with its path and the character terminals show.
-    integer, parameter :: N_ICONS = 91
+    integer, parameter :: N_ICONS = 92
     character(len=*), parameter :: NAMES(N_ICONS) = [character(len=26) :: &
         'object-select', 'window-close', 'list-add', 'list-remove', 'pan-down', 'pan-up', &
         'pan-start', 'pan-end', 'edit-find', 'open-menu', 'view-more', 'view-filter', 'go-up', &
@@ -32,14 +32,14 @@ module fortui_icons
         'object-flip-horizontal', 'object-flip-vertical', 'edit-select-all', 'go-top', 'go-bottom', &
         'media-playback-start', 'transform-move', 'select-rectangular', 'select-ellipse', &
         'select-lasso', 'select-magic-wand', 'image-crop', 'color-picker', 'object-straighten', &
-        'view-statistics', 'image-resize', 'image-sharpen', 'color-management', 'help-about']
+        'view-statistics', 'image-resize', 'image-sharpen', 'color-management', 'help-about', 'edit-clear']
     character(len=*), parameter :: GLYPHS(N_ICONS) = [character(len=4) :: &
         '✓', '✕', '+', '−', '▾', '▴', '‹', '›', '⌕', '≡', '⋯', '⏷', '↑', '↓', '←', '→', '↶', '↷', &
         'ⓘ', '⚠', '⊗', '➤', '✎', '⌫', '◉', '⚿', '☺', '☻', '✉', '◍', '⑂', '⑃', '⟳', '⌦', '⚙', '⌂', &
         '★', '◫', '⛩', '文', '▤', '⎙', '⌸', 'B', 'I', 'U', '⇤', '⇹', '⇥', '☰', '•', '#', '⇥', '⇤', &
         '▣', '▦', '⊕', '⊖', '⇪', '⤓', '✂', '⎘', '⎗', '·', '▣', '✓', '✕', '⛶', '1', '⎙', '↺', '↻', &
         '⇋', '⇵', '⬚', '⤒', '⤓', '▶', '✥', '⬚', '◌', '➰', '⚚', '⌗', '⚲', '⦣', '▥', '⤡', '◭', '◐', &
-        'ⓘ']
+        'ⓘ', '⌧']
 
 contains
 
@@ -213,6 +213,9 @@ contains
         case ('image-resize'); path = 'M3 9 L3 3 L9 3 M3 3 L10 10 M21 15 L21 21 L15 21 M21 21 L14 14'
         case ('image-sharpen'); path = 'M12 3 L21 20 L3 20 Z M12 3 L12 20'
         case ('color-management'); path = 'O12 12 9 M12 3 L12 21 M12 7 L16 7 M12 11 L20 11 M12 15 L19 15'
+        case ('edit-clear')
+            path = 'M4 4 L7 4 M10 4 L14 4 M17 4 L20 4 L20 7 M20 10 L20 14 M20 17 L20 20 L17 20 M14 20 ' // &
+                'L10 20 M7 20 L4 20 L4 17 M4 14 L4 10 M4 7 L4 4 M9 9 L15 15 M15 9 L9 15'
         case default; path = ''
         end select
     end function icon_path

@@ -11,6 +11,7 @@ module fortui_file_dialog
     use fortui_frame, only: UI_TITLE, UI_CAPTION, UI_HEADING, UI_TONE_NEGATIVE, UI_FILL, &
         UI_EMPHASIS_PRIMARY, ui_control_height
     use fortui_input, only: input_host_value
+    use fortui_menus, only: tool_button
     use fortui_text, only: text_line_height, ui_str
     implicit none
     private
@@ -145,17 +146,23 @@ contains
         end select
         call ui_request_frame()
     end subroutine
-    subroutine file_open_button(id, label, d, title, initial, extensions, width)
+    subroutine file_open_button(id, label, d, title, initial, extensions, width, icon)
+        !! A button that opens the file chooser (in a browser the page's);
+        !! poll `d` for the result. With `icon`, a tool button of a toolbar.
         character(*), intent(in) :: id, label
         type(file_dialog_t), intent(inout) :: d
-        character(*), intent(in), optional :: title, initial, extensions
+        character(*), intent(in), optional :: title, initial, extensions, icon
         real, intent(in), optional :: width
         type(fortui_context_t), pointer :: ctx
         character(:), allocatable :: picked, msg
         integer :: k, u, ios
         logical :: clicked
         call file_dialog_poll(d)
-        clicked = button(id, label, width=width)
+        if (present(icon)) then
+            clicked = tool_button(id, label, icon)
+        else
+            clicked = button(id, label, width=width)
+        end if
         ctx => get_default_context()
         if (.not. associated(ctx)) return
         k = ctx%current_frame%count
@@ -186,14 +193,21 @@ contains
             call file_dialog_open(d, title, initial, extensions)
         end if
     end subroutine
-    subroutine folder_open_button(id, label, d, title, initial, width)
+    subroutine folder_open_button(id, label, d, title, initial, width, icon)
         !! A button that opens the folder chooser; poll `d` for the result.
+        !! With `icon`, a tool button of a toolbar.
         character(*), intent(in) :: id, label
         type(file_dialog_t), intent(inout) :: d
-        character(*), intent(in), optional :: title, initial
+        character(*), intent(in), optional :: title, initial, icon
         real, intent(in), optional :: width
+        logical :: clicked
         call file_dialog_poll(d)
-        if (button(id, label, width=width)) call folder_dialog_open(d, title, initial)
+        if (present(icon)) then
+            clicked = tool_button(id, label, icon)
+        else
+            clicked = button(id, label, width=width)
+        end if
+        if (clicked) call folder_dialog_open(d, title, initial)
     end subroutine
     subroutine navigate(d, folder)
         type(file_dialog_t), intent(inout) :: d

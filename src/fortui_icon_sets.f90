@@ -48,7 +48,7 @@ contains
         s%theme = 'FluentSystemIcons'
         s%repo = 'microsoft/fluentui-system-icons'
         s%commit = 'acc9fdaa5aa29883ff9acf9b5c944c18d2eb7331'
-        s%sha256 = '9d9f692d386295930f84db949b5584529a94a76cd0c380d27737fea7b6571a93'
+        s%sha256 = '10fc09dc7dc3ccc79bb0280428294d0bfe8b7a827b88ffea2a0f68c959d973dc'
         s%licence = 'MIT'
         s%licence_path = 'LICENSE'
         s%scalable = .true.
@@ -234,7 +234,9 @@ contains
             f('image-sharpen', 20, '20x20/actions', &
             'assets/Sparkle/SVG/ic_fluent_sparkle_20_regular.svg'), &
             f('color-management', 20, '20x20/actions', &
-            'assets/Color/SVG/ic_fluent_color_20_regular.svg')]
+            'assets/Color/SVG/ic_fluent_color_20_regular.svg'), &
+            f('edit-clear', 20, '20x20/actions', &
+            'assets/Select All Off/SVG/ic_fluent_select_all_off_20_regular.svg')]
     end function fluent
 
     function chicago95() result(s)
@@ -242,7 +244,7 @@ contains
         s%theme = 'Chicago95'
         s%repo = 'grassmunk/Chicago95'
         s%commit = '5da19b8b1e2a886ebf6628403023d5fac3acc3ee'
-        s%sha256 = '2c46838c2314c0cd7c75bb6a235dccbc941ead7f77a28ded0c0ac4dd6412ef66'
+        s%sha256 = '0fe1b81b945498f0958502aa9775ec87836b70e3ae71f97b09e14f09ebdd34ac'
         s%licence = 'GPL-3.0+/MIT'
         s%licence_path = 'README.md'
         s%files = [ &
@@ -555,7 +557,12 @@ contains
             f('help-about', 22, 'actions/22', 'Icons/Chicago95/actions/22/help-about.png'), &
             f('help-about', 24, 'actions/24', 'Icons/Chicago95/actions/24/help-about.png'), &
             f('help-about', 32, 'actions/32', 'Icons/Chicago95/actions/32/help-about.png'), &
-            f('help-about', 48, 'actions/48', 'Icons/Chicago95/actions/48/help-about.png')]
+            f('help-about', 48, 'actions/48', 'Icons/Chicago95/actions/48/help-about.png'), &
+            f('edit-clear', 16, 'actions/16', 'Icons/Chicago95/actions/16/edit-clear.png'), &
+            f('edit-clear', 22, 'actions/22', 'Icons/Chicago95/actions/22/edit-clear.png'), &
+            f('edit-clear', 24, 'actions/24', 'Icons/Chicago95/actions/24/edit-clear.png'), &
+            f('edit-clear', 32, 'actions/32', 'Icons/Chicago95/actions/32/edit-clear.png'), &
+            f('edit-clear', 48, 'actions/48', 'Icons/Chicago95/actions/48/edit-clear.png')]
     end function chicago95
 
     function f(name, size, folder, path) result(file)

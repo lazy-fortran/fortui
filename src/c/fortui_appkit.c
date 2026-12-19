@@ -568,7 +568,7 @@ static id symbol(const char *name) {
         {"object-rotate-right", "rotate.right"},
         {"object-flip-horizontal", "arrow.left.and.right.righttriangle.left.righttriangle.right"},
         {"object-flip-vertical", "arrow.up.and.down.righttriangle.up.righttriangle.down"},
-        {"edit-select-all", "selection.pin.in.out"}, {"media-playback-start", "play"},
+        {"edit-select-all", "selection.pin.in.out"}, {"edit-clear", "xmark.square"}, {"media-playback-start", "play"},
         {"transform-move", "arrow.up.and.down.and.arrow.left.and.right"},
         {"select-rectangular", "rectangle.dashed"}, {"select-ellipse", "circle.dashed"},
         {"select-lasso", "lasso"}, {"select-magic-wand", "wand.and.stars"},
