@@ -107,6 +107,25 @@ int main(void) {
     check(fortui_test_rect("main/rows/r1", &x, &y, &w, &h) &&
           !fortui_test_rect("main/rows/r100", &x, &y, &w, &h),
           "a virtual list composes the rows in view only");
+    {
+        /* Shortcuts: Escape, and a held j only where repeats are asked for. */
+        int esc = 0, once = 0, held = 0;
+        fortui_test_key(FORTUI_KEY_ESCAPE);
+        fortui_frame_begin();
+        esc = fortui_shortcut("Escape", "Cancel", 0);
+        fortui_present();
+        fortui_test_press(0, 'j', FORTUI_PRESS_REPEAT);
+        fortui_frame_begin();
+        once = fortui_shortcut("j", NULL, 0);
+        fortui_present();
+        fortui_test_press(0, 'j', FORTUI_PRESS_REPEAT);
+        fortui_frame_begin();
+        held = fortui_shortcut("j", "Down", 1);
+        fortui_present();
+        check(esc, "Escape presses its shortcut");
+        check(!once && held, "a held key presses only a shortcut that repeats");
+    }
+
     check(fortui_set_theme("classic") == 0, "the classic theme is known");
     check(fortui_theme_name(buf, sizeof buf) > 0, "the theme has a name");
     check(fortui_set_theme("no-such-theme") != 0, "an unknown theme is an error");
