@@ -20,7 +20,7 @@ program test_keys_focus
     integer :: n_j, n_q, n_enter, n_escape, n_down, n_go, n_o, n_modk, n_bad, n_click
     integer :: n_canvas = 0
     integer :: stat, at, tag_first, tag_last
-    logical :: submitted, with_escape
+    logical :: submitted, with_escape, entered
     character(len=:), allocatable :: name, notes, focus_first, focus_last, reveal, html, plain
     type(ui_stats_t) :: stats
 
@@ -45,6 +45,8 @@ program test_keys_focus
     call check(n_q == 1, "a shifted character is the character typed")
     call ui_inject_key(KEY_ENTER)
     call ui_inject_key(KEY_ARROW_DOWN)
+    call frame()
+    call check(n_enter == 1 .and. n_down == 0, "keys typed before a frame come one per frame, in order")
     call frame()
     call check(n_enter == 1 .and. n_down == 1, "named keys press their shortcuts")
     call check(n_bad == 0, "a chord that cannot be read is never pressed")
@@ -109,7 +111,10 @@ program test_keys_focus
     call ui_inject_key(KEY_ARROW_DOWN)
     call ui_inject_key(KEY_ENTER)
     call frame()
-    call check(n_down == 3 .and. n_enter == 2 .and. submitted, &
+    ! The field takes its keys at once; the shortcuts come one per frame.
+    entered = submitted
+    call frame()
+    call check(n_down == 3 .and. n_enter == 2 .and. entered, &
         "a text field gives ArrowDown and Enter to the application, and Enter still submits")
     call ui_inject_press(KEY_NONE, iachar('k'), MOD_CTRL)
     call frame()
