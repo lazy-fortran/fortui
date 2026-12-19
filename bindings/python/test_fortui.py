@@ -136,6 +136,83 @@ class Headless(unittest.TestCase):
         self.assertEqual(ui.run_external(["sh", "-c", "exit 5"]), 5)
         self.assertEqual(ui.run_external(["pwd"], cwd="/"), 0)
 
+    def client(self, state):
+        """A git client's screen: lists in titled frames beside a detail, keys
+        that move and open a dialog, and the dialog."""
+        with ui.frame():
+            if ui.shortcut("j", label="Down", repeat=True):
+                state["sel"] = min(state["sel"] + 1, len(state["files"]) - 1)
+            if ui.shortcut("n", label="New") and not state["dialog"]:
+                state["dialog"], state["opened"] = True, True
+            if ui.shortcut("y", label="Copy"):
+                ui.clipboard_set(state["files"][state["sel"]])
+                ui.toast("Copied", ui.TONE_POSITIVE, seconds=5)
+            with ui.split("main", first=300, gap=8) as panes:
+                with ui.group("p1", "[1] Files"):
+                    _, state["sel"], _ = ui.list_box(
+                        "files", state["files"], state["sel"], style=ui.CODE,
+                        tones=[ui.TONE_ADDED] * len(state["files"]))
+                panes.next()
+                with ui.group("p5", "[5] Detail"):
+                    ui.scroll_text("detail", "diff of " + state["files"][state["sel"]])
+            if state["dialog"]:
+                with ui.modal("ask", "New branch", width=400, height=140):
+                    _, state["name"], submitted = ui.text_input("name", state["name"])
+                    if state["opened"]:
+                        ui.focus("name")
+                        state["opened"] = False
+                    if ui.shortcut("Escape", label="Cancel"):
+                        state["dialog"] = False
+                    elif submitted:
+                        state["created"], state["dialog"] = state["name"], False
+
+    def test_client_keys_lists_and_dialog(self):
+        state = dict(files=["a.txt", "b.txt", "c.txt"], sel=0, dialog=False, opened=False,
+                     name="", created=None)
+        for _ in range(2):
+            self.client(state)
+        ui.testing.press("j")
+        self.client(state)
+        self.assertEqual(state["sel"], 1)
+        ui.testing.press("j", repeat=True)
+        self.client(state)
+        self.assertEqual(state["sel"], 2, "a held key repeats a shortcut that asks for it")
+        self.client(state)
+        self.assertEqual(ui.testing.text_of("main/p5/detail"), "diff of c.txt")
+        files = ui.testing.rect("main/p1/files")
+        detail = ui.testing.rect("main/p5/detail")
+        self.assertLess(files[0] + files[2], detail[0], "the split puts the lists left")
+
+        ui.testing.press("y")
+        self.client(state)
+        self.assertEqual(ui.clipboard_text(), "c.txt")
+        self.client(state)
+        self.assertIsNotNone(ui.testing.rect("fui-toasts/toast1/close"))
+
+        ui.testing.press("n")
+        self.client(state)
+        self.client(state)
+        self.assertTrue(ui.testing.focused().endswith("ask/name"))
+        width, height = ui.window_size()
+        x, y, w, h = ui.testing.rect("ask/name")
+        self.assertTrue(0 < x and x + w < width and 0 < y and y + h < height,
+                        "the dialog lies inside the window although the split fills it")
+        ui.testing.text("topic")
+        self.client(state)
+        ui.testing.key(ui.KEY_ESCAPE)
+        self.client(state)
+        self.assertFalse(state["dialog"], "one Escape closes a dialog whose field has the focus")
+        self.assertIsNone(state["created"])
+
+        ui.testing.press("n")
+        self.client(state)
+        self.client(state)
+        ui.testing.text("x")
+        self.client(state)
+        ui.testing.key(ui.KEY_ENTER)
+        self.client(state)
+        self.assertEqual(state["created"], "topicx")
+
     def test_unknown_backend(self):
         with self.assertRaises(ui.BackendError):
             ui.init("no-such-backend")

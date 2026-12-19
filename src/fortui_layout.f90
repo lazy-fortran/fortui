@@ -350,14 +350,17 @@ contains
     end subroutine push_region
 
     subroutine dialog_begin(id, width, height, gap, padding, label)
-        !! A modal dialog centred in the remaining space; `label` is its
-        !! accessible name. While one is open, only it takes the pointer.
+        !! A modal dialog centred in the window, wherever the frame composes
+        !! it; `label` is its accessible name. While one is open, only it takes
+        !! the pointer.
         character(*), intent(in) :: id
         real, intent(in) :: width, height, gap, padding
         character(*), intent(in), optional :: label
         real :: x, y, aw, ah, w, h, pad
-        call layout_get_cursor(x, y)
-        call layout_available(aw, ah)
+        x = layout_stack(1)%region_x
+        y = layout_stack(1)%region_y
+        aw = layout_stack(1)%region_w
+        ah = layout_stack(1)%region_h
         w = min(width, aw)
         h = min(height, ah)
         pad = min(padding, min(w, h) * 0.05)

@@ -30,6 +30,7 @@ module fortui_tui
         KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_PAGE_UP, KEY_PAGE_DOWN, KEY_INSERT, KEY_SPACE, KEY_F1
     use fortui_text, only: utf8_decode, utf8_encode, utf8_length, text_use_cell_metrics
     use fortui_error, only: report_error
+    use fortui_layout, only: KIND_DIALOG, KIND_TOASTS
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t
     use fortui_net_transport, only: net_transport_t
     use fortui_net_posix, only: posix_transport
@@ -855,6 +856,7 @@ contains
         ! The page, then what floats above it, then a modal dialog; nothing of
         ! a node a scroll container does not show wholly.
         do layer = 0, 2
+            call draw_surfaces(self, frame, layer)
             do i = 1, frame%count
                 if (frame%nodes(i)%layer /= layer) cycle
                 associate(c => frame%nodes(i)%clip, n => frame%nodes(i))
@@ -873,6 +875,34 @@ contains
         if (tb_present() /= TB_OK) call draw_failure(self)
         if (self%graphics /= TUI_GRAPHICS_BRAILLE) call send_images(self)
     end subroutine tui_present
+
+    subroutine draw_surfaces(self, frame, layer)
+        !! Notifications (layer 1) and a modal dialog (layer 2) get a frame
+        !! around cleared cells, so the page under them does not show through.
+        !! Menus keep the cells around them: they open on the row next to
+        !! their owner.
+        type(tui_backend_t), intent(inout) :: self
+        type(ui_frame_t), intent(in) :: frame
+        integer, intent(in) :: layer
+        integer :: i, x0, y0, x1, y1
+        logical :: surface
+        type(ui_node_t) :: edge
+        do i = 1, frame%box_count
+            associate(b => frame%boxes(i)%bounds, kind => frame%boxes(i)%kind)
+                surface = (layer == 1 .and. kind == KIND_TOASTS) .or. &
+                    (layer == 2 .and. kind == KIND_DIALOG)
+                if (.not. surface .or. b(3) <= 0.0 .or. b(4) <= 0.0) cycle
+                x0 = max(0, int(floor(b(1) / self%cell_width)) - 1)
+                y0 = max(0, int(floor(b(2) / CELL_H_DP)) - 1)
+                x1 = min(self%cols - 1, int(ceiling((b(1) + b(3)) / self%cell_width)))
+                y1 = min(self%rows - 1 - self%band_rows, int(ceiling((b(2) + b(4)) / CELL_H_DP)))
+                if (x1 - x0 < 2 .or. y1 - y0 < 2) cycle
+                call fill(self, x0, y0, x1 - x0 + 1, y1 - y0 + 1, colour(self, self%pal%panel))
+                edge%text = ""
+                call draw_group(self, edge, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+            end associate
+        end do
+    end subroutine draw_surfaces
 
     subroutine send_images(self)
         !! Transmit changed canvas images after the cells (cursor saved/restored)

@@ -9,7 +9,7 @@ int main(int argc, char **argv) {
     if (fortui_init(argc > 1 ? argv[1] : "auto", 80, 24, "FortUI from C", NULL) != 0) return 1;
     while (!fortui_should_close()) {
         fortui_frame_begin();
-        if (fortui_key_pressed(FORTUI_KEY_ESCAPE) || fortui_shortcut("ctrl+q", "Quit"))
+        if (fortui_key_pressed(FORTUI_KEY_ESCAPE) || fortui_shortcut("ctrl+q", "Quit", 0))
             fortui_request_quit();
         fortui_text("FortUI from C", FORTUI_HEADING, FORTUI_TONE_NORMAL, 0, 0, NULL);
         fortui_text("Type a name, then press Enter.", FORTUI_CAPTION, FORTUI_TONE_NORMAL, 0, 0,
