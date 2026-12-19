@@ -213,7 +213,7 @@ module fortui_tui
     end type tui_backend_t
 
     public :: tui_is_available, tui_map_key, tui_ctrl_letter, tui_mods, tui_parse_replies, tui_cell_to_logical
-    public :: tui_pixel_to_logical, tui_canvas_map
+    public :: tui_pixel_to_logical, tui_canvas_map, tui_node_row
 
 contains
 
@@ -876,6 +876,22 @@ contains
         if (self%graphics /= TUI_GRAPHICS_BRAILLE) call send_images(self)
     end subroutine tui_present
 
+    pure integer function tui_node_row(node) result(y)
+        !! The terminal row of a node's top. A control drawn on one row sits on
+        !! the row of its middle: controls of different heights centred in one
+        !! row (a symbol, a text, a button) share it.
+        type(ui_node_t), intent(in) :: node
+        y = max(0, nint(node%y / CELL_H_DP))
+        select case (node%kind)
+        case (UI_BUTTON, UI_CHECKBOX, UI_CHIP, UI_ICON, UI_SELECT, UI_TEXT_INPUT)
+            if (node%height < 2.5 * CELL_H_DP) &
+                y = max(0, int(floor((node%y + 0.5 * node%height) / CELL_H_DP)))
+        case (UI_TEXT, UI_LINK)
+            if (node%height < 1.5 * CELL_H_DP) &
+                y = max(0, int(floor((node%y + 0.5 * node%height) / CELL_H_DP)))
+        end select
+    end function tui_node_row
+
     subroutine draw_surfaces(self, frame, layer)
         !! Notifications (layer 1) and a modal dialog (layer 2) get a frame
         !! around cleared cells, so the page under them does not show through.
@@ -1222,7 +1238,7 @@ contains
         character(len=:), allocatable :: label
 
         x = max(0, nint(node%x / self%cell_width))
-        y = max(0, nint(node%y / CELL_H_DP))
+        y = tui_node_row(node)
         w = max(1, nint(node%width / self%cell_width))
         h = max(1, nint(node%height / CELL_H_DP))
         associate(p => self%pal)

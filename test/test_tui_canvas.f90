@@ -5,14 +5,14 @@ program test_tui_canvas
     !! fixed-Huffman inflate in this test), terminal reply parsing and the mapping
     !! of terminal mouse cells/pixels to canvas world coordinates.
     use iso_fortran_env, only: int8, int32
-    use fortui_frame, only: ui_frame_t, ui_node_t, UI_CANVAS
+    use fortui_frame, only: ui_frame_t, ui_node_t, UI_CANVAS, UI_ICON, UI_TEXT, UI_BUTTON
     use fortui_canvas, only: canvas_store_t, canvas_view_t, ui_rgba, canvas_to_world
     use fortui_raster, only: raster_t, raster_map_t, raster_resize, raster_clear, &
         raster_canvas, raster_line, raster_disc, raster_braille, rgb_pack, rgb_blend, &
         rgb_to_xterm256, rgb_boost, rgb_contrast, BRAILLE_BASE
     use fortui_kitty, only: kitty_encoder_t, kitty_encode_image, KITTY_CHUNK
     use fortui_tui, only: tui_parse_replies, tui_replies_t, tui_cell_to_logical, &
-        tui_pixel_to_logical, tui_canvas_map, CELL_W_DP, CELL_H_DP, tui_backend_t
+        tui_pixel_to_logical, tui_canvas_map, CELL_W_DP, CELL_H_DP, tui_backend_t, tui_node_row
     use fortui_text, only: text_cell_size, text_use_fixed_metrics
     implicit none
 
@@ -26,6 +26,7 @@ program test_tui_canvas
     call test_replies()
     call test_pointer_mapping()
     call test_cell_aspect()
+    call test_rows_of_a_row()
 
     if (failures > 0) then
         print '(i0,a)', failures, " tui canvas checks failed"
@@ -34,6 +35,25 @@ program test_tui_canvas
     print '(a)', " fortui tui canvas tests passed"
 
 contains
+
+    subroutine test_rows_of_a_row()
+        !! A symbol, a text and a button centred in a row 44 units high (a
+        !! notification) are on one terminal row; a text alone stays where it is.
+        type(ui_node_t) :: sym, label, close
+        sym%kind = UI_ICON
+        sym%y = 492.0 + 12.0
+        sym%height = 20.0
+        label%kind = UI_TEXT
+        label%y = 492.0 + 14.0
+        label%height = 16.0
+        close%kind = UI_BUTTON
+        close%y = 492.0 + 6.0
+        close%height = 32.0
+        call check(tui_node_row(sym) == tui_node_row(label) .and. &
+            tui_node_row(close) == tui_node_row(label), "a symbol, a text and a button of one row share it")
+        label%y = 32.0
+        call check(tui_node_row(label) == 2, "a text on a row boundary stays on its row")
+    end subroutine test_rows_of_a_row
 
     subroutine check(ok, what)
         logical, intent(in) :: ok
