@@ -7,6 +7,7 @@ program test_theme
     use iso_c_binding
     use iso_fortran_env, only: int32
     use fortui_theme, only: ui_theme_t, theme, theme_named, theme_select, theme_requested, &
+        theme_set, theme_macos, &
         theme_refresh, theme_follows_desktop, theme_rgb, STYLE_CLASSIC, STYLE_FLUENT
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_BUTTON, UI_CHECKBOX, UI_EMPHASIS_PRIMARY, &
         ui_control_height, UI_LIST_BOX, UI_TONE_NORMAL, UI_TONE_NEGATIVE, UI_TONE_ACCENT
@@ -45,6 +46,7 @@ program test_theme
     call test_fluent_button()
     call test_list_tones("classic")
     call test_list_tones("fluent-dark")
+    call test_native_controls()
 
     if (failures > 0) then
         print '(i0,a)', failures, " theme checks failed"
@@ -165,6 +167,24 @@ contains
             .and. list%cmds(1:list%n)%fill == theme%on_caption), &
             "classic: the focused list dots its selected item")
     end subroutine test_list_tones
+
+    subroutine test_native_controls()
+        !! With the system's controls (theme macos) the host draws a list
+        !! itself: the painter leaves it out and paints the window only.
+        type(ui_node_t) :: node
+        type(paint_list_t) :: list
+        call theme_set(theme_macos(.false.))
+        node%kind = UI_LIST_BOX
+        node%width = 200.0
+        node%height = 60.0
+        node%body = "one"
+        node%line_count = 1
+        allocate(node%lines(1))
+        node%lines(1)%last = 3
+        call paint_one(node, 220, 80, list)
+        call check(list%n == 1 .and. count(list%cmds(1:list%n)%kind == PAINT_TEXT) == 0, &
+            "macos: a list is the host's, the painter paints the window only")
+    end subroutine test_native_controls
 
     subroutine paint_one(node, w, h, list)
         type(ui_node_t), intent(in) :: node

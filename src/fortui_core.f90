@@ -104,7 +104,11 @@ contains
                 if (present(theme_name)) call theme_select(theme_name, ok)
                 if (.not. ok) call theme_set(theme_plain())
             else if (caps%graphical) then
+#ifdef __APPLE__
+                wanted = "macos"
+#else
                 wanted = "fluent"
+#endif
                 if (present(theme_name)) wanted = theme_name
                 wanted = theme_requested(wanted)
                 call theme_select(wanted, ok)
