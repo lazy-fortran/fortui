@@ -62,7 +62,17 @@ static int ev_head, ev_tail;
 
 static void post(int kind, const char *ident, const char *value) {
     int next = (ev_tail + 1) % 64;
-    if (next == ev_head || !ident) return;
+    if (!ident) return;
+    /* A value still queued for the same control is replaced: typing faster
+     * than frames must leave the latest text, not the first ones. */
+    if (kind == HOST_VALUE)
+        for (int k = ev_head; k != ev_tail; k = (k + 1) % 64)
+            if (events[k].kind == HOST_VALUE && strcmp(events[k].id, ident) == 0) {
+                free(events[k].value);
+                events[k].value = strdup(value ? value : "");
+                return;
+            }
+    if (next == ev_head) return;
     events[ev_tail].kind = kind;
     events[ev_tail].id = strdup(ident);
     events[ev_tail].value = strdup(value ? value : "");
@@ -397,7 +407,7 @@ static id make_table(int code) {
     V1(table, "addTableColumn:", col);
     V0(col, "release");
     V1(table, "setHeaderView:", NULL);
-    VL(table, "setColumnAutoresizingStyle:", 4);
+    VL(table, "setColumnAutoresizingStyle:", 0);
     VL(table, "setStyle:", code ? 1 : 3);
     VD(table, "setRowHeight:", code ? 17 : 24);
     V1(table, "setBackgroundColor:", colour("clearColor"));
@@ -434,6 +444,15 @@ static void place(entry_t *e, id parent, rc_t r, int below) {
             V1(parent, "addSubview:", e->view);
     }
     VR(e->view, "setFrame:", r);
+}
+
+/* The user edits this field or text view now: the text is the view's, and
+ * the application's echo of it, a frame behind, must not overwrite it. */
+static int editing(entry_t *e, id window) {
+    id fr = O0(window, "firstResponder");
+    if (!fr) return 0;
+    if (fr == e->inner) return 1;
+    return B1(fr, "isKindOfClass:", C("NSText")) && O0(fr, "delegate") == e->inner;
 }
 
 static void focus(entry_t *e, id window, int focused) {
@@ -525,7 +544,7 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
             V1(e->view, "setPlaceholderString:", str(text));
             e->body = strdup(body);
         }
-        if (changed(&e->body, body)) {
+        if (!editing(e, window) && changed(&e->body, body)) {
             syncing = 1;
             V1(e->view, "setStringValue:", str(body));
             syncing = 0;
@@ -555,7 +574,8 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
             ((void(*)(id, SEL, void *))msg)(O0(e->view, "layer"), S("setBorderColor:"),
                                             (void *)O0(colour("separatorColor"), "CGColor"));
         }
-        if (changed(&e->body, body) | changed(&e->runs, runs)) {
+        if (!(kind == UI_TEXT_AREA && editing(e, window)) &&
+            (changed(&e->body, body) | changed(&e->runs, runs))) {
             id a = attributed(body, strlen(body), runs, 0, font(style, atof(f[11])));
             syncing = 1;
             V1(O0(e->inner, "textStorage"), "setAttributedString:", a);
@@ -615,7 +635,9 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
         place(e, parent, r, 0);
         {   /* One column as wide as the view (code: its longest line). */
             sz_t c = ((sz_t(*)(id, SEL))msg)(e->view, S("contentSize"));
-            double width = c.w;
+            /* A source list indents its rounded rows by 20 points on the
+             * left; as much less column centres them. */
+            double width = style == STYLE_CODE ? c.w : c.w - 30;
             if (style == STYLE_CODE)
                 for (int k = 0; k < e->rows; k++) {
                     sz_t z = ((sz_t(*)(id, SEL))msg)(e->items[k], S("size"));
