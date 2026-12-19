@@ -102,6 +102,7 @@ module fortui_backend
         procedure :: set_window_size => backend_set_window_size
         procedure :: set_window_visible => backend_set_window_visible
         procedure :: maximize_window => backend_maximize_window
+        procedure :: set_fullscreen => backend_set_fullscreen
         procedure :: open_url => backend_open_url
         procedure :: pop_open_file => backend_pop_open_file
         procedure :: offer_file => backend_offer_file
@@ -403,6 +404,13 @@ contains
         class(ui_backend_t), intent(inout) :: self
         if (self%presents < 0) continue
     end subroutine backend_maximize_window
+
+    subroutine backend_set_fullscreen(self, on)
+        !! The window over the whole screen, without frame, or back.
+        class(ui_backend_t), intent(inout) :: self
+        logical, intent(in) :: on
+        if (self%presents < 0 .or. on) continue
+    end subroutine backend_set_fullscreen
 
     function backend_waker(self) result(fn)
         !! A C function that wakes the host's event loop and may be called from

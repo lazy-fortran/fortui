@@ -13,7 +13,7 @@ module fortui
         ui_set_cursor, &
         ui_time, ui_wake_after, ui_shortcut, ui_clipboard_set, ui_clipboard_text, ui_clipboard_html, ui_set_title, &
         ui_waker, ui_set_window_margin, ui_set_window_size, ui_set_window_visible, &
-        ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
+        ui_maximize_window, ui_set_fullscreen, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
         ui_primary_text, ui_text_width, ui_backend_capabilities, ui_backend_caps_t, ui_backend_description, &
         ui_run, ui_run_step, ui_frame_proc, ui_set_theme, ui_theme_name, ui_locale, ui_url_param, &
         ui_width_class, UI_COMPACT, UI_MEDIUM, UI_EXPANDED, UI_LARGE, ui_set_url_param, ui_location, &
@@ -92,7 +92,7 @@ module fortui
     public :: ui_request_frame, ui_set_continuous, ui_window_size, ui_scale, ui_set_cursor
     public :: ui_time, ui_wake_after, ui_clipboard_set, ui_clipboard_text, ui_clipboard_html, ui_set_title, ui_waker
     public :: ui_set_window_margin, ui_set_window_size, ui_set_window_visible
-    public :: ui_maximize_window, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
+    public :: ui_maximize_window, ui_set_fullscreen, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
         ui_primary_text
     public :: ui_key_pressed, ui_text_width, ui_str
     public :: ui_shortcut, ui_focus, ui_reveal, ui_has_focus
