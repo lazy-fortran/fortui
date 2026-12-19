@@ -375,6 +375,10 @@ contains
 #ifdef __APPLE__
         case ("macos", "native")
             t = theme_macos(system_appearance() == 1)
+        case ("macos-light")
+            t = theme_macos(.false.)
+        case ("macos-dark")
+            t = theme_macos(.true.)
 #endif
         case ("plain")
             t = theme_plain()
