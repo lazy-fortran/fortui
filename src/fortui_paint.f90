@@ -1204,6 +1204,10 @@ contains
         real :: q, t
         type(paint_cmd_t) :: cmd
         character(len=:), allocatable :: icons
+        if (theme%kind == STYLE_CLASSIC .and. index(name, 'pan-') == 1) then
+            call classic_arrow(list, name, x, y, size_px, c)
+            return
+        end if
         icons = icon_theme_name()
         ! an icon classic's set lacks comes from Fluent, in classic's ink
         if (len(icons) > 0 .and. icons /= FLUENT) then
@@ -1249,6 +1253,31 @@ contains
             icon_px = real(nint(1.25 * text_size * s))
         end if
     end function icon_px
+
+    subroutine classic_arrow(list, name, x, y, size_px, c)
+        !! Windows 95's arrow of combo boxes, spin buttons and scroll bars: a
+        !! solid triangle 7 pixels wide and 4 deep (Marlett), centred.
+        type(paint_list_t), intent(inout) :: list
+        character(*), intent(in) :: name
+        real, intent(in) :: x, y, size_px
+        integer(int32), intent(in) :: c
+        real :: cx, cy
+        integer :: i
+        cx = real(nint(x + 0.5 * size_px))
+        cy = real(nint(y + 0.5 * size_px))
+        do i = 0, 3
+            select case (name)
+            case ('pan-down')
+                call rect(list, cx - (3 - i) * u - u, cy + (i - 2) * u, (7 - 2 * i) * u, u, c)
+            case ('pan-up')
+                call rect(list, cx - (3 - i) * u - u, cy + (1 - i) * u, (7 - 2 * i) * u, u, c)
+            case ('pan-end')
+                call rect(list, cx + (i - 2) * u, cy - (3 - i) * u - u, u, (7 - 2 * i) * u, c)
+            case default
+                call rect(list, cx + (1 - i) * u, cy - (3 - i) * u - u, u, (7 - 2 * i) * u, c)
+            end select
+        end do
+    end subroutine classic_arrow
 
     function icon_theme_name() result(name)
         !! The icon theme of the look: Chicago95 in classic, Fluent System
@@ -1306,10 +1335,12 @@ contains
         ink = button_ink(plain)
         pad = real(nint(ui_pad() * s))
         is = 0.0
-        if (allocated(node%icon)) is = icon_px(node%text_size)
+        ! an icon no taller than its button (a number field's step arrows)
+        if (allocated(node%icon)) is = min(icon_px(node%text_size), max(real(nint(8.0 * s)), h - 4.0 * u))
         gap = real(nint(6.0 * s))
         str = trim(node%text)
         if (node%kind == UI_SELECT) then
+            is = real(nint(1.25 * node%text_size * s))
             str = text_fit(str, node%text_size, (w - 2.0 * pad - is - gap) / s, weight)
             call label(list, str, x + pad, y, h, node%text_size, weight, ink)
             call icon_at(list, node%icon, x + w - pad - is, y + real(floor(0.5 * (h - is))), is, ink)
