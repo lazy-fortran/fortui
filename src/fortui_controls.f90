@@ -320,7 +320,8 @@ contains
         node%id = scoped_id(id)
         if (.not. claim(ctx, trim(node%id), "dropdown")) return
         node%text_size = label_size()
-        iw = icon_size(node%text_size)
+        ! the chevron is the field's own symbol: it keeps to the text's size
+        iw = real(nint(1.25 * node%text_size))
         natural = ui_control_min_width()
         all = ''
         do k = 1, n
