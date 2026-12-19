@@ -9,7 +9,7 @@ module fortui_icons
     implicit none
     private
 
-    public :: icon_path, icon_svg, icon_polylines, icon_glyph, icon_names
+    public :: icon_path, icon_svg, icon_polylines, icon_glyph, icon_names, icon_name
 
     ! Names, each with its path and the character terminals show.
     integer, parameter :: N_ICONS = 63
@@ -139,6 +139,22 @@ contains
         case default; path = ''
         end select
     end function icon_path
+
+    function icon_name(path) result(name)
+        !! The name of the symbol drawn by `path`; empty when none is. Native
+        !! hosts show their own symbol of that name.
+        character(*), intent(in) :: path
+        character(len=:), allocatable :: name
+        integer :: k
+        name = ''
+        if (len(path) == 0) return
+        do k = 1, N_ICONS
+            if (icon_path(NAMES(k)) == path) then
+                name = trim(NAMES(k))
+                return
+            end if
+        end do
+    end function icon_name
 
     function icon_glyph(name) result(glyph)
         !! The character a terminal shows for `name`.

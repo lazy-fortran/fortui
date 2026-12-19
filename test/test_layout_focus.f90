@@ -30,6 +30,14 @@ program test_layout_focus
     call frame(wrapping=.false.)
     call check(ui_node_rect('wrap/b4', x(4), y(4), w, h) .and. y(4) == y(1), 'a plain row stays one line')
 
+    ! a row inside a wrapping row: it starts a new line when it does not fit
+    call nested()
+    call nested()
+    call check(ui_node_rect('outer/lead', x(1), y(1), w, h) .and. &
+        ui_node_rect('outer/seg/option#3', x(3), y(3), w, h), 'nested buttons found')
+    call check(y(3) > y(1) .and. x(3) + w <= 400.0, &
+        'a row in a wrapping row that does not fit starts the next line')
+
     ask_focus = .true.
     call frame(wrapping=.false.)
     call frame(wrapping=.false.)
@@ -82,6 +90,17 @@ contains
         if (ui_node_rect('long#1', a1, hh, wa, hh)) &
             call check(wa > 100.0, 'long tabs keep their labels whole')
     end subroutine frame
+
+    subroutine nested()
+        integer :: pick
+        pick = 1
+        call ui_frame_begin()
+        call row_begin(8.0, id='outer', wrap=.true.)
+        if (button('lead', 'Lead', width=250.0)) continue
+        if (segmented('seg', [character(len=5) :: 'One', 'Two', 'Three'], pick)) continue
+        call row_end()
+        call ui_present()
+    end subroutine nested
 
     subroutine check(ok, what)
         logical, intent(in) :: ok

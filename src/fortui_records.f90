@@ -6,7 +6,7 @@ module fortui_records
     use fortui_frame, only: ui_node_t, ui_frame_t
     use fortui_layout, only: layout_box_t
     use fortui_text, only: ui_str
-    use fortui_icons, only: icon_svg
+    use fortui_icons, only: icon_svg, icon_name
     implicit none
     private
 
@@ -70,7 +70,7 @@ contains
         !! 1024 a canvas that takes the keyboard), value, min,
         !! max, style, text size, box, width mode, tone, text, body, runs, look,
         !! anchor, button emphasis, file types, tooltip, symbol (SVG path data),
-        !! fill colour (people's avatars).
+        !! fill colour (people's avatars), symbol name.
         type(ui_node_t), intent(in) :: n
         character(len=:), allocatable :: r
         integer :: flags
@@ -99,7 +99,8 @@ contains
         if (allocated(n%tooltip)) r = r//clean(n%tooltip)
         r = r//US
         if (allocated(n%icon)) r = r//icon_svg(n%icon)
-        r = r//US//ui_str(n%fill)
+        r = r//US//ui_str(n%fill)//US
+        if (allocated(n%icon)) r = r//icon_name(n%icon)
     end function node_record
 
     function label_of(b) result(s)
