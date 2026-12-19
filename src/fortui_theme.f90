@@ -11,6 +11,9 @@ module fortui_theme
     !! - "fluent", "fluent-dark": Microsoft Fluent 2 (Fluent UI web themes):
     !!   Segoe UI or its open counterpart Selawik, Cascadia Mono, 32 px controls with
     !!   visible strokes, the default for desktop apps.
+    !! - "macos" (macOS only, the default there): the system's own controls,
+    !!   which macOS 26 draws with Liquid Glass; FortUI paints only what has
+    !!   no native control, in the system's colours and San Francisco.
     !! - "plain": the semantic default of headless and terminal backends.
     !!
     !! Fonts are never shipped: a theme names font families that fontconfig finds
@@ -23,7 +26,8 @@ module fortui_theme
     implicit none
     private
 
-    integer, parameter, public :: STYLE_PLAIN = 0, STYLE_CLASSIC = 1, STYLE_FLUENT = 3
+    integer, parameter, public :: STYLE_PLAIN = 0, STYLE_CLASSIC = 1, STYLE_FLUENT = 3, &
+        STYLE_NATIVE = 4
 
     ! Text roles, the order of style tokens UI_BODY .. UI_CODE in fortui_frame.
     integer, parameter, public :: ROLE_BODY = 1, ROLE_CAPTION = 2, ROLE_HEADING = 3, &
@@ -99,7 +103,7 @@ module fortui_theme
     !! The current theme; read it here, change it with theme_set or theme_select.
     type(ui_theme_t), public, protected, save, target :: theme
 
-    public :: theme_plain, theme_classic, theme_fluent, theme_named
+    public :: theme_plain, theme_classic, theme_fluent, theme_macos, theme_named
     public :: theme_current, theme_set, theme_select, theme_requested
     logical, save :: follow_desktop = .false.
     public :: theme_refresh, theme_follows_desktop
@@ -131,6 +135,33 @@ contains
         character(len=16) :: names(3)
         names = [character(16) :: "fluent", "fluent-dark", "classic"]
     end function theme_names
+
+    pure function theme_macos(dark) result(t)
+        !! Metrics and type of macOS 26 for the layout; the controls themselves
+        !! are AppKit's. Colours stand in for what FortUI still paints.
+        logical, intent(in) :: dark
+        type(ui_theme_t) :: t
+        t = theme_fluent(dark)
+        t%kind = STYLE_NATIVE
+        t%name = "macos"
+        t%text_size = [13.0, 11.0, 15.0, 20.0, 12.0, 13.0]
+        t%line_factor = 17.0 / 13.0
+        t%fonts(FACE_REGULAR) = ui_font_t(families=[character(64) :: "SF Pro Text", "SF Pro", &
+            "Helvetica Neue", ""], style="Regular", package="macOS")
+        t%fonts(FACE_STRONG) = ui_font_t(families=[character(64) :: "SF Pro Text", "SF Pro", &
+            "Helvetica Neue", ""], style="Semibold", package="macOS")
+        t%fonts(FACE_MONO) = ui_font_t(families=[character(64) :: "SF Mono", "Menlo", "", ""], &
+            style="Regular", package="macOS")
+        t%control_height = 30.0
+        t%control_min_width = 80.0
+        t%gap = 10.0
+        t%margin = 14.0
+        if (dark) then
+            t%window = theme_rgb(int(z'1E1E1E'))
+        else
+            t%window = theme_rgb(int(z'ECECEC'))
+        end if
+    end function theme_macos
 
     pure function theme_plain() result(t)
         !! The metric defaults of headless and terminal backends.
@@ -341,6 +372,10 @@ contains
             t = theme_fluent(.false.)
         case ("fluent-dark")
             t = theme_fluent(.true.)
+#ifdef __APPLE__
+        case ("macos", "native")
+            t = theme_macos(system_appearance() == 1)
+#endif
         case ("plain")
             t = theme_plain()
         case default
@@ -423,8 +458,12 @@ contains
         if (ok) then
             call theme_set(t)
             follow_desktop = any(lower(trim(name)) == &
-                [character(16) :: "fluent", "fluent2", "fluent-auto", "auto"])
-            if (follow_desktop) theme = theme_fluent(system_appearance() == 1)
+                [character(16) :: "fluent", "fluent2", "fluent-auto", "auto", "macos", "native"])
+            if (follow_desktop .and. theme%kind == STYLE_NATIVE) then
+                theme = theme_macos(system_appearance() == 1)
+            else if (follow_desktop) then
+                theme = theme_fluent(system_appearance() == 1)
+            end if
         end if
     end subroutine theme_select
 
@@ -445,7 +484,11 @@ contains
             p = system_appearance()
         end if
         changed = theme%dark .neqv. (p == 1)
-        if (changed) theme = theme_fluent(p == 1)
+        if (changed .and. theme%kind == STYLE_NATIVE) then
+            theme = theme_macos(p == 1)
+        else if (changed) then
+            theme = theme_fluent(p == 1)
+        end if
     end function
 
     pure function lower(s) result(t)
