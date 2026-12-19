@@ -175,8 +175,8 @@ module fortui_input
         integer :: host_count = 0
         type(host_event_t) :: host(MAX_HOST_EVENTS)
         ! Key presses for shortcuts, oldest first. The first press_shown are the
-        ! ones of this frame; the others wait, so that no frame has the same
-        ! chord pressed twice.
+        ! ones of this frame; the others wait, so that a frame has at most one
+        ! press the application wants and they come in the order typed.
         integer :: press_count = 0
         integer :: press_shown = 0
         type(key_press_t), allocatable :: presses(:)
@@ -738,12 +738,29 @@ contains
         end if
     end subroutine sort_press
 
+    logical function presses_chord(input, p) result(presses)
+        !! Whether a sorted press presses a chord of the last frame: it ends a
+        !! chord of two keys, or is a chord of one key; the first key of two
+        !! alone presses nothing.
+        type(input_state_t), intent(in) :: input
+        type(key_press_t), intent(in) :: p
+        integer :: k
+        presses = p%wanted .and. p%final
+        if (presses .or. .not. p%wanted) return
+        do k = 1, input%claimed_count
+            if (input%claimed(k)%steps == 1 .and. step_is(input%claimed(k), 1, p%key, p%code, &
+                p%mods, p%mac)) presses = .true.
+        end do
+    end function presses_chord
+
     subroutine input_sort_presses(input, focus, time)
         !! Sorts the presses a host did not sort at the key (input_claims)
         !! against the chords of the last presented frame, and decides which
-        !! presses this frame sees: all up to the first that would press a
-        !! chord a second time, which waits for the next frame with those after
-        !! it. `focus` (FOCUS_*) is the runtime's own focus.
+        !! presses this frame sees: all up to the second the application wants,
+        !! which waits for the next frame with those after it, so the
+        !! application meets its keys one by one in the order typed (Space,
+        !! then c, even when both arrived before one frame). `focus` (FOCUS_*)
+        !! is the runtime's own focus.
         type(input_state_t), intent(inout) :: input
         integer, intent(in) :: focus
         double precision, intent(in) :: time
@@ -762,22 +779,14 @@ contains
         shown: do i = 1, input%press_count
             if (input%presses(i)%wanted) then
                 do k = 1, i - 1
-                    if (same_press(input%presses(k), input%presses(i))) exit shown
+                    ! The second key of a two-key chord stays with its first.
+                    if (presses_chord(input, input%presses(k)) .and. .not. (k == i - 1 .and. &
+                        input%presses(i)%final)) exit shown
                 end do
             end if
             input%press_shown = i
         end do shown
     end subroutine input_sort_presses
-
-    pure logical function same_press(a, b) result(same)
-        !! Whether two sorted presses press the same chords.
-        type(key_press_t), intent(in) :: a, b
-
-        same = a%wanted .and. b%wanted .and. a%key == b%key .and. a%code == b%code .and. &
-            a%mods == b%mods .and. (a%mac .eqv. b%mac) .and. (a%final .eqv. b%final)
-        if (same .and. a%final) same = a%first_key == b%first_key .and. &
-            a%first_code == b%first_code .and. a%first_mods == b%first_mods
-    end function same_press
 
     logical function input_shortcut(input, chord, repeat) result(pressed)
         !! Asks for `chord` in the frame being composed; true when it was pressed.
