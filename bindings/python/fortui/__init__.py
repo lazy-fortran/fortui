@@ -58,6 +58,7 @@ _SIGNATURES = {
     "set_theme": (_I, [_P]),
     "theme_name": (c_size_t, [c_void_p, c_size_t]),
     "window_size": (None, [_PF, _PF]),
+    "available": (None, [_PF, _PF]),
     "set_title": (None, [_P]),
     "row_begin": (None, [_F, _P, _F]),
     "row_end": (None, []),
@@ -229,6 +230,13 @@ def theme_name():
 def window_size():
     w, h = c_float(), c_float()
     _lib.fortui_window_size(ctypes.byref(w), ctypes.byref(h))
+    return w.value, h.value
+
+
+def available():
+    """(width, height) a filling widget composed next would get."""
+    w, h = c_float(), c_float()
+    _lib.fortui_available(ctypes.byref(w), ctypes.byref(h))
     return w.value, h.value
 
 

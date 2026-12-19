@@ -344,7 +344,8 @@ contains
         case (UI_TONE_POSITIVE); c = theme%positive
         case (UI_TONE_NEGATIVE); c = theme%negative
         case (UI_TONE_MUTED); c = theme%on_surface_muted
-        case (UI_TONE_ACCENT); c = theme%primary
+            ! The accent as text: primary is a fill (Classic's is the button face).
+        case (UI_TONE_ACCENT); c = theme%link
         case (UI_TONE_LINK); c = theme%link
         case (UI_TONE_ATTENTION); c = theme%attention
         case (UI_TONE_KEYWORD:UI_TONE_HUNK); c = theme%code(tone - UI_TONE_KEYWORD + 1)
@@ -491,18 +492,23 @@ contains
         end if
     end subroutine paint_text_node
 
+    subroutine dotted_box(list, x, y, w, h, c)
+        !! A one-pixel dotted rectangle in `c`.
+        type(paint_list_t), intent(inout) :: list
+        real, intent(in) :: x, y, w, h
+        integer(int32), intent(in) :: c
+        call rect(list, x, y, w, u, c, stroke=0, pattern=PATTERN_CHECKER)
+        call rect(list, x, y + h - u, w, u, c, stroke=0, pattern=PATTERN_CHECKER)
+        call rect(list, x, y + u, u, h - 2.0 * u, c, stroke=0, pattern=PATTERN_CHECKER)
+        call rect(list, x + w - u, y + u, u, h - 2.0 * u, c, stroke=0, pattern=PATTERN_CHECKER)
+    end subroutine dotted_box
+
     subroutine focus_rect(list, x, y, w, h)
         !! Keyboard focus: a dotted rectangle (classic) or the Fluent focus outline.
         type(paint_list_t), intent(inout) :: list
         real, intent(in) :: x, y, w, h
         if (theme%kind == STYLE_CLASSIC) then
-            call rect(list, x, y, w, u, theme%focus, stroke=0, pattern=PATTERN_CHECKER)
-            call rect(list, x, y + h - u, w, u, theme%focus, stroke=0, &
-                pattern=PATTERN_CHECKER)
-            call rect(list, x, y + u, u, h - 2.0 * u, theme%focus, stroke=0, &
-                pattern=PATTERN_CHECKER)
-            call rect(list, x + w - u, y + u, u, h - 2.0 * u, theme%focus, stroke=0, &
-                pattern=PATTERN_CHECKER)
+            call dotted_box(list, x, y, w, h, theme%focus)
         else
             call fluent_focus(list, x, y, w, h, 4.0 * s)
         end if
@@ -1056,6 +1062,7 @@ contains
         type(ui_node_t), intent(in) :: node
         real :: x, y, w, h, top, ly, lh, total, max_scroll, sw, th, ty, pad, tl
         integer :: i
+        logical :: selected
         integer(int32) :: ink
 
         call node_box(node, x, y, w, h)
@@ -1075,7 +1082,8 @@ contains
                 if (ly + lh < y) cycle
                 if (ly > y + h) exit
                 ink = theme%on_field
-                if (node%kind == UI_LIST_BOX .and. i == nint(node%value)) then
+                selected = node%kind == UI_LIST_BOX .and. i == nint(node%value)
+                if (selected) then
                     call rect(list, x + 2 * u, ly, w - 4 * u, lh, theme%selection)
                     ink = theme%on_selection
                     if (node%focused) then
@@ -1084,11 +1092,16 @@ contains
                         if (theme%kind == STYLE_CLASSIC) then
                             call rect(list, x + 2 * u, ly, w - 4 * u, lh, theme%caption)
                             ink = theme%on_caption
+                            ! Windows 95 marks the focused list by a dotted
+                            ! rectangle on its selected item, light on the dark bar.
+                            call dotted_box(list, x + 2 * u, ly, w - 4 * u, lh, theme%on_caption)
                         end if
                     end if
                 end if
                 if (ln%last < ln%first) cycle
-                if (allocated(node%run_end) .and. ink == theme%on_field) then
+                ! A selected row takes the selection's ink alone: tones made for
+                ! the field are unreadable on it.
+                if (allocated(node%run_end) .and. .not. selected) then
                     call line_runs(list, node, ln%first, ln%last, x + pad, ly, lh, &
                         paint_face(ln%style), ln%size, s)
                 else
