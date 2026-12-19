@@ -8,7 +8,7 @@ program test_theme
     use iso_fortran_env, only: int32
     use fortui_theme, only: ui_theme_t, theme, theme_named, theme_select, theme_requested, &
         theme_set, theme_macos, &
-        theme_refresh, theme_follows_desktop, theme_rgb, STYLE_CLASSIC, STYLE_FLUENT
+        theme_refresh, theme_follows_desktop, theme_rgb, STYLE_CLASSIC, STYLE_FLUENT, STYLE_NATIVE
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_BUTTON, UI_CHECKBOX, UI_EMPHASIS_PRIMARY, &
         ui_control_height, UI_LIST_BOX, UI_TONE_NORMAL, UI_TONE_NEGATIVE, UI_TONE_ACCENT
     use fortui_paint, only: paint_list_t, paint_frame, PAINT_RECT, PAINT_TEXT, PATTERN_CHECKER
@@ -47,6 +47,9 @@ program test_theme
     call test_list_tones("classic")
     call test_list_tones("fluent-dark")
     call test_native_controls()
+#ifdef __APPLE__
+    call test_macos_appearances()
+#endif
 
     if (failures > 0) then
         print '(i0,a)', failures, " theme checks failed"
@@ -167,6 +170,17 @@ contains
             .and. list%cmds(1:list%n)%fill == theme%on_caption), &
             "classic: the focused list dots its selected item")
     end subroutine test_list_tones
+
+    subroutine test_macos_appearances()
+        !! The system's controls in a fixed light or dark appearance.
+        type(ui_theme_t) :: t
+        logical :: ok
+        call theme_named("macos-dark", t, ok)
+        call check(ok .and. t%kind == STYLE_NATIVE .and. t%dark, "macos-dark is the dark native look")
+        call theme_named("macos-light", t, ok)
+        call check(ok .and. t%kind == STYLE_NATIVE .and. .not. t%dark, &
+            "macos-light is the light native look")
+    end subroutine test_macos_appearances
 
     subroutine test_native_controls()
         !! With the system's controls (theme macos) the host draws a list

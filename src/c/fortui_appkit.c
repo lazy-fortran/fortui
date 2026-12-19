@@ -27,6 +27,7 @@ typedef struct { double x, y; } pt_t;
 typedef struct { double w, h; } sz_t;
 typedef struct { pt_t o; sz_t s; } rc_t;
 typedef struct { id receiver; id super_class; } super_t;
+typedef struct { unsigned long location, length; } range_t;
 
 static id (*cls_)(const char *);
 static SEL (*sel_)(const char *);
@@ -53,6 +54,7 @@ enum { F_DISABLED = 2, F_FOCUSED = 8, F_CHECKED = 32, F_ELLIPSIS = 64 };
 enum { STYLE_CAPTION = 2, STYLE_HEADING = 3, STYLE_TITLE = 4, STYLE_CODE = 5 };
 
 static int setup(void);
+static id str(const char *s);
 
 /* --- the events the frame takes ---------------------------------------------------------- */
 
@@ -81,6 +83,14 @@ static void post(int kind, const char *ident, const char *value) {
 
 int fortui_appkit_pending(void) { return ev_head != ev_tail; }
 
+/* The application's appearance: 0 the system's, 1 light, 2 dark. */
+void fortui_appkit_appearance(int mode) {
+    if (!setup()) return;
+    id app = O0(C("NSApplication"), "sharedApplication");
+    const char *name = mode == 1 ? "NSAppearanceNameAqua" : mode == 2 ? "NSAppearanceNameDarkAqua" : NULL;
+    V1(app, "setAppearance:", name ? O1(C("NSAppearance"), "appearanceNamed:", str(name)) : NULL);
+}
+
 /* The next event: its kind, id and value into the caller's buffers; 0 when none. */
 int fortui_appkit_event(int *kind, char *ident, int idcap, char *value, int valcap) {
     if (ev_head == ev_tail) return 0;
@@ -102,7 +112,7 @@ typedef struct {
     id view, inner;             /* outermost view; table, text view or field */
     id *items;                  /* a list's rows (NSAttributedString) */
     char *body, *text, *runs;   /* what was shown, to touch only what changed */
-    long value;
+    long value, emphasized;     /* the selected row; the row drawn on the accent */
 } entry_t;
 static entry_t **entries;
 static int n_entries, cap_entries;
@@ -131,6 +141,7 @@ static entry_t *entry_named(const char *ident, int kind, int *fresh) {
     e->id = strdup(ident);
     e->kind = kind;
     e->value = -1;
+    e->emphasized = -1;
     *fresh = 1;
     return e;
 }
@@ -164,6 +175,7 @@ static int changed(char **cache, const char *now) {
 
 /* --- AppKit values ------------------------------------------------------------------------- */
 
+static rc_t rect(double x, double y, double w, double h) { return (rc_t){{x, y}, {w, h}}; }
 static id str(const char *s) { return O1(C("NSString"), "stringWithUTF8String:", (id)(s ? s : "")); }
 static id strn(const char *s, size_t n) {
     return ((id(*)(id, SEL, const void *, unsigned long, unsigned long))msg)(
@@ -311,10 +323,41 @@ static long rows_of(id self, SEL sel, id table) {
     entry_t *e = entry_of_view(table);
     return e ? e->rows : 0;
 }
-static id row_value(id self, SEL sel, id table, id column, long row) {
+/* A row of a list: a reused cell view with one label, centred in the row.
+ * The selected row of the list with the focus sits on the accent colour and
+ * takes the selection's text colour; elsewhere the tones stay. */
+static id row_view(id self, SEL sel, id table, id column, long row) {
     (void)self; (void)sel; (void)column;
     entry_t *e = entry_of_view(table);
-    return e && row >= 0 && row < e->rows ? e->items[row] : NULL;
+    if (!e || row < 0 || row >= e->rows) return NULL;
+    id cell = O1(table, "makeViewWithIdentifier:owner:", str("fortui-row"));
+    id text;
+    if (!cell) {
+        cell = O0(O0(C("NSTableCellView"), "alloc"), "init");
+        V0(cell, "autorelease");
+        V1(cell, "setIdentifier:", str("fortui-row"));
+        text = O1(C("NSTextField"), "labelWithString:", str(""));
+        VL(text, "setLineBreakMode:", 4);
+        VL(text, "setAutoresizingMask:", 2 | 8 | 32);
+        V1(cell, "addSubview:", text);
+        V1(cell, "setTextField:", text);
+    }
+    text = O0(cell, "textField");
+    id shown = e->items[row];
+    if (row == e->emphasized) {
+        shown = O0(e->items[row], "mutableCopy");
+        V0(shown, "autorelease");
+        ((void(*)(id, SEL, id, id, range_t))msg)(shown, S("addAttribute:value:range:"),
+            str("NSColor"), colour("alternateSelectedControlTextColor"),
+            (range_t){0, (unsigned long)L0(shown, "length")});
+    }
+    V1(text, "setAttributedStringValue:", shown);
+    double rh = ((double(*)(id, SEL))msg)(table, S("rowHeight"));
+    double width = ((double(*)(id, SEL))msg)(column, S("width"));
+    sz_t fit = ((sz_t(*)(id, SEL))msg)(text, S("fittingSize"));
+    VR(cell, "setFrame:", rect(0, 0, width, rh));
+    VR(text, "setFrame:", rect(0, (rh - fit.h) / 2, width, fit.h));
+    return cell;
 }
 static void on_select(id self, SEL sel, id note) {
     (void)self; (void)sel;
@@ -353,7 +396,7 @@ static int setup(void) {
     add(t, S("controlTextDidBeginEditing:"), (void *)on_begin, "v@:@");
     add(t, S("textDidBeginEditing:"), (void *)on_begin, "v@:@");
     add(t, S("numberOfRowsInTableView:"), (void *)rows_of, "q@:@");
-    add(t, S("tableView:objectValueForTableColumn:row:"), (void *)row_value, "@@:@@q");
+    add(t, S("tableView:viewForTableColumn:row:"), (void *)row_view, "@@:@@q");
     add(t, S("tableViewSelectionDidChange:"), (void *)on_select, "v@:@");
     done(t);
     target = O0(t, "new");
@@ -362,7 +405,6 @@ static int setup(void) {
 
 /* --- view factories ------------------------------------------------------------------------ */
 
-static rc_t rect(double x, double y, double w, double h) { return (rc_t){{x, y}, {w, h}}; }
 static id alloc_frame(const char *cls, rc_t r) {
     return ((id(*)(id, SEL, rc_t))msg)(O0(C(cls), "alloc"), S("initWithFrame:"), r);
 }
@@ -403,7 +445,6 @@ static id make_table(int code) {
     id table = alloc_frame("NSTableView", rect(0, 0, 100, 100));
     id col = O1(O0(C("NSTableColumn"), "alloc"), "initWithIdentifier:", str("c"));
     VL(col, "setResizingMask:", 1);
-    VL(O0(col, "dataCell"), "setLineBreakMode:", 4);
     V1(table, "addTableColumn:", col);
     V0(col, "release");
     V1(table, "setHeaderView:", NULL);
@@ -592,6 +633,12 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
             e->inner = make_table(style == STYLE_CODE);
             e->view = scrolled(e->inner, r);
             if (style == STYLE_CODE) {
+                /* Code sits in a rounded frame: the first and last lines keep clear
+                 * of its corners. */
+                typedef struct { double top, left, bottom, right; } insets_t;
+                VB(e->view, "setAutomaticallyAdjustsContentInsets:", 0);
+                ((void(*)(id, SEL, insets_t))msg)(e->view, S("setContentInsets:"),
+                                                  (insets_t){6, 0, 6, 0});
                 VB(e->view, "setDrawsBackground:", 1);
                 V1(e->view, "setBackgroundColor:", colour("textBackgroundColor"));
                 VB(e->view, "setWantsLayer:", 1);
@@ -648,6 +695,24 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
             VB(e->view, "setHasHorizontalScroller:", style == STYLE_CODE && width > c.w);
         }
         focus(e, window, flags & F_FOCUSED);
+        {   /* The row on the accent: the selection of the list with the focus. */
+            long emph = -1;
+            if (B0(window, "isKeyWindow") && O0(window, "firstResponder") == e->inner)
+                emph = L0(e->inner, "selectedRow");
+            if (emph != e->emphasized) {
+                id rows = O0(O0(C("NSMutableIndexSet"), "alloc"), "init");
+                if (e->emphasized >= 0 && e->emphasized < e->rows)
+                    ((void(*)(id, SEL, unsigned long))msg)(rows, S("addIndex:"),
+                                                           (unsigned long)e->emphasized);
+                if (emph >= 0) ((void(*)(id, SEL, unsigned long))msg)(rows, S("addIndex:"),
+                                                                     (unsigned long)emph);
+                e->emphasized = emph;
+                ((void(*)(id, SEL, id, id))msg)(e->inner, S("reloadDataForRowIndexes:columnIndexes:"),
+                    rows, ((id(*)(id, SEL, unsigned long))msg)(C("NSIndexSet"),
+                                                               S("indexSetWithIndex:"), 0));
+                V0(rows, "release");
+            }
+        }
         break;
     }
     case UI_GROUP: {
@@ -756,7 +821,7 @@ int fortui_appkit_present(void *window, const char *records, long n, int painted
     if (!root || window_shown != window) {
         rc_t b = ((rc_t(*)(id, SEL))msg)(content, S("bounds"));
         backdrop = alloc_frame("NSVisualEffectView", b);
-        VL(backdrop, "setMaterial:", 12);
+        VL(backdrop, "setMaterial:", 21);
         VL(backdrop, "setBlendingMode:", 0);
         VL(backdrop, "setState:", 0);
         VL(backdrop, "setAutoresizingMask:", 18);
@@ -770,6 +835,17 @@ int fortui_appkit_present(void *window, const char *records, long n, int painted
         window_shown = window;
     }
     VB(backdrop, "setHidden:", painted);
+    {   /* Without pixels of FortUI's own, the window is see-through so the
+         * material behind the controls shows the desktop, not a flat colour. */
+        id layer = O0(content, "layer");
+        VB((id)window, "setOpaque:", painted);
+        V1((id)window, "setBackgroundColor:", painted ? colour("windowBackgroundColor")
+                                                      : colour("clearColor"));
+        if (layer) {
+            VB(layer, "setOpaque:", painted);
+            if (!painted) V1(layer, "setContents:", NULL);
+        }
+    }
     char *buf = malloc((size_t)n + 1);
     memcpy(buf, records, (size_t)n);
     buf[n] = 0;
@@ -840,6 +916,7 @@ int fortui_appkit_present(void *window, const char *records, long n, int painted
     return 0;
 }
 int fortui_appkit_pending(void) { return 0; }
+void fortui_appkit_appearance(int mode) { (void)mode; }
 double fortui_appkit_text_width(const char *s, long n, double size, int style) {
     (void)s; (void)n; (void)size; (void)style;
     return 0;
