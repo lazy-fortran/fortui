@@ -177,9 +177,9 @@ contains
     end subroutine compose
 
     subroutine test_order()
-        !! Rectangles, paths and images drawn in the order they came: a blue
-        !! path under a red picture, then a green rectangle and a white path
-        !! over the picture.
+        !! Rectangles, paths, text and images drawn in the order they came: a
+        !! blue path under a red picture, then a green rectangle and a white
+        !! path over the picture, and text covered by a later rectangle.
         integer(int8), allocatable :: pix(:, :, :)
         integer :: stat, w, h
         real :: x, y, cw, ch
@@ -200,6 +200,8 @@ contains
         call canvas_rect(10.0, 10.0, 20.0, 20.0, ui_rgba(0, 255, 0))
         call canvas_path(reshape([60.0, 60.0, 90.0, 60.0, 90.0, 90.0, 60.0, 90.0], [2, 4]), &
             ui_rgba(255, 255, 255), 0_int32)
+        call canvas_run(130.0, 140.0, "MMMM", 40.0, "", rgba=ui_rgba(255, 255, 255))
+        call canvas_rect(125.0, 100.0, 70.0, 45.0, ui_rgba(0, 255, 0))
         call canvas_end(view)
         call ui_present()
         ctx => get_default_context()
@@ -209,8 +211,23 @@ contains
         call check(colour(pix, nint(x + 110), nint(y + 50)) == "b", "order: the path beside the picture")
         call check(colour(pix, nint(x + 20), nint(y + 20)) == "g", "order: a rectangle over the picture before it")
         call check(colour(pix, nint(x + 75), nint(y + 75)) == "w", "order: a path over the picture before it")
+        call check(count_white(pix, nint(x + 126), nint(y + 101), nint(x + 194), nint(y + 144)) == 0, &
+            "order: text under a rectangle after it")
         call ui_shutdown()
     end subroutine test_order
+
+    integer function count_white(pix, x0, y0, x1, y1) result(n)
+        !! The white pixels in the box from (x0, y0) to (x1, y1).
+        integer(int8), intent(in) :: pix(:, :, :)
+        integer, intent(in) :: x0, y0, x1, y1
+        integer :: i, j
+        n = 0
+        do j = y0, y1
+            do i = x0, x1
+                if (colour(pix, i, j) == "w") n = n + 1
+            end do
+        end do
+    end function count_white
 
     character function colour(pix, x, y)
         !! The pixel at (x, y) as r, g, b, w (white) or ? (other).
