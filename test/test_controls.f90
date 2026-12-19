@@ -13,6 +13,7 @@ program test_controls
     character(len=8) :: view_id = 'view'
     integer :: fails = 0, stat, lines, k, pick, seg, chosen, first, last, page_clicks
     logical :: stick, show_modal = .false.
+    real :: page_height = 400.0
     real :: x, y, w, h, y_before, vx, vy, vw, vh, gx, gy, gw, gh
     character(len=12) :: options(3), cols(2), cells(2, 5)
     type(grid_state_t) :: grid
@@ -149,6 +150,12 @@ program test_controls
     call check(page_clicks == 0, 'while a modal dialog is open the page takes no click')
     call click('ask/ok')
     call check(.not. show_modal, 'the dialog''s own button works')
+    show_modal = .true.
+    page_height = 600.0
+    call plain_frames(1)
+    call check(ui_node_rect('ask/ok', x, y, w, h) .and. y > 220.0 .and. y + h < 380.0, &
+        'a dialog after a page that fills the window is centred in the window')
+    show_modal = .false.
 
     ! --- symbols ----------------------------------------------------------------------------
     call check(icon_svg('O12 12 2') == 'M10 12 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0', &
@@ -316,7 +323,7 @@ contains
         integer :: f
         do f = 1, count
             call ui_frame_begin()
-            if (button('under2', 'Page', width=700.0, height=400.0)) page_clicks = page_clicks + 1
+            if (button('under2', 'Page', width=700.0, height=page_height)) page_clicks = page_clicks + 1
             if (show_modal) then
                 call modal_begin('ask', 'Discard the branch?', 360.0, 160.0)
                 if (button('ok', 'Discard')) show_modal = .false.

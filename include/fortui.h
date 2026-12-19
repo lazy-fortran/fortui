@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define FORTUI_ABI_VERSION 1
+#define FORTUI_ABI_VERSION 2
 
 #define FORTUI_NO_KEY INT32_MIN
 #define FORTUI_FILL (-1.0f)
@@ -69,6 +69,8 @@ enum {
 
 /* Modifier bits. */
 enum { FORTUI_MOD_CTRL = 1, FORTUI_MOD_ALT = 2, FORTUI_MOD_SHIFT = 4, FORTUI_MOD_META = 8 };
+/* With the modifiers of fortui_test_press: a repeat of a held key. */
+#define FORTUI_PRESS_REPEAT 256
 
 /* Lifecycle. backend: "auto", "gui", "tui" or "headless" (NULL: "auto");
  * theme: NULL for the default. 0 on success. */
@@ -142,7 +144,9 @@ void fortui_toast(const char *message, int tone, float seconds);
 
 /* Keyboard, focus, clipboard. */
 int fortui_key_pressed(int key);
-int fortui_shortcut(const char *chord, const char *label);
+/* chord: "j", "?", "Escape", "ctrl+k", "g o"; repeat: also each repeat of a
+ * held key; label: the action named in the terminal's key line, or NULL. */
+int fortui_shortcut(const char *chord, const char *label, int repeat);
 void fortui_focus(const char *id, int32_t key);
 int fortui_has_focus(const char *id, int32_t key);
 void fortui_reveal(const char *id, int32_t key);

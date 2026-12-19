@@ -38,11 +38,13 @@ module fortui_capi
         fortui_test_wheel, fortui_test_rect, fortui_test_text_of, fortui_test_focused
 
     !> Version of this interface; a binding refuses a library it does not match.
-    integer(c_int), parameter :: ABI_VERSION = 1
+    integer(c_int), parameter :: ABI_VERSION = 2
     integer(c_int32_t), parameter :: NO_KEY = -huge(0_c_int32_t) - 1_c_int32_t
     !> Bits of a widget result: the value changed; the user submitted or
     !! activated it (Enter in a field, double click in a list).
     integer(c_int), parameter :: RESULT_CHANGED = 1, RESULT_SUBMITTED = 2
+    !> With the modifiers of fortui_test_press: a repeat of a held key.
+    integer, parameter :: PRESS_REPEAT = 256
 
     interface
         pure function c_strlen(s) result(n) bind(C, name="strlen")
@@ -597,13 +599,15 @@ contains
         fortui_key_pressed = flag(ui_key_pressed(int(key)))
     end function fortui_key_pressed
 
-    integer(c_int) function fortui_shortcut(chord, label) bind(C, name="fortui_shortcut")
-        !! 1 in the frame in which `chord` ("j", "ctrl+k", "g g") was pressed;
-        !! `label` names the action for help and menus.
+    integer(c_int) function fortui_shortcut(chord, label, repeat) bind(C, name="fortui_shortcut")
+        !! 1 in the frame in which `chord` ("j", "ctrl+k", "g g") was pressed,
+        !! with `repeat` also for each repeat of a held key; `label` names the
+        !! action for help and menus.
         type(c_ptr), value :: chord, label
+        integer(c_int), value :: repeat
         character(len=:), allocatable :: l
         call opt_str(label, l)
-        fortui_shortcut = flag(ui_shortcut(str(chord), label=l))
+        fortui_shortcut = flag(ui_shortcut(str(chord), repeat=repeat /= 0, label=l))
     end function fortui_shortcut
 
     subroutine fortui_focus(id, key) bind(C, name="fortui_focus")
@@ -664,9 +668,11 @@ contains
 
     subroutine fortui_test_press(key, code, mods) bind(C, name="fortui_test_press")
         !! A key press with modifiers: `key` a FORTUI_KEY_* or 0 with the
-        !! Unicode `code` of a character key.
+        !! Unicode `code` of a character key; FORTUI_PRESS_REPEAT in `mods`
+        !! makes it a repeat of a held key.
         integer(c_int), value :: key, code, mods
-        call ui_inject_press(int(key), int(code), int(mods))
+        call ui_inject_press(int(key), int(code), iand(int(mods), not(PRESS_REPEAT)), &
+            repeat=iand(int(mods), PRESS_REPEAT) /= 0)
     end subroutine fortui_test_press
 
     subroutine fortui_test_text(utf8) bind(C, name="fortui_test_text")

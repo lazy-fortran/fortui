@@ -21,7 +21,7 @@ import ctypes.util
 import os
 from ctypes import POINTER, c_char_p, c_double, c_float, c_int, c_int32, c_size_t, c_void_p
 
-ABI_VERSION = 1
+ABI_VERSION = 2
 NO_KEY = -(2**31)
 FILL = -1.0
 CHANGED, SUBMITTED = 1, 2
@@ -36,6 +36,7 @@ EMPHASIS_NORMAL, EMPHASIS_PRIMARY, EMPHASIS_QUIET = 0, 1, 2
  KEY_INSERT) = range(16)
 KEY_F1 = 16
 MOD_CTRL, MOD_ALT, MOD_SHIFT, MOD_META = 1, 2, 4, 8
+PRESS_REPEAT = 256
 
 _P = c_char_p
 _F = c_float
@@ -89,7 +90,7 @@ _SIGNATURES = {
     "badge": (None, [_P, _I]),
     "toast": (None, [_P, _I, _F]),
     "key_pressed": (_I, [_I]),
-    "shortcut": (_I, [_P, _P]),
+    "shortcut": (_I, [_P, _P, _I]),
     "focus": (None, [_P, c_int32]),
     "has_focus": (_I, [_P, c_int32]),
     "reveal": (None, [_P, c_int32]),
@@ -418,8 +419,8 @@ def key_pressed(key):
     return bool(_lib.fortui_key_pressed(key))
 
 
-def shortcut(chord, label=None):
-    return bool(_lib.fortui_shortcut(_s(chord), _s(label)))
+def shortcut(chord, label=None, repeat=False):
+    return bool(_lib.fortui_shortcut(_s(chord), _s(label), int(bool(repeat))))
 
 
 def focus(id, key=None):
@@ -457,8 +458,8 @@ class testing:
         _lib.fortui_test_key(key)
 
     @staticmethod
-    def press(char, mods=0):
-        _lib.fortui_test_press(KEY_NONE, ord(char), mods)
+    def press(char, mods=0, repeat=False):
+        _lib.fortui_test_press(KEY_NONE, ord(char), mods | (PRESS_REPEAT if repeat else 0))
 
     @staticmethod
     def text(utf8):

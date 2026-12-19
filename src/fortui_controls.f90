@@ -540,16 +540,16 @@ contains
     ! --- dialogs ------------------------------------------------------------------------
 
     subroutine modal_begin(id, title, width, height)
-        !! A modal dialog with `title` as its heading and accessible name; only
-        !! it takes the pointer while open. The application closes it (Escape:
-        !! ui_key_pressed(KEY_ESCAPE)).
+        !! A modal dialog with `title` as its heading and accessible name,
+        !! centred in the window; only it takes the pointer while open. The
+        !! application closes it (Escape: ui_shortcut("Escape"), which a field
+        !! with the focus gives up).
         character(*), intent(in) :: id, title
         real, intent(in), optional :: width, height
-        real :: w, h, aw, ah
-        call layout_available(aw, ah)
+        real :: w, h
         w = 480.0
         if (present(width)) w = width
-        h = min(ah, 360.0)
+        h = 360.0
         if (present(height)) h = height
         call dialog_begin(id, w, h, 12.0, 20.0, label=title)
         call text(title, style=UI_HEADING)

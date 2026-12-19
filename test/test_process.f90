@@ -33,6 +33,13 @@ program test_process
     call process_run([character(4) :: 'pwd'], out, code, cwd='/')
     call check(out == '/' // achar(10), 'the program runs in the given directory')
 
+    ! A program asking for a password on the terminal would stop the client.
+    call process_run([character(48) :: 'sh', '-c', &
+        'ps -o sess= -p $$; ps -o sess= -p $PPID'], out, code)
+    call check(code == 0 .and. index(out, achar(10)) > 0, 'ps reports both sessions')
+    call check(adjustl(out(1:index(out, achar(10)))) /= &
+        adjustl(out(index(out, achar(10)) + 1:)), 'a program runs in its own session')
+
     call process_start(p, [character(32) :: 'fortui-no-such-program'])
     call check(p%status == PROCESS_FAILED .and. len(p%message) > 0, &
         'a program that does not exist fails to start')

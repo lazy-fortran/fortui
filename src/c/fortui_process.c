@@ -1,7 +1,7 @@
 /*
  * fortui_process.c - programs run as asynchronous requests (POSIX).
  *
- * posix_spawn starts the program in its own process group with pipes for
+ * posix_spawn starts the program in its own session with pipes for
  * standard input, output and error; it is safe in a threaded process, unlike
  * code after fork. A thread per program writes its input, collects both
  * outputs into growing buffers, reaps it and calls wake() whenever there is
@@ -170,17 +170,24 @@ void *fortui_process_start(const char *args, int nargs, const char *cwd, const c
     posix_spawn_file_actions_adddup2(&actions, err[1], 2);
     if (cwd && cwd[0]) posix_spawn_file_actions_addchdir_np(&actions, cwd);
     posix_spawnattr_init(&attr);
-    /* Its own group, so that cancelling also ends its children (ssh under
-     * git); default signal handling, whatever the host changed. */
+    /* Its own session: no controlling terminal, so a password prompt (ssh
+     * under git) fails instead of stopping on the host's terminal, and its own
+     * group, so that cancelling also ends its children; default signal
+     * handling, whatever the host changed. */
     sigfillset(&defaults);
     sigdelset(&defaults, SIGKILL);
     sigdelset(&defaults, SIGSTOP);
     posix_spawnattr_setsigdefault(&attr, &defaults);
     sigemptyset(&defaults);
     posix_spawnattr_setsigmask(&attr, &defaults);
+#ifdef POSIX_SPAWN_SETSID
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGDEF |
+                                        POSIX_SPAWN_SETSIGMASK);
+#else
     posix_spawnattr_setpgroup(&attr, 0);
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF |
                                         POSIX_SPAWN_SETSIGMASK);
+#endif
     rc = posix_spawnp(&p->pid, argv[0], &actions, &attr, argv, environ);
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attr);
