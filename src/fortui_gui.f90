@@ -30,7 +30,7 @@ module fortui_gui
     use fortui_paint, only: paint_list_t, paint_frame, paint_face, PAINT_RECT, PAINT_LINE, &
         PAINT_TEXT, PAINT_CLIP, PAINT_UNCLIP, PAINT_CANVAS, PATTERN_CHECKER
     use fortui_theme, only: theme, FACE_REGULAR, FACE_MONO, FACE_CELL, cell_font_family, &
-        STYLE_NATIVE
+        STYLE_NATIVE, theme_follows_desktop
     use fortui_records, only: frame_records
     use fortui_text, only: text_use_measurement, text_use_cell_measure, utf8_encode
     use fortui_fonts, only: font_for, font_lookup
@@ -213,6 +213,10 @@ module fortui_gui
         integer(c_int) function appkit_pending() bind(C, name="fortui_appkit_pending")
             import :: c_int
         end function appkit_pending
+        subroutine appkit_appearance(mode) bind(C, name="fortui_appkit_appearance")
+            import :: c_int
+            integer(c_int), value :: mode
+        end subroutine appkit_appearance
         real(c_double) function appkit_text_width(s, n, size, style) &
                 bind(C, name="fortui_appkit_text_width")
             import :: c_char, c_long, c_double, c_int
@@ -1288,6 +1292,12 @@ contains
         end if
         call release_pages(self)
         if (theme%kind == STYLE_NATIVE) then
+            ! The controls take the theme's appearance: the system's, or fixed.
+            if (theme_follows_desktop()) then
+                call appkit_appearance(0_c_int)
+            else
+                call appkit_appearance(merge(2_c_int, 1_c_int, theme%dark))
+            end if
             ! The system's controls draw the text, so the layout measures with them.
             call text_use_measurement(native_width, native_advance, theme%line_factor)
         else
@@ -1571,6 +1581,7 @@ contains
         type(canvas_store_t), intent(in), target :: store
         real :: bg(4)
         integer :: k
+        logical :: only
         self%presents = self%presents + 1
         if (.not. self%active .or. self%close_requested) return
         self%frame_no = modulo(self%frame_no + 1, 2**30)
@@ -1597,31 +1608,35 @@ contains
                 self%window_bg = bg(1:3)
             end if
         end if
-        call gfx_list_reset(self%list, self%pw, self%ph, bg)
-        self%clip = [0, 0, self%pw, self%ph]
-        self%clip_depth = 0
-        do k = 1, self%paint%n
-            call record(self, frame, store, k)
-        end do
-        if (self%zoom_settled_at > 0d0) then
-            if (self%wake_in < 0.0) then
-                self%wake_in = real(max(0d0, self%zoom_settled_at - real(win_time(), kind(1.0d0))))
-            else
-                self%wake_in = min(self%wake_in, &
-                    real(max(0d0, self%zoom_settled_at - real(win_time(), kind(1.0d0)))))
+        ! The system's controls showing the whole frame: nothing to raster.
+        only = .false.
+        if (.not. self%offscreen) only = native_only(self, frame)
+        if (.not. only) then
+            call gfx_list_reset(self%list, self%pw, self%ph, bg)
+            self%clip = [0, 0, self%pw, self%ph]
+            self%clip_depth = 0
+            do k = 1, self%paint%n
+                call record(self, frame, store, k)
+            end do
+            if (self%zoom_settled_at > 0d0) then
+                if (self%wake_in < 0.0) then
+                    self%wake_in = real(max(0d0, self%zoom_settled_at - real(win_time(), kind(1.0d0))))
+                else
+                    self%wake_in = min(self%wake_in, &
+                        real(max(0d0, self%zoom_settled_at - real(win_time(), kind(1.0d0)))))
+                end if
             end if
-        end if
-        if (self%gpu) then
-            if (.not. gpu_render(self%dev, self%list)) then
-                self%redraw = .true.
-                self%retry_delay = min(1.0, max(1.0 / 60.0, 2.0 * self%retry_delay))
+            if (self%gpu) then
+                if (.not. gpu_render(self%dev, self%list)) then
+                    self%redraw = .true.
+                    self%retry_delay = min(1.0, max(1.0 / 60.0, 2.0 * self%retry_delay))
+                else
+                    self%retry_delay = 0.0
+                end if
             else
-                self%retry_delay = 0.0
+                call cpu_render(self%cpu, self%list)
+                if (.not. self%offscreen) call win_present_pixels(self%win, self%cpu%rgba)
             end if
-        else
-            call cpu_render(self%cpu, self%list)
-            if (.not. self%offscreen .and. .not. native_only(self, frame)) &
-                call win_present_pixels(self%win, self%cpu%rgba)
         end if
         if (.not. self%offscreen) then
             self%drawn = .true.
