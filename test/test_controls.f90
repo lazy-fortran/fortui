@@ -6,7 +6,7 @@ program test_controls
     use fortui_backend_headless, only: headless_backend_t
     use fortui_testing, only: ui_node_rect, ui_inject_pointer, ui_inject_wheel, ui_inject_host, &
         ui_inject_key, ui_node_count, ui_node_runs, ui_node_scroll
-    use fortui_icons, only: icon_svg, icon_polylines, icon_path, icon_name
+    use fortui_icons, only: icon_svg, icon_polylines, icon_path
     use fortui_input, only: HOST_VALUE, HOST_DISMISS
     implicit none
     integer :: section = 1
@@ -160,12 +160,10 @@ program test_controls
     ! --- symbols ----------------------------------------------------------------------------
     call check(icon_svg('O12 12 2') == 'M10 12 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0', &
         'a circle becomes two arcs')
-    call icon_polylines(icon_path('close'), xy, starts, n)
+    call icon_polylines(icon_path('window-close'), xy, starts, n)
     call check(n == 2 .and. starts(3) == 5, 'the close symbol is two strokes')
     call check(all([(len(icon_path(icon_names_at(k))) > 0, k = 1, size(icon_names()))]), &
         'every symbol has strokes')
-    call check(all([(icon_name(icon_path(icon_names_at(k))) == trim(icon_names_at(k)), &
-        k = 1, size(icon_names()))]), 'every symbol is found by its strokes')
 
     ! --- coloured list items ---------------------------------------------------------------
     ! "M  a.f90" staged (lead "M " positive), "?? new" untracked (muted all).
@@ -251,7 +249,7 @@ contains
     function icon_names_at(k) result(name)
         integer, intent(in) :: k
         character(len=:), allocatable :: name
-        character(len=14) :: all(size(icon_names()))
+        character(len=32) :: all(size(icon_names()))
         all = icon_names()
         name = trim(all(k))
     end function icon_names_at

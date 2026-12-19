@@ -16,6 +16,7 @@ module fortui_paint
     use iso_fortran_env, only: int32
     use fortui_layout, only: KIND_DIALOG, KIND_SCROLL, KIND_POPUP, KIND_TOASTS
     use fortui_icons, only: icon_polylines, icon_path
+    use fortui_icon_theme, only: icon_theme_lookup
     use fortui_theme, only: theme, STYLE_CLASSIC, STYLE_NATIVE, FACE_REGULAR, FACE_STRONG, FACE_MONO, &
         ROLE_LABEL
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, &
@@ -29,12 +30,16 @@ module fortui_paint
     private
 
     integer, parameter, public :: PAINT_RECT = 1, PAINT_LINE = 2, PAINT_TEXT = 3, &
-        PAINT_CLIP = 4, PAINT_UNCLIP = 5, PAINT_CANVAS = 6
+        PAINT_CLIP = 4, PAINT_UNCLIP = 5, PAINT_CANVAS = 6, PAINT_ICON = 7
     integer, parameter, public :: PATTERN_NONE = 0, PATTERN_CHECKER = 1
+    ! The icon theme `fortui icons fetch fluent` installs.
+    character(len=*), parameter :: FLUENT = 'FluentSystemIcons'
 
     type, public :: paint_cmd_t
         integer :: kind = 0
         !! Rectangle, clip, canvas and text box; a line runs from (x, y) to (w, h).
+        !! PAINT_ICON: the text is the icon theme and the icon's name on two
+        !! lines, `fill` tints icons of one colour, `face` is 1 when disabled.
         real :: x = 0.0, y = 0.0, w = 0.0, h = 0.0
         real :: radius = 0.0
         !! Border width (rectangles) or thickness (lines), in pixels.
@@ -427,7 +432,7 @@ contains
             call paint_chip(list, node)
         case (UI_ICON)
             call node_box(node, cmd%x, cmd%y, cmd%w, cmd%h)
-            call paint_icon(list, node%icon, cmd%x, cmd%y, min(cmd%w, cmd%h), &
+            call icon_at(list, node%icon, cmd%x, cmd%y, min(cmd%w, cmd%h), &
                 merge(theme%on_surface, tone_colour(node%tone), node%tone == UI_TONE_NORMAL))
         case (UI_CHECKBOX)
             if (theme%kind == STYLE_CLASSIC) then
@@ -1184,17 +1189,39 @@ contains
         aligned_start = node%look == 'fui-grid-head' .or. node%look == 'fui-grid-cell'
     end function aligned_start
 
-    subroutine paint_icon(list, path, x, y, size_px, c)
-        !! A symbol of fortui_icons in the square at (x, y) of `size_px` pixels.
+    subroutine icon_at(list, name, x, y, size_px, c)
+        !! Icon `name` in the square at (x, y) of `size_px` pixels: from the
+        !! look's icon theme where installed, else the symbol of fortui_icons.
         type(paint_list_t), intent(inout) :: list
-        character(*), intent(in) :: path
+        character(*), intent(in) :: name
         real, intent(in) :: x, y, size_px
         integer(int32), intent(in) :: c
         real, allocatable :: xy(:, :)
         integer, allocatable :: starts(:)
-        integer :: n, k, j
+        integer :: n, k, j, drawn
         real :: q, t
-        call icon_polylines(path, xy, starts, n)
+        type(paint_cmd_t) :: cmd
+        character(len=:), allocatable :: icons
+        icons = icon_theme_name()
+        ! an icon classic's set lacks comes from Fluent, in classic's ink
+        if (len(icons) > 0 .and. icons /= FLUENT) then
+            if (len(icon_theme_lookup(icons, name, nint(size_px), drawn)) == 0) icons = FLUENT
+        end if
+        if (len(icons) > 0) then
+            if (len(icon_theme_lookup(icons, name, nint(size_px), drawn)) > 0) then
+                cmd%kind = PAINT_ICON
+                cmd%x = real(nint(x))
+                cmd%y = real(nint(y))
+                cmd%w = real(nint(size_px))
+                cmd%h = cmd%w
+                cmd%size = cmd%w
+                cmd%fill = c
+                cmd%face = merge(1, 0, c == theme%disabled)
+                call list%add(cmd, icons // achar(10) // name)
+                return
+            end if
+        end if
+        call icon_polylines(icon_path(name), xy, starts, n)
         q = size_px / 24.0
         t = max(1.0, 1.75 * q)
         do k = 1, n
@@ -1209,7 +1236,40 @@ contains
                     y + xy(2, j) * q, t, c)
             end if
         end do
-    end subroutine paint_icon
+    end subroutine icon_at
+
+    real function icon_px(text_size)
+        !! Pixels of an icon beside text of `text_size` (see ui_theme_t%icon).
+        real, intent(in) :: text_size
+        if (theme%icon > 0.0) then
+            icon_px = real(nint(theme%icon * s))
+        else
+            icon_px = real(nint(1.25 * text_size * s))
+        end if
+    end function icon_px
+
+    function icon_theme_name() result(name)
+        !! The icon theme of the look: Chicago95 in classic, Fluent System
+        !! Icons in the others; FORTUI_ICON_THEME names another, "none" none.
+        character(len=:), allocatable :: name
+        character(len=:), allocatable, save :: chosen
+        character(len=128) :: v
+        integer :: st
+        if (.not. allocated(chosen)) then
+            call get_environment_variable('FORTUI_ICON_THEME', v, status=st)
+            chosen = ''
+            if (st == 0) chosen = trim(v)
+        end if
+        if (chosen == 'none') then
+            name = ''
+        else if (len(chosen) > 0) then
+            name = chosen
+        else if (theme%kind == STYLE_CLASSIC) then
+            name = 'Chicago95'
+        else
+            name = FLUENT
+        end if
+    end function icon_theme_name
 
     integer(int32) function button_ink(node) result(ink)
         type(ui_node_t), intent(in) :: node
@@ -1244,13 +1304,13 @@ contains
         ink = button_ink(plain)
         pad = real(nint(ui_pad() * s))
         is = 0.0
-        if (allocated(node%icon)) is = real(nint(1.25 * node%text_size * s))
+        if (allocated(node%icon)) is = icon_px(node%text_size)
         gap = real(nint(6.0 * s))
         str = trim(node%text)
         if (node%kind == UI_SELECT) then
             str = text_fit(str, node%text_size, (w - 2.0 * pad - is - gap) / s, weight)
             call label(list, str, x + pad, y, h, node%text_size, weight, ink)
-            call paint_icon(list, node%icon, x + w - pad - is, y + real(floor(0.5 * (h - is))), is, ink)
+            call icon_at(list, node%icon, x + w - pad - is, y + real(floor(0.5 * (h - is))), is, ink)
             return
         end if
         if (node%ellipsis) str = text_fit(str, node%text_size, (w - 2.0 * pad - is - gap) / s, weight)
@@ -1259,13 +1319,13 @@ contains
         if (aligned_start(node)) then
             sx = x + pad
             if (len(str) > 0) call label(list, str, sx, y, h, node%text_size, weight, ink)
-            if (is > 0.0) call paint_icon(list, node%icon, sx + tw + gap, &
+            if (is > 0.0) call icon_at(list, node%icon, sx + tw + gap, &
                 y + real(floor(0.5 * (h - is))), is, ink)
             return
         end if
         if (len(str) == 0) gap = 0.0
         sx = x + real(floor(0.5 * (w - is - gap - tw)))
-        if (is > 0.0) call paint_icon(list, node%icon, sx, y + real(floor(0.5 * (h - is))), is, ink)
+        if (is > 0.0) call icon_at(list, node%icon, sx, y + real(floor(0.5 * (h - is))), is, ink)
         if (len(str) > 0) call label(list, str, sx + is + gap, y, h, node%text_size, weight, ink)
     end subroutine symbol_button
 
@@ -1326,11 +1386,12 @@ contains
             muted = ink
         end if
         is = real(nint(1.0 * node%text_size * s))
-        col = pad + real(nint(1.25 * node%text_size * s)) + real(nint(8 * s))
+        if (theme%icon > 0.0) is = icon_px(node%text_size)
+        col = pad + max(is, real(nint(1.25 * node%text_size * s))) + real(nint(8 * s))
         if (node%toggle .and. node%checked) then
-            call paint_icon(list, icon_path('check'), x + pad, y + real(floor(0.5 * (h - is))), is, ink)
+            call icon_at(list, 'object-select', x + pad, y + real(floor(0.5 * (h - is))), is, ink)
         else if (allocated(node%icon)) then
-            call paint_icon(list, node%icon, x + pad, y + real(floor(0.5 * (h - is))), is, ink)
+            call icon_at(list, node%icon, x + pad, y + real(floor(0.5 * (h - is))), is, ink)
         end if
         if (node%disabled .and. theme%kind == STYLE_CLASSIC .and. .not. lit) then
             call etched_text(list, node%text, x + col, y, h, node%text_size, weight, .false., 0.0)
@@ -1368,7 +1429,7 @@ contains
         end if
         ind = real(nint((16.0 * (node%value - 1.0) + 4.0) * s))
         is = real(nint(0.9 * node%text_size * s))
-        if (node%toggle) call paint_icon(list, icon_path(trim(merge('chevron-down ', 'chevron-right', node%active))), &
+        if (node%toggle) call icon_at(list, trim(merge('pan-down', 'pan-end ', node%active)), &
             x + ind, y + real(floor(0.5 * (h - is))), is, ink)
         call label(list, text_fit(node%text, node%text_size, (w - ind - 20 * s) / s, style_weight(1)), &
             x + ind + real(nint(20 * s)), y, h, node%text_size, style_weight(1), ink)
@@ -1447,12 +1508,12 @@ contains
         is = 0.0
         gap = 0.0
         if (allocated(node%icon)) then
-            is = real(nint(1.25 * node%text_size * s))
+            is = icon_px(node%text_size)
             gap = real(nint(6.0 * s))
         end if
         tw = text_width(trim(node%text), node%text_size, weight) * s
         sx = x + real(floor(0.5 * (w - is - gap - tw)))
-        if (is > 0.0) call paint_icon(list, node%icon, sx, y + real(floor(0.5 * (h - is))), is, ink)
+        if (is > 0.0) call icon_at(list, node%icon, sx, y + real(floor(0.5 * (h - is))), is, ink)
         call label(list, trim(node%text), sx + is + gap, y, h, node%text_size, weight, ink)
         if (node%focused .and. .not. node%disabled) call focus_rect(list, x, y, w, h)
     end subroutine paint_chip

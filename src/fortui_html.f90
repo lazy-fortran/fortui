@@ -11,7 +11,7 @@ module fortui_html
         WIDTH_FILL
     use fortui_layout, only: KIND_ROW, KIND_SPLIT, KIND_PANE, KIND_DIALOG, KIND_SCROLL, KIND_POPUP, &
         KIND_TOASTS, KIND_OVERLAY
-    use fortui_icons, only: icon_svg
+    use fortui_icons, only: icon_svg, icon_path
     use fortui_text, only: ui_str
     use fortui_context, only: fortui_context_t, get_default_context
     implicit none
@@ -165,7 +165,7 @@ contains
             svg = ''
             if (.not. allocated(n%icon)) return
             svg = '<svg viewBox="0 0 24 24" aria-hidden="true" class="fui-icon"><path d="'// &
-                icon_svg(n%icon)//'"></path></svg>'
+                icon_svg(icon_path(n%icon))//'"></path></svg>'
         end function symbol
 
         function labelled(text) result(s)

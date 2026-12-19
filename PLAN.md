@@ -109,39 +109,24 @@ applications are fortphoto, fortedit and fortoffice's Word reader. Each item lan
 headless tests and offscreen renders of the theme gallery in classic, fluent
 and fluent-dark.
 
-- [ ] U1 Icons. Names follow the freedesktop Icon Naming Specification
-      (`document-open`, `edit-undo`, `format-text-bold`, `zoom-in`), and the
-      current 40 names and their consumers move to them without aliases.
-      No icon art is committed to our repositories (Chris, 2026-12-15). The
-      repository holds only a name table and a pinned upstream commit with its
-      SHA-256 for each set.
-      - Fluent, the default look, is compiled in. `fo build` and CMake
-        (`FetchContent`) fetch Fluent UI System Icons (MIT) at the pinned
-        commit, and a generator writes the SVG path text of the mapped icons,
-        regular and filled at 20 px, into a module in the build directory, so
-        an application is one executable without extra files. The MIT notice
-        is compiled in as well: `ui_licenses()` returns it, every application
-        prints it with `--licenses` and shows it in its About dialog. A plain
-        fpm build, which cannot fetch, gets the built-in stroke symbols.
-        Painted hosts fill the paths with the exact-area coverage rasteriser
-        of fortfont into the glyph atlas, once per size, scale and colour.
-      - Classic is loaded at run time and never compiled in: the Chicago95
-        theme (GPL-3.0+, PNG at 16 to 48 px) found by the freedesktop Icon
-        Theme Specification in `$XDG_DATA_DIRS/icons` and
-        `~/.local/share/icons` (on macOS also
-        `~/Library/Application Support/fortui/icons`). `fortui icons fetch
-        chicago95` downloads the pinned commit, checks it and installs it
-        there. Icons scale by whole factors on high-density screens, and
-        disabled icons are embossed in grey and white as Windows 95 drew them.
-        Without the theme, classic falls back to Fluent in the classic palette.
-      - Browsers: the WebAssembly module carries the same compiled-in Fluent
-        paths, and the JavaScript host puts them into the DOM as inline SVG.
-        Classic in the browser loads Chicago95 PNGs from an `icons/` folder
-        that the deployment serves next to the application, installed there by
-        `fortui icons fetch chicago95 --dest`, together with its licence and a
-        link to the pinned upstream source.
-      - Terminal: one character, as today.
-      Tests use icons they generate.
+- [x] U1 Icons. Names follow the freedesktop Icon Naming Specification
+      (`document-open`, `edit-undo`, `format-text-bold`, `zoom-in`), other
+      names the Breeze and Adwaita ones (`select-lasso`, `vcs-branch`); the
+      old names moved without aliases. No icon art is committed (Chris,
+      2026-12-15): `fortui_icon_sets` holds a name table, the pinned commit
+      and the SHA-256 of each set. `fortui icons fetch fluent|chicago95`
+      downloads the files with curl, checks them and installs them with their
+      licence as a freedesktop icon theme in the user's icon folder.
+      `fortui_icon_theme` finds icons as the Icon Theme Specification says;
+      PNGs (Chicago95, 16 to 48 px) are drawn at a size the theme has, scaled
+      only by whole factors, disabled ones embossed as Windows 95 drew them;
+      SVGs (Fluent, regular at 20 px) are filled with fortfont's rasteriser
+      and tinted. Classic falls back to Fluent per icon, then to the stroke
+      symbols; macOS shows SF Symbols, the terminal one character.
+      Changed from the earlier plan: Fluent is installed at run time like
+      Chicago95 instead of compiled in by a build-time generator, which fpm
+      cannot run. Open: icon art in the browser (the page still draws the
+      stroke symbols) and `--licenses` in applications.
 - [ ] U2 Commands. The one command registry of the ecosystem: an application
       or a forthost kind declares each command once (stable id such as
       `edit.undo`, label, icon, shortcut, tooltip, enabled, checked, group).

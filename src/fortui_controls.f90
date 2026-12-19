@@ -25,7 +25,7 @@ module fortui_controls
         icon_size, ICON_GAP, parse_number
     use fortui_input, only: input_activated, input_host_value, input_host_dismissed, &
         input_key_arrived, input_hovered, KEY_ESCAPE, KEY_ARROW_UP, KEY_ARROW_DOWN
-    use fortui_icons, only: icon_path, icon_glyph
+    use fortui_icons, only: icon_known, icon_glyph
     use fortui_text, only: text_width, text_line_height, ui_str, text_cell
     use fortui_core, only: ui_wake_after, ui_time, ui_window_size
     use fortui_canvas, only: ui_rgba
@@ -101,7 +101,7 @@ contains
             node%id = scoped_id(id)
             if (.not. claim(ctx, trim(node%id), "icon")) return
         end if
-        node%icon = icon_path(name)
+        node%icon = name
         node%glyph = icon_glyph(name)
         node%text = ''
         if (present(tooltip)) node%tooltip = tooltip
@@ -153,9 +153,10 @@ contains
         if (present(selected)) node%checked = selected
         if (present(tone)) node%tone = tone
         if (present(icon)) then
-            node%icon = icon_path(icon)
-            node%glyph = icon_glyph(icon)
-            if (len(node%icon) == 0) deallocate (node%icon, node%glyph)
+            if (icon_known(icon)) then
+                node%icon = icon
+                node%glyph = icon_glyph(icon)
+            end if
         end if
         node%height = real(nint(0.875 * ui_control_height()))
         node%width = text_width(label, node%text_size, style_weight(6)) + node%height
@@ -328,8 +329,8 @@ contains
             all = all // trim(options(k)) // achar(10)
         end do
         node%body = all
-        node%icon = icon_path('chevron-down')
-        node%glyph = icon_glyph('chevron-down')
+        node%icon = 'pan-down'
+        node%glyph = icon_glyph('pan-down')
         node%width = resolve_width(width, natural)
         node%width_mode = width_mode(width)
         node%height = ui_control_height()
@@ -380,7 +381,7 @@ contains
         if (present(icon)) then
             hit = button(id, label, emphasis=emphasis, enabled=enabled, icon=icon, tooltip=label)
         else
-            hit = button(id, label, emphasis=emphasis, enabled=enabled, icon='chevron-down')
+            hit = button(id, label, emphasis=emphasis, enabled=enabled, icon='pan-down')
         end if
         if (ctx%current_frame%count > 0) anchor = ctx%current_frame%nodes(ctx%current_frame%count)
         st = ctx%state(trim(anchor%id))
@@ -519,16 +520,16 @@ contains
         next = huge(1.0)
         do k = 1, toast_count
             select case (toasts(k)%tone)
-            case (UI_TONE_POSITIVE); symbol = 'check'
-            case (UI_TONE_NEGATIVE); symbol = 'error'
-            case (UI_TONE_ATTENTION); symbol = 'warning'
-            case default; symbol = 'info'
+            case (UI_TONE_POSITIVE); symbol = 'object-select'
+            case (UI_TONE_NEGATIVE); symbol = 'dialog-error'
+            case (UI_TONE_ATTENTION); symbol = 'dialog-warning'
+            case default; symbol = 'dialog-information'
             end select
             call row_begin(8.0, id="toast" // ui_str(toasts(k)%serial), height=ui_control_height() + 12.0, &
                 look="fui-toast")
             call icon(symbol, tone=toasts(k)%tone)
             call text(toasts(k)%message, width=w - 2.0 * ui_control_height() - 24.0, ellipsis=.true.)
-            if (button("close", "", emphasis=UI_EMPHASIS_QUIET, icon="close", tooltip="Close")) &
+            if (button("close", "", emphasis=UI_EMPHASIS_QUIET, icon="window-close", tooltip="Close")) &
                 toasts(k)%until = 0d0
             call row_end()
             next = min(next, real(toasts(k)%until - ui_time()))
@@ -779,7 +780,7 @@ contains
         end if
         call column_begin(4.0, id=id, look="fui-grid")
         call row_begin(8.0, height=ui_control_height())
-        call icon('search', tone=UI_TONE_MUTED)
+        call icon('edit-find', tone=UI_TONE_MUTED)
         if (text_input("filter", state%filter, placeholder="Filter", &
             width=min(280.0, layout_fill_width()))) state%dirty = .true.
         call grid_order(state, cells)
