@@ -118,6 +118,8 @@ module fortui_frame
         integer :: vertex_serial = 0
         integer :: vertex_version = 0
         integer :: vertex_count = 0
+        ! the frame's rectangles and paths submitted before it, drawn under it
+        integer :: rects_before = 0, paths_before = 0
         integer :: index_count = 0
     end type ui_layer_ref_t
 
@@ -162,6 +164,8 @@ module fortui_frame
         logical :: closed = .true.
         integer(int32) :: fill = 0, stroke = 0
         real :: width = 1.0
+        ! the frame's rectangles submitted before it, drawn under it
+        integer :: rects_before = 0
     end type ui_path_t
 
     type, public :: ui_node_t
@@ -431,7 +435,7 @@ contains
         self%path_xy(:, self%point_count + 1:self%point_count + n) = xy
         self%path_count = self%path_count + 1
         self%paths(self%path_count) = ui_path_t(first=self%point_count + 1, count=n, closed=closed, &
-            fill=fill, stroke=stroke, width=width)
+            fill=fill, stroke=stroke, width=width, rects_before=self%rect_count)
         self%point_count = self%point_count + n
     end subroutine frame_append_path
 

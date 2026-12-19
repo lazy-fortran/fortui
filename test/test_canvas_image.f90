@@ -11,7 +11,10 @@ program test_canvas_image
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_CANVAS, LAYER_IMAGE
     use fortui_canvas, only: canvas_store_t
     use fortui_raster, only: raster_t, raster_map_t, raster_resize, raster_canvas, rgb_pack
-    use fortui_gui, only: gui_backend_t
+    use fortui_gui, only: gui_backend_t, gui_read_pixels
+    use fortui_testing, only: ui_node_rect
+    use fortui_context, only: fortui_context_t, get_default_context
+    use iso_fortran_env, only: int8
     implicit none
 
     integer :: failures = 0
@@ -23,6 +26,7 @@ program test_canvas_image
     call test_raster()
     call scenario(headless_backend_t(), "headless")
     call scenario(gui_backend_t(offscreen=.true.), "gui")
+    call test_order()
 
     if (failures > 0) then
         print '(i0,a)', failures, " canvas image checks failed"
@@ -171,5 +175,59 @@ contains
         call canvas_end(view)
         call ui_present()
     end subroutine compose
+
+    subroutine test_order()
+        !! Rectangles, paths and images drawn in the order they came: a blue
+        !! path under a red picture, then a green rectangle and a white path
+        !! over the picture.
+        integer(int8), allocatable :: pix(:, :, :)
+        integer :: stat, w, h
+        real :: x, y, cw, ch
+        type(fortui_context_t), pointer :: ctx
+        type(canvas_view_t) :: view
+        type(canvas_events_t) :: ev
+        integer(int32) :: red(1, 1)
+        call ui_init(gui_backend_t(offscreen=.true., cpu_only=.true.), 320, 240, "FortUI order", &
+            target_fps=0, vsync=.false., stat=stat)
+        call check(stat == 0, "order: init")
+        if (stat /= 0) return
+        red = ui_rgba(255, 0, 0)
+        call ui_frame_begin()
+        call canvas_begin("order", view, ev, width=200.0, height=150.0, fill=ui_rgba(0, 0, 0))
+        call canvas_path(reshape([0.0, 0.0, 120.0, 0.0, 120.0, 100.0, 0.0, 100.0], [2, 4]), &
+            ui_rgba(0, 0, 255), 0_int32)
+        call canvas_image("red", 1, red, 0.0, 0.0, 100.0, 100.0)
+        call canvas_rect(10.0, 10.0, 20.0, 20.0, ui_rgba(0, 255, 0))
+        call canvas_path(reshape([60.0, 60.0, 90.0, 60.0, 90.0, 90.0, 60.0, 90.0], [2, 4]), &
+            ui_rgba(255, 255, 255), 0_int32)
+        call canvas_end(view)
+        call ui_present()
+        ctx => get_default_context()
+        call gui_read_pixels(ctx%backend, pix, w, h)
+        call check(ui_node_rect("order", x, y, cw, ch), "order: the canvas is laid out")
+        call check(colour(pix, nint(x + 50), nint(y + 50)) == "r", "order: a picture over the path before it")
+        call check(colour(pix, nint(x + 110), nint(y + 50)) == "b", "order: the path beside the picture")
+        call check(colour(pix, nint(x + 20), nint(y + 20)) == "g", "order: a rectangle over the picture before it")
+        call check(colour(pix, nint(x + 75), nint(y + 75)) == "w", "order: a path over the picture before it")
+        call ui_shutdown()
+    end subroutine test_order
+
+    character function colour(pix, x, y)
+        !! The pixel at (x, y) as r, g, b, w (white) or ? (other).
+        integer(int8), intent(in) :: pix(:, :, :)
+        integer, intent(in) :: x, y
+        integer :: c(3)
+        c = iand(int(pix(1:3, x + 1, y + 1)), 255)
+        colour = "?"
+        if (all(c > 200)) then
+            colour = "w"
+        else if (c(1) > 200 .and. c(2) < 60 .and. c(3) < 60) then
+            colour = "r"
+        else if (c(2) > 200 .and. c(1) < 60 .and. c(3) < 60) then
+            colour = "g"
+        else if (c(3) > 200 .and. c(1) < 60 .and. c(2) < 60) then
+            colour = "b"
+        end if
+    end function colour
 
 end program test_canvas_image

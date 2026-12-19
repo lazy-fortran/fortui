@@ -1050,16 +1050,41 @@ contains
         width = (real(pen26) / 64.0) * ratio * sx
     end subroutine add_glyphs
 
-    subroutine record_rects(self, frame, node, ox, oy, z)
-        !! A canvas's rectangles at zoom z (pixels per world unit), under its
-        !! layers and runs: page backgrounds, shading, rules.
+    subroutine record_until(self, frame, node, ox, oy, z, rects, paths, r_done, p_done)
+        !! A canvas's rectangles and paths up to the frame's rects-th and
+        !! paths-th, each path over the rectangles submitted before it;
+        !! r_done and p_done the last ones recorded.
         type(gui_backend_t), intent(inout) :: self
         type(ui_frame_t), intent(in) :: frame
         type(ui_node_t), intent(in) :: node
         real, intent(in) :: ox, oy, z
+        integer, intent(in) :: rects, paths
+        integer, intent(inout) :: r_done, p_done
+        integer :: r_last, p_last, upto
+        r_last = node%rect_first + node%rect_count - 1
+        p_last = node%path_first + node%path_count - 1
+        do while (p_done < min(paths, p_last))
+            upto = min(frame%paths(p_done + 1)%rects_before, r_last)
+            if (upto > r_done) call record_rects(self, frame, r_done + 1, upto, ox, oy, z)
+            r_done = max(r_done, upto)
+            call record_paths(self, frame, p_done + 1, p_done + 1, ox, oy, z)
+            p_done = p_done + 1
+        end do
+        upto = min(rects, r_last)
+        if (upto > r_done) call record_rects(self, frame, r_done + 1, upto, ox, oy, z)
+        r_done = max(r_done, upto)
+    end subroutine record_until
+
+    subroutine record_rects(self, frame, first, last, ox, oy, z)
+        !! The frame's rectangles first to last at zoom z (pixels per world
+        !! unit): page backgrounds, shading, rules.
+        type(gui_backend_t), intent(inout) :: self
+        type(ui_frame_t), intent(in) :: frame
+        integer, intent(in) :: first, last
+        real, intent(in) :: ox, oy, z
         integer :: j
         real :: c(4)
-        do j = node%rect_first, node%rect_first + node%rect_count - 1
+        do j = first, last
             associate (r => frame%rects(j))
                 call unpack(r%rgba, c)
                 call gfx_add_shape(self%list, self%clip, [ox + r%x * z, oy + r%y * z, &
@@ -1068,17 +1093,18 @@ contains
         end do
     end subroutine record_rects
 
-    subroutine record_paths(self, frame, node, ox, oy, z)
-        !! A canvas's paths at zoom z: fills as one rectangle per pixel row
-        !! and span between edge crossings (even-odd), strokes as segments.
+    subroutine record_paths(self, frame, first, last, ox, oy, z)
+        !! The frame's paths first to last at zoom z: fills as one rectangle
+        !! per pixel row and span between edge crossings (even-odd), strokes
+        !! as segments.
         type(gui_backend_t), intent(inout) :: self
         type(ui_frame_t), intent(in) :: frame
-        type(ui_node_t), intent(in) :: node
+        integer, intent(in) :: first, last
         real, intent(in) :: ox, oy, z
         integer :: j, k, n, row, top, bottom, nx, a, b
         real :: c(4), s(4), yc, x0, y0, x1, y1
         real, allocatable :: px(:), py(:), cross(:)
-        do j = node%path_first, node%path_first + node%path_count - 1
+        do j = first, last
             associate (p => frame%paths(j))
                 n = p%count
                 px = ox + frame%path_xy(1, p%first:p%first + n - 1) * z
@@ -1840,16 +1866,16 @@ contains
     end subroutine free_layer
 
     subroutine record_canvas(self, frame, store, index, x, y, w, h, fill)
-        !! A canvas: fill, its rectangles, its layers in order (images as
-        !! textured quads, points and lines from their retained buffers), its
-        !! runs, then its labels.
+        !! A canvas: fill, its rectangles, paths and layers in the order they
+        !! came (images as textured quads, points and lines from their
+        !! retained buffers), its runs, then its labels.
         type(gui_backend_t), intent(inout) :: self
         type(ui_frame_t), intent(in) :: frame
         type(canvas_store_t), intent(in), target :: store
         integer, intent(in) :: index
         real, intent(in) :: x, y, w, h
         integer(int32), intent(in) :: fill
-        integer :: j, saved(4)
+        integer :: j, saved(4), r_done, p_done
         real :: c(4), z, ox, oy, sx, sy, sw, sh
         logical :: fresh, attributes, indices, upload
         saved = self%clip
@@ -1862,8 +1888,12 @@ contains
             z = node%canvas_view%zoom * self%scale
             ox = (node%x + node%canvas_view%pan_x) * self%scale
             oy = (node%y + node%canvas_view%pan_y) * self%scale
-            call record_rects(self, frame, node, ox, oy, z)
+            ! rectangles, paths and layers in the order they came
+            r_done = node%rect_first - 1
+            p_done = node%path_first - 1
             do j = node%layer_first, node%layer_first + node%layer_count - 1
+                call record_until(self, frame, node, ox, oy, z, frame%layers(j)%rects_before, &
+                    frame%layers(j)%paths_before, r_done, p_done)
                 associate (ref => frame%layers(j))
                     if (ref%kind == LAYER_SPRITES) then
                         call record_sprites(self, store, store%layers(ref%slot), ox, oy, z)
@@ -1902,7 +1932,7 @@ contains
                     end if
                 end associate
             end do
-            call record_paths(self, frame, node, ox, oy, z)
+            call record_until(self, frame, node, ox, oy, z, huge(1), huge(1), r_done, p_done)
             call record_runs(self, frame, node, ox, oy, z)
             do j = node%label_first, node%label_first + node%label_count - 1
                 associate (lab => frame%labels(j))
