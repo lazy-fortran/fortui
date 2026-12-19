@@ -20,6 +20,7 @@ module fortui_print
     !! that must not stall runs them between frames. Encrypted connections (ipps,
     !! https) are not made: a device reached only that way reports no live state.
     use iso_fortran_env, only: int8
+    use iso_c_binding, only: c_int
     use fortui_ipp, only: ipp_msg_t, ipp_attr_t, ipp_request, ipp_attr, ipp_add, &
         ipp_value_str, ipp_value_int, ipp_value_col, ipp_find, ipp_str, ipp_int, &
         ipp_members, ipp_post, ipp_get, ipp_split_uri, ipp_user, IPP_OPERATION, IPP_JOB, &
@@ -116,6 +117,23 @@ module fortui_print
     integer, parameter :: DEVICE_TIMEOUT_MS = 400
     ! Sending a page of tens of megabytes to a busy printer takes a while.
     integer, parameter :: JOB_TIMEOUT_MS = 120000
+    ! A printer still busy with the job before answers server-error-busy: the
+    ! job is sent again after a pause (RFC 8011, 4.1.1), for up to a minute.
+    integer, parameter :: IPP_SERVER_BUSY = int(z'0507'), BUSY_PAUSE_MS = 500, BUSY_TRIES = 120
+
+    interface
+#ifdef _WIN32
+        subroutine pause_ms(ms) bind(C, name="Sleep")
+            import :: c_int
+            integer(c_int), value :: ms
+        end subroutine pause_ms
+#else
+        integer(c_int) function c_usleep(us) bind(C, name="usleep")
+            import :: c_int
+            integer(c_int), value :: us
+        end function c_usleep
+#endif
+    end interface
     character(len=*), parameter :: CAPABILITY_ATTRIBUTES(12) = [character(len=40) :: &
         "media-col-database", "media-supported", "media-type-supported", &
         "media-source-supported", "print-quality-supported", &
@@ -124,6 +142,26 @@ module fortui_print
         "printer-uri-supported"]
 
 contains
+
+    subroutine post_job(where, req, resp, error, document)
+        !! Send a job with its document; again while the printer is busy.
+        type(target_t), intent(in) :: where
+        type(ipp_msg_t), intent(in) :: req
+        type(ipp_msg_t), intent(out) :: resp
+        character(len=:), allocatable, intent(out) :: error
+        integer(int8), intent(in) :: document(:)
+        integer :: tries
+        do tries = 1, BUSY_TRIES
+            call ipp_post(where%host, where%port, where%resource, req, resp, error, document, &
+                JOB_TIMEOUT_MS)
+            if (len(error) > 0 .or. resp%code /= IPP_SERVER_BUSY) return
+#ifdef _WIN32
+            call pause_ms(int(BUSY_PAUSE_MS, c_int))
+#else
+            if (c_usleep(int(1000 * BUSY_PAUSE_MS, c_int)) /= 0) continue
+#endif
+        end do
+    end subroutine post_job
 
     logical function print_available()
         !! Whether this build can print: always, where there are sockets.
@@ -289,8 +327,7 @@ contains
 
         call job_request(req, job, where, media, "image/pwg-raster")
 
-        call ipp_post(where%host, where%port, where%resource, req, resp, error, &
-            doc%bytes(1:doc%n), JOB_TIMEOUT_MS)
+        call post_job(where, req, resp, error, doc%bytes(1:doc%n))
         if (len(error) > 0) then
             res%status = PRINT_FAILED
             res%message = "sending the page failed: " // error
@@ -377,7 +414,7 @@ contains
         if (res%status /= PRINT_OK) return
         call media_list(resp, media)
         call job_request(req, job, where, media, format)
-        call ipp_post(where%host, where%port, where%resource, req, resp, error, bytes, JOB_TIMEOUT_MS)
+        call post_job(where, req, resp, error, bytes)
         if (len(error) > 0) then
             res%status = PRINT_FAILED
             res%message = "sending the document failed: " // error

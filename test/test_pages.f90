@@ -140,12 +140,12 @@ contains
         b%offscreen = .true.
         b%cpu_only = cpu_only
         pv = page_view_t()
-        call ui_init(b, 400, 300, "pages", stat=stat, theme_name="fluent")
+        call ui_init(b, 400, 300, "pages", stat=stat, theme_name="fluent-light")
         call check(stat == 0, "offscreen init")
         allocate (px(4, 0, 0))
         if (present(gpu_used)) gpu_used = .false.
         if (stat /= 0) return
-        call ui_set_theme("fluent")
+        call ui_set_theme("fluent-light")
         call compose(1)
         if (sizes > 1) call compose(sizes)
         call compose(1)
