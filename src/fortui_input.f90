@@ -77,6 +77,9 @@ module fortui_input
         ! key of a chord whose first key is kept here.
         logical :: sorted = .false.
         logical :: consumed = .false.
+        ! Where the character's text starts in the frame's text (bytes before
+        ! it), or -1 for a key that types none.
+        integer :: text_at = -1
         logical :: wanted = .false.
         logical :: final = .false.
         integer :: first_key = KEY_NONE
@@ -157,6 +160,10 @@ module fortui_input
         integer :: key_text_pos(MAX_FRAME_KEYS) = 0
         character(len=MAX_FRAME_TEXT) :: text = ""
         integer :: text_len = 0
+        ! Text typed after a key that pressed a chord, for the next frame: that
+        ! chord may move the focus into the field the text is meant for.
+        character(len=MAX_FRAME_TEXT) :: later = ""
+        integer :: later_len = 0
         logical :: resized = .false.
         double precision :: time = 0.0d0
         real :: press_x = 0.0
@@ -221,7 +228,9 @@ contains
         input%wheel = 0.0
         input%wheel_x = 0.0
         input%key_count = 0
-        input%text_len = 0
+        input%text_len = input%later_len
+        if (input%later_len > 0) input%text(1:input%later_len) = input%later(1:input%later_len)
+        input%later_len = 0
         input%resized = .false.
         input%activated_id = ""
         input%scroll_id = ""
@@ -257,7 +266,7 @@ contains
         !! Append committed UTF-8 text typed during this frame.
         type(input_state_t), intent(inout) :: input
         character(*), intent(in) :: utf8
-        integer :: n, at, cp, nbytes
+        integer :: n, at, cp, nbytes, count
 
         n = min(len(utf8), MAX_FRAME_TEXT - input%text_len)
         if (n <= 0) return
@@ -267,7 +276,12 @@ contains
         at = 1
         do while (at <= n)
             call utf8_decode(utf8(1:n), at, cp, nbytes)
-            if (cp > 32 .and. cp /= 127) call input_key_press(input, KEY_NONE, cp, 0)
+            if (cp > 32 .and. cp /= 127) then
+                count = input%press_count
+                call input_key_press(input, KEY_NONE, cp, 0)
+                if (input%press_count > count) input%presses(input%press_count)%text_at = &
+                    input%text_len - n + at - 1
+            end if
             at = at + nbytes
         end do
     end subroutine input_type_text
@@ -765,7 +779,7 @@ contains
         integer, intent(in) :: focus
         double precision, intent(in) :: time
         logical :: claimed, repeats
-        integer :: i, k
+        integer :: i, j, k
 
         input%press_shown = 0
         if (input%press_count == 0) return
@@ -776,16 +790,29 @@ contains
             call sort_press(input%claimed, input%claimed_count, input%track, focus, &
                 input%presses(i), claimed, repeats)
         end do
+        ! After a press that presses a chord, the rest waits: the chord may move
+        ! the focus (c opens a dialog whose field the next keys are typed into).
         shown: do i = 1, input%press_count
-            if (input%presses(i)%wanted) then
-                do k = 1, i - 1
-                    ! The second key of a two-key chord stays with its first.
-                    if (presses_chord(input, input%presses(k)) .and. .not. (k == i - 1 .and. &
-                        input%presses(i)%final)) exit shown
-                end do
-            end if
+            do k = 1, i - 1
+                ! The second key of a two-key chord stays with its first.
+                if (presses_chord(input, input%presses(k)) .and. .not. (k == i - 1 .and. &
+                    input%presses(i)%final)) exit shown
+            end do
             input%press_shown = i
         end do shown
+        ! So does the text of the keys that wait.
+        do i = input%press_shown + 1, input%press_count
+            k = input%presses(i)%text_at
+            if (k < 0 .or. k >= input%text_len) cycle
+            input%later_len = input%text_len - k
+            input%later(1:input%later_len) = input%text(k + 1:input%text_len)
+            input%text_len = k
+            do j = i, input%press_count
+                if (input%presses(j)%text_at >= 0) &
+                    input%presses(j)%text_at = input%presses(j)%text_at - k
+            end do
+            exit
+        end do
     end subroutine input_sort_presses
 
     logical function input_shortcut(input, chord, repeat) result(pressed)

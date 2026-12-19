@@ -19,7 +19,7 @@ program test_keys_focus
 
     integer :: n_j, n_q, n_enter, n_escape, n_down, n_go, n_o, n_modk, n_bad, n_click
     integer :: n_canvas = 0
-    integer :: stat, at, tag_first, tag_last
+    integer :: stat, at, tag_first, tag_last, k
     logical :: submitted, with_escape, entered
     character(len=:), allocatable :: name, notes, focus_first, focus_last, reveal, html, plain
     type(ui_stats_t) :: stats
@@ -198,6 +198,18 @@ program test_keys_focus
     call frame()
     call check(ui_host_key_claim(KEY_ESCAPE, 0, 0, 0.0d0) == CLAIM_DELIVER, &
         "Escape always reaches the application")
+
+    ! Type-ahead: / moves the focus into a field, and what is typed with it
+    ! before a frame goes into that field, not to the control that had the focus.
+    focus_first = "go"
+    do k = 1, 20
+        call frame()
+    end do
+    name = ""
+    call ui_inject_text("/ab")
+    call frame()
+    call frame()
+    call check(name == "ab", "keys typed after a shortcut that focuses a field go into it")
     call ui_shutdown()
 
     ! --- the host's answer and the frames agree -------------------------------
@@ -325,6 +337,7 @@ contains
         if (ui_shortcut("g i")) continue
         if (ui_shortcut("o")) n_o = n_o + 1
         if (ui_shortcut("mod+k")) n_modk = n_modk + 1
+        if (ui_shortcut("/")) focus_first = "name"
         if (ui_shortcut("hyper+x") .or. ui_shortcut("a b c") .or. ui_shortcut("")) n_bad = n_bad + 1
         call column_begin(8.0, id="c")
         if (len(focus_first) > 0) call ui_focus(focus_first)
