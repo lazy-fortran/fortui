@@ -299,7 +299,7 @@ addToLibrary({
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { FUI.push([6]); });
     },
     tags: { 2: 'button', 3: 'input', 4: 'label', 5: 'button', 6: 'canvas', 8: 'input', 9: 'a',
-      10: 'textarea', 11: 'select', 12: 'span', 13: 'span', 14: 'select' },
+      10: 'textarea', 11: 'select', 12: 'span', 13: 'span', 14: 'select', 15: 'button' },
     // A symbol: SVG path data from fortui_icons in a 24 x 24 box, stroked in
     // the text colour.
     svg: function (d, size) {
@@ -696,6 +696,25 @@ addToLibrary({
           else el.removeAttribute('aria-pressed');
           if (f[22]) { if (el.title !== f[22]) { el.title = f[22]; el.setAttribute('aria-label', f[22]); } }
           else if (el.title) { el.removeAttribute('title'); el.removeAttribute('aria-label'); }
+          break;
+        case 15:
+          // A menu command: its label, its shortcut at the end, a check mark when it toggles.
+          if (el._label !== text + '\u001f' + body) {
+            el._label = text + '\u001f' + body;
+            var name = document.createElement('span');
+            name.textContent = text;
+            var keys = document.createElement('span');
+            keys.className = 'fui-shortcut';
+            keys.textContent = body;
+            el.replaceChildren(name, keys);
+          }
+          if (flags & 512) {
+            el.setAttribute('role', 'menuitemcheckbox');
+            el.setAttribute('aria-checked', (flags & 32) ? 'true' : 'false');
+          } else {
+            el.setAttribute('role', 'menuitem');
+            el.removeAttribute('aria-checked');
+          }
           break;
         case 5:
           if (el.textContent !== text) el.textContent = text;
