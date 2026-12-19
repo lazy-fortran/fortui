@@ -33,19 +33,21 @@ module fortui_menus
     use fortui_frame, only: ui_node_t, UI_MENU_ITEM, UI_SEPARATOR, label_size, ui_control_height, &
         ui_control_padding
     use fortui_layout, only: row_begin, row_end, float_begin, float_end, KIND_POPUP
-    use fortui_widgets, only: scoped_id, claim, composing, decorate_from_input, place_and_emit
+    use fortui_widgets, only: scoped_id, claim, composing, decorate_from_input, place_and_emit, button
     use fortui_input, only: input_activated, input_key_arrived, input_hovered, input_swallow_keys, &
         KEY_ESCAPE, KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ENTER, &
         KEY_SPACE, KEY_F1
     use fortui_icons, only: icon_known, icon_glyph
     use fortui_text, only: text_width, text_line_height
     use fortui_core, only: ui_shortcut, ui_native_menus
+    use fortui_theme, only: theme, STYLE_CLASSIC
     implicit none
     private
 
     public :: menu_bar_begin, menu_bar_end, menu_begin, menu_end, menu_item, menu_separator
     public :: context_menu_begin, context_menu_end
     public :: ui_shortcut_text, menu_label
+    public :: toolbar_begin, toolbar_end, tool_button, toolbar_separator
 
     ! What the bar being composed knows: its state, the menu number, whether
     ! that menu is open, its items so far and the widest of them.
@@ -53,7 +55,7 @@ module fortui_menus
     logical, save :: open_now = .false.
     real, save :: widest = 0.0, popup_w = 0.0, bar_box(4) = 0.0
     character(len=1), save :: typed = ""
-    integer, save :: title_state = 0, item_sep = 0
+    integer, save :: title_state = 0, item_sep = 0, tool_sep = 0
     ! The bar goes to the system menu bar: its description so far and the
     ! last item's tag.
     logical, save :: native = .false.
@@ -440,6 +442,70 @@ contains
         node%height = max(5.0, nint(0.25 * item_height()) * 1.0)
         call place_and_emit(ctx, node)
     end subroutine menu_separator
+
+    ! --- toolbars -------------------------------------------------------------------
+
+    subroutine toolbar_begin(id)
+        !! A row of tool buttons, continued on a further line when it does not
+        !! fit: flat buttons that rise under the pointer in classic, subtle
+        !! buttons in Fluent.
+        character(*), intent(in) :: id
+        call row_begin(merge(0.0, 4.0, theme%kind == STYLE_CLASSIC), id=id, look="fui-toolbar", &
+            wrap=.true.)
+        tool_sep = 0
+    end subroutine toolbar_begin
+
+    subroutine toolbar_end()
+        call row_end()
+    end subroutine toolbar_end
+
+    logical function tool_button(id, label, icon, key, enabled, pressed, shortcut) result(clicked)
+        !! A command of a toolbar: its icon, with `label` (and the shortcut's
+        !! text) as tooltip; the label instead where the icon is unknown.
+        !! `pressed` latches it (a tool, a view).
+        character(*), intent(in) :: id, label, icon
+        integer, intent(in), optional :: key
+        logical, intent(in), optional :: enabled, pressed
+        character(*), intent(in), optional :: shortcut
+        character(len=:), allocatable :: tip
+        real :: h, w
+        tip = label
+        if (present(shortcut)) tip = label // " (" // ui_shortcut_text(shortcut) // ")"
+        h = tool_height()
+        w = merge(h + 1.0, h, theme%kind == STYLE_CLASSIC)
+        if (icon_known(icon)) then
+            clicked = button(id, "", key=key, width=w, height=h, enabled=enabled, pressed=pressed, &
+                tooltip=tip, icon=icon, look="fui-tool")
+        else
+            clicked = button(id, label, key=key, height=h, enabled=enabled, pressed=pressed, &
+                tooltip=tip, look="fui-tool")
+        end if
+    end function tool_button
+
+    subroutine toolbar_separator()
+        !! A line between groups of tool buttons.
+        type(fortui_context_t), pointer :: ctx
+        type(ui_node_t) :: node
+        ctx => get_default_context()
+        if (.not. composing(ctx)) return
+        node%kind = UI_SEPARATOR
+        node%look = "fui-tool"
+        tool_sep = tool_sep + 1
+        node%id = scoped_id("sep", tool_sep)
+        node%width = merge(8.0, 9.0, theme%kind == STYLE_CLASSIC)
+        node%height = tool_height()
+        call place_and_emit(ctx, node)
+    end subroutine toolbar_separator
+
+    real function tool_height()
+        !! 22 x 23 in classic (as Windows 95 toolbars), else a control's height.
+        if (theme%kind == STYLE_CLASSIC) then
+            tool_height = 22.0
+        else
+            tool_height = ui_control_height()
+        end if
+        tool_height = max(tool_height, theme%icon + 6.0)
+    end function tool_height
 
     real function item_height()
         item_height = max(text_line_height(label_size()) + 6.0, 0.8 * ui_control_height())

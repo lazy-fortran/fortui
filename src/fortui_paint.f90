@@ -407,7 +407,9 @@ contains
         case (UI_TEXT, UI_LINK)
             call paint_text_node(list, node)
         case (UI_BUTTON)
-            if (allocated(node%icon) .or. aligned_start(node)) then
+            if (node%look == 'fui-tool') then
+                call tool_button_paint(list, node)
+            else if (allocated(node%icon) .or. aligned_start(node)) then
                 call symbol_button(list, node)
             else if (theme%kind == STYLE_CLASSIC) then
                 call classic_button(list, node)
@@ -1457,12 +1459,84 @@ contains
         call rect(list, x + x0, base, cw, u, ink)
     end subroutine access_underline
 
-    subroutine paint_separator(list, node)
-        !! Fluent: a hairline; classic: an etched groove.
+    subroutine tool_button_paint(list, node)
+        !! A toolbar button. Classic as Windows 95 toolbars: flat on the face,
+        !! a thin raised edge under the pointer, sunken while pressed, sunken
+        !! over a white dither while latched. Fluent: a subtle button.
         type(paint_list_t), intent(inout) :: list
         type(ui_node_t), intent(in) :: node
-        real :: x, y, w, h, my
+        type(ui_node_t) :: plain
+        real :: x, y, w, h, d, is, tw, gap
+        integer(int32) :: ink
+        integer :: weight
         call node_box(node, x, y, w, h)
+        d = 0.0
+        ink = theme%on_surface
+        if (node%disabled) ink = theme%disabled
+        if (theme%kind == STYLE_CLASSIC) then
+            if (node%toggle .and. node%checked) then
+                if (.not. (node%active .and. node%hovered)) call rect(list, x + u, y + u, w - 2 * u, &
+                    h - 2 * u, theme%hilight, stroke=theme%face, pattern=PATTERN_CHECKER)
+                call thin_edge(theme%shadow, theme%hilight)
+                d = u
+            else if (node%active .and. node%hovered .and. .not. node%disabled) then
+                call thin_edge(theme%shadow, theme%hilight)
+                d = u
+            else if (node%hovered .and. .not. node%disabled) then
+                call thin_edge(theme%hilight, theme%shadow)
+            end if
+        else
+            plain = node
+            plain%text = ''
+            plain%emphasis = UI_EMPHASIS_QUIET
+            call fluent_button(list, plain)
+            ink = button_ink(plain)
+        end if
+        weight = style_weight(ROLE_LABEL)
+        if (allocated(node%icon)) then
+            is = icon_px(node%text_size)
+            tw = 0.0
+            gap = 0.0
+            if (len_trim(node%text) > 0) then
+                tw = text_width(trim(node%text), node%text_size, weight) * s
+                gap = real(nint(6.0 * s))
+            end if
+            call icon_at(list, node%icon, real(nint(x + 0.5 * (w - is - gap - tw))) + d, &
+                y + real(floor(0.5 * (h - is))) + d, is, ink)
+            if (tw > 0.0) call label(list, trim(node%text), x + real(nint(0.5 * (w - is - gap - tw))) + is + gap &
+                + d, y + d, h, node%text_size, weight, ink)
+        else if (node%disabled .and. theme%kind == STYLE_CLASSIC) then
+            call etched_text(list, trim(node%text), x, y, h, node%text_size, weight, .true., w)
+        else
+            call label(list, trim(node%text), x + d, y + d, h, node%text_size, weight, ink, .true., w)
+        end if
+    contains
+        subroutine thin_edge(tl, br)
+            integer(int32), intent(in) :: tl, br
+            call rect(list, x, y, w - u, u, tl)
+            call rect(list, x, y, u, h - u, tl)
+            call rect(list, x, y + h - u, w, u, br)
+            call rect(list, x + w - u, y, u, h, br)
+        end subroutine thin_edge
+    end subroutine tool_button_paint
+
+    subroutine paint_separator(list, node)
+        !! Fluent: a hairline; classic: an etched groove. Upright between tool
+        !! buttons.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        real :: x, y, w, h, my, mx
+        call node_box(node, x, y, w, h)
+        if (node%look == 'fui-tool') then
+            mx = x + real(floor(0.5 * w))
+            if (theme%kind == STYLE_CLASSIC) then
+                call rect(list, mx - u, y + u, u, h - 2 * u, theme%shadow)
+                call rect(list, mx, y + u, u, h - 2 * u, theme%hilight)
+            else
+                call rect(list, mx, y + 4 * s, max(1.0, real(nint(s))), h - 8 * s, theme%outline_variant)
+            end if
+            return
+        end if
         my = y + real(floor(0.5 * h))
         if (theme%kind == STYLE_CLASSIC) then
             call rect(list, x + u, my - u, w - 2 * u, u, theme%shadow)
