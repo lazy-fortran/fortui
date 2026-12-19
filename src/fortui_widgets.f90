@@ -257,16 +257,19 @@ contains
     end subroutine text
 
     logical function list_box(id, items, selected, activated, width, height, tones, lead, &
-            lead_tones, style) result(changed)
+            lead_tones, style, run_ends, run_tones) result(changed)
         !! A single selection, with wheel, pointer and keyboard navigation.
         !! `tones(k)` colours item k; its first `lead(k)` bytes (a status, a
-        !! hash, a marker) take `lead_tones(k)` instead. `style` UI_CODE shows
-        !! the items monospaced (diffs, logs).
+        !! hash, a marker) take `lead_tones(k)` instead. For more colours,
+        !! item k is cut at the byte ends `run_ends(:, k)` (rising; 0 ends the
+        !! list) and run j takes `run_tones(j, k)`; the rest of the item keeps
+        !! `tones(k)`. `style` UI_CODE shows the items monospaced (diffs, logs).
         character(*), intent(in) :: id, items(:)
         integer, intent(inout) :: selected
         logical, intent(out), optional :: activated
         real, intent(in), optional :: width, height
         integer, intent(in), optional :: tones(:), lead(:), lead_tones(:), style
+        integer, intent(in), optional :: run_ends(:, :), run_tones(:, :)
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
         real :: aw, ah, lh, pad, wheel
@@ -372,28 +375,46 @@ contains
             node%lines(k)%size = node%text_size
             if (present(style)) node%lines(k)%style = style_weight(style)
         end do
-        if (present(tones) .or. (present(lead) .and. present(lead_tones))) &
-            call item_runs(node, tones, lead, lead_tones)
+        if (present(tones) .or. (present(lead) .and. present(lead_tones)) .or. &
+            (present(run_ends) .and. present(run_tones))) &
+            call item_runs(node, tones, lead, lead_tones, run_ends, run_tones)
         changed = selected /= old
         if (present(activated)) activated = go .and. selected > 0
         if (changed .or. go) ctx%followup = .true.
         call place_and_emit(ctx, node)
     end function list_box
 
-    subroutine item_runs(node, tones, lead, lead_tones)
-        !! Runs over the body of a list: per item its lead, then the rest with
-        !! its newline.
+    subroutine item_runs(node, tones, lead, lead_tones, run_ends, run_tones)
+        !! Runs over the body of a list: per item its lead or its runs, then
+        !! the rest with its newline.
         type(ui_node_t), intent(inout) :: node
         integer, intent(in), optional :: tones(:), lead(:), lead_tones(:)
-        integer :: k, m, t, n
+        integer, intent(in), optional :: run_ends(:, :), run_tones(:, :)
+        integer :: k, m, t, n, j, per
         integer, allocatable :: ends(:), tones_of(:)
         n = node%line_count
-        allocate(ends(2 * n), tones_of(2 * n))
+        per = 1
+        if (present(run_ends) .and. present(run_tones)) per = max(1, size(run_ends, 1))
+        allocate(ends((per + 1) * n), tones_of((per + 1) * n))
         m = 0
         do k = 1, n
             t = UI_TONE_NORMAL
             if (present(tones)) then
                 if (k <= size(tones)) t = tones(k)
+            end if
+            if (present(run_ends) .and. present(run_tones)) then
+                if (k <= size(run_ends, 2) .and. k <= size(run_tones, 2)) then
+                    do j = 1, min(size(run_ends, 1), size(run_tones, 1))
+                        if (run_ends(j, k) <= 0) exit
+                        m = m + 1
+                        ends(m) = min(node%lines(k)%first + run_ends(j, k) - 1, node%lines(k)%last)
+                        tones_of(m) = run_tones(j, k)
+                    end do
+                    m = m + 1
+                    ends(m) = node%lines(k)%last + 1
+                    tones_of(m) = t
+                    cycle
+                end if
             end if
             if (present(lead) .and. present(lead_tones)) then
                 if (k <= size(lead) .and. k <= size(lead_tones)) then

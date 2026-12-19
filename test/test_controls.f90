@@ -179,6 +179,17 @@ program test_controls
     call check(all(ends == [2, 9, 16]), 'list runs end at the lead and after each item')
     call check(all(tones == [UI_TONE_POSITIVE, UI_TONE_NORMAL, UI_TONE_MUTED]), &
         'list runs carry the lead and item tones')
+    ! An item of three colours, "✓ (merging) repo": runs end at 4 (the 3-byte tick
+    ! and a space), 15 and 19 (the rest with its newline).
+    call ui_frame_begin()
+    pick = 1
+    if (list_box('status', [character(24) :: '✓ (merging) repo'], pick, &
+        run_ends=reshape([4, 15], [2, 1]), &
+        run_tones=reshape([UI_TONE_POSITIVE, UI_TONE_ATTENTION], [2, 1]))) continue
+    call ui_present()
+    call ui_node_runs('status', ends, tones)
+    call check(all(ends == [4, 15, 19]) .and. all(tones == [UI_TONE_POSITIVE, &
+        UI_TONE_ATTENTION, UI_TONE_NORMAL]), 'an item takes several coloured runs')
 
     ! --- a selection moved by the application scrolls into view ----------------------------
     pick = 1
