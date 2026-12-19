@@ -76,9 +76,9 @@ contains
         end if
         if (submitted) draft = shown(min(hi, max(lo, value)), nd)
         call column_begin(gap=0.0)
-        if (button("up", "", icon="chevron-up", width=bw, height=real(floor(0.5 * h)), enabled=on, &
+        if (button("up", "", icon="pan-up", width=bw, height=real(floor(0.5 * h)), enabled=on, &
             tooltip="Increase")) value = value + dv
-        if (button("down", "", icon="chevron-down", width=bw, height=h - real(floor(0.5 * h)), &
+        if (button("down", "", icon="pan-down", width=bw, height=h - real(floor(0.5 * h)), &
             enabled=on, tooltip="Decrease")) value = value - dv
         call column_end()
         call row_end()

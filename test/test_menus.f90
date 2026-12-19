@@ -175,8 +175,8 @@ contains
             call ui_frame_begin()
             call menu_bar_begin('menubar')
             call menu_begin('&File')
-            if (menu_item('&New', shortcut='mod+n', icon='document')) news = news + 1
-            if (menu_item('&Open...', shortcut='mod+o', icon='folder')) opens = opens + 1
+            if (menu_item('&New', shortcut='mod+n', icon='document-new')) news = news + 1
+            if (menu_item('&Open...', shortcut='mod+o', icon='document-open')) opens = opens + 1
             call menu_separator()
             if (menu_item('Save &as...', shortcut='mod+shift+s')) continue
             call menu_end()

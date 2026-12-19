@@ -6,7 +6,7 @@ module fortui_records
     use fortui_frame, only: ui_node_t, ui_frame_t
     use fortui_layout, only: layout_box_t
     use fortui_text, only: ui_str
-    use fortui_icons, only: icon_svg, icon_name
+    use fortui_icons, only: icon_svg, icon_path
     implicit none
     private
 
@@ -98,9 +98,9 @@ contains
         r = r//US
         if (allocated(n%tooltip)) r = r//clean(n%tooltip)
         r = r//US
-        if (allocated(n%icon)) r = r//icon_svg(n%icon)
+        if (allocated(n%icon)) r = r//icon_svg(icon_path(n%icon))
         r = r//US//ui_str(n%fill)//US
-        if (allocated(n%icon)) r = r//icon_name(n%icon)
+        if (allocated(n%icon)) r = r//n%icon
     end function node_record
 
     function label_of(b) result(s)

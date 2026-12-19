@@ -81,6 +81,9 @@ module fortui_theme
         real :: gap = 8.0
         ! Free space between the window edge and the content.
         real :: margin = 0.0
+        !! Icons beside labels: their square in logical units, the size the
+        !! look's icon set is drawn for (0: a little taller than the capitals).
+        real :: icon = 0.0
 
         ! Colours, packed like ui_rgba.
         integer(int32) :: window = 0, surface = 0, surface_low = 0, surface_high = 0
@@ -184,6 +187,7 @@ contains
         type(ui_theme_t) :: t
         t%name = "classic"
         t%kind = STYLE_CLASSIC
+        t%icon = 16.0
         t%text_size = [11.0, 11.0, 11.0, 11.0, 16.0, 11.0]
         t%text_face = [FACE_REGULAR, FACE_REGULAR, FACE_STRONG, FACE_STRONG, FACE_MONO, &
             FACE_REGULAR]
@@ -254,6 +258,7 @@ contains
         logical, intent(in) :: dark
         type(ui_theme_t) :: t
         t%kind = STYLE_FLUENT
+        t%icon = 20.0
         t%dark = dark
         t%name = merge("fluent-dark", "fluent     ", dark)
         t%text_size = [14.0, 12.0, 16.0, 20.0, 13.0, 14.0]

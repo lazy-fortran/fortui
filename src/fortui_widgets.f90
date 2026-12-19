@@ -28,8 +28,8 @@ module fortui_widgets
     use fortui_text, only: text_width, text_line_height, text_wrap, text_caret_from_x, &
         utf8_boundary, utf8_prev, utf8_next, ui_str, TEXT_DEFAULT_SIZE, text_cell_size
     use fortui_error, only: report_error
-    use fortui_theme, only: cell_font_family
-    use fortui_icons, only: icon_path, icon_glyph
+    use fortui_theme, only: cell_font_family, theme
+    use fortui_icons, only: icon_known, icon_glyph
     use fortui_mesh, only: canvas_camera_t
     implicit none
     private
@@ -472,9 +472,10 @@ contains
         natural = max(ui_control_min_width(), text_width(trim(node%text), node%text_size, &
             style_weight_label()) + 2.0 * ui_control_padding())
         if (present(icon)) then
-            node%icon = icon_path(icon)
-            node%glyph = icon_glyph(icon)
-            if (len(node%icon) == 0) deallocate (node%icon, node%glyph)
+            if (icon_known(icon)) then
+                node%icon = icon
+                node%glyph = icon_glyph(icon)
+            end if
         end if
         if (allocated(node%icon)) then
             if (len_trim(node%text) == 0) then
@@ -1738,10 +1739,12 @@ contains
 
     ! --- helpers --------------------------------------------------------------------------
 
-    pure real function icon_size(text_size)
-        !! A symbol beside text of `text_size`: a little taller than its capitals.
+    real function icon_size(text_size)
+        !! A symbol beside text of `text_size`: the look's icon size, else a
+        !! little taller than the capitals.
         real, intent(in) :: text_size
         icon_size = real(nint(text_size * 1.25))
+        if (theme%icon > 0.0) icon_size = theme%icon
     end function icon_size
 
     subroutine set_enabled(node, enabled)
