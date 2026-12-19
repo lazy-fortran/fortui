@@ -118,8 +118,8 @@ module fortui_frame
         integer :: vertex_serial = 0
         integer :: vertex_version = 0
         integer :: vertex_count = 0
-        ! the frame's rectangles and paths submitted before it, drawn under it
-        integer :: rects_before = 0, paths_before = 0
+        ! its place in the order the canvas's parts came (seq of ui_frame_t)
+        integer :: seq = 0
         integer :: index_count = 0
     end type ui_layer_ref_t
 
@@ -143,6 +143,7 @@ module fortui_frame
         logical :: bold = .false., italic = .false., underline = .false., strike = .false.
         logical :: kern = .false.        ! with the font's pair kerning
         real :: scale = 1.0              ! width of the characters, 1 as designed
+        integer :: seq = 0               ! its place in the order the parts came
         ! a glyph of the font by its index, drawn instead of the text's
         ! characters (math fonts' size variants and parts have no code point)
         integer :: glyph = 0
@@ -154,6 +155,7 @@ module fortui_frame
         !! A filled rectangle in world coordinates on a canvas.
         real :: x = 0.0, y = 0.0, w = 0.0, h = 0.0
         integer(int32) :: rgba = int(z'FF000000', int32)
+        integer :: seq = 0                 ! its place in the order the parts came
     end type ui_rect_t
 
     type, public :: ui_path_t
@@ -164,8 +166,7 @@ module fortui_frame
         logical :: closed = .true.
         integer(int32) :: fill = 0, stroke = 0
         real :: width = 1.0
-        ! the frame's rectangles submitted before it, drawn under it
-        integer :: rects_before = 0
+        integer :: seq = 0                 ! its place in the order the parts came
     end type ui_path_t
 
     type, public :: ui_node_t
@@ -250,6 +251,9 @@ module fortui_frame
         integer :: rect_count = 0
         type(ui_path_t), allocatable :: paths(:)
         integer :: path_count = 0, point_count = 0
+        ! the parts of canvases (rectangles, paths, runs, layers) counted in
+        ! the order they came, so they are drawn in it
+        integer :: seq = 0
         real, allocatable :: path_xy(:, :)
         ! Open-addressing index of node ids (0 = empty bucket).
         integer, allocatable :: buckets(:)
@@ -361,6 +365,7 @@ contains
         self%rect_count = 0
         self%path_count = 0
         self%point_count = 0
+        self%seq = 0
         self%hint_count = 0
         self%cursor = -1
         self%menu_spec = ""
@@ -380,6 +385,8 @@ contains
         end if
         self%layer_count = self%layer_count + 1
         self%layers(self%layer_count) = layer
+        self%seq = self%seq + 1
+        self%layers(self%layer_count)%seq = self%seq
         index = self%layer_count
     end function frame_append_layer
 
@@ -395,6 +402,8 @@ contains
         end if
         self%run_count = self%run_count + 1
         self%runs(self%run_count) = run
+        self%seq = self%seq + 1
+        self%runs(self%run_count)%seq = self%seq
     end subroutine frame_append_run
 
     subroutine frame_append_rect(self, rect)
@@ -409,6 +418,8 @@ contains
         end if
         self%rect_count = self%rect_count + 1
         self%rects(self%rect_count) = rect
+        self%seq = self%seq + 1
+        self%rects(self%rect_count)%seq = self%seq
     end subroutine frame_append_rect
 
     subroutine frame_append_path(self, xy, closed, fill, stroke, width)
@@ -435,7 +446,9 @@ contains
         self%path_xy(:, self%point_count + 1:self%point_count + n) = xy
         self%path_count = self%path_count + 1
         self%paths(self%path_count) = ui_path_t(first=self%point_count + 1, count=n, closed=closed, &
-            fill=fill, stroke=stroke, width=width, rects_before=self%rect_count)
+            fill=fill, stroke=stroke, width=width)
+        self%seq = self%seq + 1
+        self%paths(self%path_count)%seq = self%seq
         self%point_count = self%point_count + n
     end subroutine frame_append_path
 
