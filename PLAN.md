@@ -145,7 +145,12 @@ and fluent-dark.
       `menu_separator`) with access keys, F10 and arrow keys, shortcuts that
       choose items with their menu closed, check marks, symbols and disabled
       items, drawn in both looks, the system menu bar on macOS and context
-      menus on a right click (`test_menus`). Open: the registry's undo history.
+      menus on a right click (`test_menus`). Toolbars (`toolbar_begin`,
+      `tool_button`, `toolbar_separator`): classic's flat buttons that rise
+      under the pointer, latched ones sunken over the white dither, etched
+      grooves; Fluent's subtle buttons and hairlines; the label and shortcut
+      as tooltip; further lines when the window is narrow (`test_toolbar`).
+      Open: the registry's undo history, Fluent's overflow menu.
       Dialog fields: `number_input` (typing, arrow keys, step buttons,
       limits) and `tree_view` (outlines, folders) (`test_fields`).
 - [ ] U3 Runs on canvases, a semantic node in two forms, each with an anchor
