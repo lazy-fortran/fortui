@@ -1051,6 +1051,13 @@ addToLibrary({
     stringToUTF8(v, buf, cap);
     return Math.min(lengthBytesUTF8(v), cap - 1);
   },
+  fortui_web_fullscreen: function (on) {
+    var d = document, done = function () { };
+    if (on && !d.fullscreenElement && d.documentElement.requestFullscreen)
+      d.documentElement.requestFullscreen().catch(done);
+    else if (!on && d.fullscreenElement && d.exitFullscreen)
+      d.exitFullscreen().catch(done);
+  },
   fortui_web_clipboard_set__deps: ['$UTF8ToString'],
   fortui_web_clipboard_set: function (ptr, n) {
     var t = UTF8ToString(ptr, n);
