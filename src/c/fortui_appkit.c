@@ -112,6 +112,7 @@ typedef struct {
     id view, inner;             /* outermost view; table, text view or field */
     id *items;                  /* a list's rows (NSAttributedString) */
     char *body, *text, *runs;   /* what was shown, to touch only what changed */
+    char *said[8];              /* a field's last values it reported, newest at said[0] */
     long value, emphasized;     /* the selected row; the row drawn on the accent */
 } entry_t;
 static entry_t **entries;
@@ -163,7 +164,18 @@ static void drop(entry_t *e) {
     free(e->body);
     free(e->text);
     free(e->runs);
+    for (int k = 0; k < 8; k++) free(e->said[k]);
     free(e);
+}
+
+/* The application's value for an edited field is the field's own text a
+ * frame or more behind (an echo) unless the field never reported it: then
+ * it is new text, typed before the field had the focus or set by the
+ * application, and goes into the field. */
+static int echo(entry_t *e, const char *value) {
+    for (int k = 0; k < 8 && e->said[k]; k++)
+        if (strcmp(e->said[k], value) == 0) return 1;
+    return 0;
 }
 
 static int changed(char **cache, const char *now) {
@@ -311,6 +323,9 @@ static void on_field_change(id self, SEL sel, id note) {
     if (!e || syncing) return;
     const char *v = utf8(e->kind == UI_TEXT_AREA ? O0(field, "string") : O0(field, "stringValue"));
     changed(&e->body, v);
+    free(e->said[7]);
+    memmove(e->said + 1, e->said, 7 * sizeof(char *));
+    e->said[0] = strdup(v);
     post(HOST_VALUE, e->id, v);
 }
 static void on_begin(id self, SEL sel, id note) {
@@ -585,10 +600,14 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
             V1(e->view, "setPlaceholderString:", str(text));
             e->body = strdup(body);
         }
-        if (!editing(e, window) && changed(&e->body, body)) {
+        if ((!editing(e, window) || !echo(e, body)) && changed(&e->body, body)) {
             syncing = 1;
             V1(e->view, "setStringValue:", str(body));
             syncing = 0;
+            /* The caret after text that came in this way, as if typed. */
+            id editor = O0(e->view, "currentEditor");
+            if (editor) ((void(*)(id, SEL, range_t))msg)(editor, S("setSelectedRange:"),
+                (range_t){L0(O0(e->view, "stringValue"), "length"), 0});
         }
         VB(e->view, "setEnabled:", !(flags & F_DISABLED));
         place(e, parent, r, 0);
@@ -615,7 +634,7 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
             ((void(*)(id, SEL, void *))msg)(O0(e->view, "layer"), S("setBorderColor:"),
                                             (void *)O0(colour("separatorColor"), "CGColor"));
         }
-        if (!(kind == UI_TEXT_AREA && editing(e, window)) &&
+        if (!(kind == UI_TEXT_AREA && editing(e, window) && echo(e, body)) &&
             (changed(&e->body, body) | changed(&e->runs, runs))) {
             id a = attributed(body, strlen(body), runs, 0, font(style, atof(f[11])));
             syncing = 1;
@@ -623,6 +642,8 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
             syncing = 0;
             V0(a, "release");
             if (kind == UI_SCROLL_TEXT) V1(e->inner, "scrollToBeginningOfDocument:", NULL);
+            else ((void(*)(id, SEL, range_t))msg)(e->inner, S("setSelectedRange:"),
+                (range_t){L0(O0(e->inner, "string"), "length"), 0});
         }
         place(e, parent, r, 0);
         if (kind == UI_TEXT_AREA) focus(e, window, flags & F_FOCUSED);
