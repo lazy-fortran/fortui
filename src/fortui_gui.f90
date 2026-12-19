@@ -45,7 +45,7 @@ module fortui_gui
         WIN_EV_MENU, &
         WIN_EV_LEAVE, WIN_MOD_SHIFT, WIN_MOD_CTRL, WIN_MOD_ALT, WIN_MOD_META, &
         WIN_CURSOR_DEFAULT, WIN_CURSOR_TEXT, WIN_CURSOR_POINTER
-    use fortwin, only: win_present_pixels, win_pop_open_file, win_set_menu, win_clipboard_html
+    use fortwin, only: win_present_pixels, win_pop_open_file, win_set_menu, win_clipboard_html, win_metal_layer
     use fortwin_keys, only: WIN_KEY_NONE, WIN_KEY_ENTER, WIN_KEY_ESCAPE, WIN_KEY_BACKSPACE, &
         WIN_KEY_TAB, WIN_KEY_SPACE, WIN_KEY_DELETE, WIN_KEY_RIGHT, WIN_KEY_LEFT, WIN_KEY_DOWN, &
         WIN_KEY_UP, WIN_KEY_HOME, WIN_KEY_END, WIN_KEY_PAGE_UP, WIN_KEY_PAGE_DOWN, &
@@ -53,7 +53,7 @@ module fortui_gui
     use fortgfx_list, only: gfx_list_t, gfx_list_reset, gfx_add_shape, gfx_add_quad, &
         gfx_add_layer
     use fortgfx_gpu_async, only: gpu_start_window, gpu_start_ready, gpu_start_finish
-    use fortgfx_gpu, only: gfx_gpu_t, gpu_open_window, gpu_open_offscreen, gpu_close, &
+    use fortgfx_gpu, only: gfx_gpu_t, gpu_open_window, gpu_open_metal, gpu_open_offscreen, gpu_close, &
         gpu_resize, gpu_render, gpu_read, gpu_texture_create, gpu_texture_update, &
         gpu_texture_release, gpu_layer_set, gpu_layer_release
     use fortgfx_cpu, only: gfx_cpu_t, cpu_render, cpu_texture_create, cpu_texture_update, &
@@ -125,6 +125,8 @@ module fortui_gui
         character(len=:), allocatable :: menu_spec
         !! Draw on the CPU even where a GPU is available (tests compare both).
         logical :: cpu_only = .false.
+        ! The GPU drew a frame of FortUI's own since it last cleared the window.
+        logical :: gpu_drawn = .false.
         !! The window is shown once a frame was drawn, never empty; until then it
         !! has the frame's background colour, which the X server paints.
         logical :: show_pending = .false., drawn = .false.
@@ -408,6 +410,12 @@ contains
                     "no Vulkan device can draw the window, drawing on the CPU")
                 call gpu_close(self%dev)
             end if
+#elif defined(__APPLE__)
+            ! Vulkan through MoltenVK onto a CAMetalLayer under the system's
+            ! controls; without a loader or device the CPU draws.
+            if (.not. self%cpu_only) self%gpu = gpu_open_metal(self%dev, win_metal_layer(self%win), &
+                self%pw, self%ph)
+            if (.not. self%gpu) call gpu_close(self%dev)
 #endif
         end if
         px_scale = self%scale
@@ -1663,6 +1671,11 @@ contains
         ! The system's controls showing the whole frame: nothing to raster.
         only = .false.
         if (.not. self%offscreen) only = native_only(self, frame)
+        if (only .and. self%gpu .and. self%gpu_drawn) then
+            ! the GPU's layer lies under the system's controls: see-through
+            call gfx_list_reset(self%list, self%pw, self%ph, [0.0, 0.0, 0.0, 0.0])
+            if (gpu_render(self%dev, self%list)) self%gpu_drawn = .false.
+        end if
         if (.not. only) then
             call gfx_list_reset(self%list, self%pw, self%ph, bg)
             self%clip = [0, 0, self%pw, self%ph]
@@ -1679,6 +1692,7 @@ contains
                 end if
             end if
             if (self%gpu) then
+                self%gpu_drawn = .true.
                 if (.not. gpu_render(self%dev, self%list)) then
                     self%redraw = .true.
                     self%retry_delay = min(1.0, max(1.0 / 60.0, 2.0 * self%retry_delay))

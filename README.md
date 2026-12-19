@@ -188,8 +188,9 @@ CPU alike. Square edges sit on whole pixels and glyphs are drawn
   check boxes, fields, lists, text views, titled groups, dialogs and
   notifications are AppKit views, which macOS 26 draws with Liquid Glass and
   Core Animation composites on the GPU. FortUI paints only what has no native
-  control (canvases, menus, tabs, sliders) beneath them, and lays out with the
-  system font's measurements.
+  control (canvases, pages) beneath them, with Vulkan through MoltenVK onto a
+  CAMetalLayer (on the CPU without them), and lays out with the system font's
+  measurements.
 - `fluent` (default elsewhere), `fluent-light`, `fluent-dark`: Microsoft Fluent 2 as the Fluent UI web
   themes define it: neutral greys with visible 1 px strokes, brand blue, 4 px
   corners, 32 px controls, fields with a darker underline that turns into a brand
@@ -309,7 +310,7 @@ dependency only when their build flag is given.
 | Part | Needs | Licence |
 |---|---|---|
 | Core, headless, terminal | a Fortran 2008 compiler and a C compiler for the POSIX terminal and socket helpers in `src/c` | MIT |
-| Desktop | at run time: an X server with libxcb, a Vulkan 1.3 driver | MIT; Apache-2.0 |
+| Desktop | at run time: an X server with libxcb, a Vulkan 1.3 driver; on macOS the Vulkan loader and MoltenVK (Homebrew `vulkan-loader`, `molten-vk`), else the CPU | MIT; Apache-2.0 |
 | Printing | a CUPS server or an IPP printer on the network | (none linked) |
 | Terminal emulator (`-DENABLE_TERM=1`) | a POSIX pseudo-terminal (`forkpty`) and threads | (system) |
 | Browser | LFortran, emscripten | BSD-3-Clause; MIT/NCSA |
