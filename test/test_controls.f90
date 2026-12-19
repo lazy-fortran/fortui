@@ -6,7 +6,7 @@ program test_controls
     use fortui_backend_headless, only: headless_backend_t
     use fortui_testing, only: ui_node_rect, ui_inject_pointer, ui_inject_wheel, ui_inject_host, &
         ui_inject_key, ui_node_count, ui_node_runs, ui_node_scroll
-    use fortui_icons, only: icon_svg, icon_polylines, icon_path
+    use fortui_icons, only: icon_svg, icon_polylines, icon_path, icon_name
     use fortui_input, only: HOST_VALUE, HOST_DISMISS
     implicit none
     integer :: section = 1
@@ -164,6 +164,8 @@ program test_controls
     call check(n == 2 .and. starts(3) == 5, 'the close symbol is two strokes')
     call check(all([(len(icon_path(icon_names_at(k))) > 0, k = 1, size(icon_names()))]), &
         'every symbol has strokes')
+    call check(all([(icon_name(icon_path(icon_names_at(k))) == trim(icon_names_at(k)), &
+        k = 1, size(icon_names()))]), 'every symbol is found by its strokes')
 
     ! --- coloured list items ---------------------------------------------------------------
     ! "M  a.f90" staged (lead "M " positive), "?? new" untracked (muted all).
