@@ -3,7 +3,7 @@ module fortui_menus
     !!
     !!     call menu_bar_begin("menubar")
     !!     call menu_begin("&File")
-    !!     if (menu_item("&Open...", shortcut="mod+o", icon="folder")) call open()
+    !!     if (menu_item("&Open...", shortcut="mod+o", icon="document-open")) call open()
     !!     call menu_separator()
     !!     if (menu_item("&Wrap lines", checked=wrap)) wrap = .not. wrap
     !!     call menu_end()
@@ -37,7 +37,7 @@ module fortui_menus
     use fortui_input, only: input_activated, input_key_arrived, input_hovered, input_swallow_keys, &
         KEY_ESCAPE, KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ENTER, &
         KEY_SPACE, KEY_F1
-    use fortui_icons, only: icon_path, icon_glyph
+    use fortui_icons, only: icon_known, icon_glyph
     use fortui_text, only: text_width, text_line_height
     use fortui_core, only: ui_shortcut, ui_native_menus
     implicit none
@@ -384,9 +384,10 @@ contains
         node%body = ""
         if (present(shortcut)) node%body = ui_shortcut_text(trim(shortcut))
         if (present(icon)) then
-            node%icon = icon_path(icon)
-            node%glyph = icon_glyph(icon)
-            if (len(node%icon) == 0) deallocate (node%icon, node%glyph)
+            if (icon_known(icon)) then
+                node%icon = icon
+                node%glyph = icon_glyph(icon)
+            end if
         end if
         if (present(checked)) then
             node%toggle = .true.

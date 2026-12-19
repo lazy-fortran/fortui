@@ -28,7 +28,7 @@ module fortui_gui
         KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_PAGE_UP, &
         KEY_PAGE_DOWN, KEY_SPACE, KEY_INSERT, KEY_F1, MOD_CTRL, MOD_ALT, MOD_SHIFT, MOD_META
     use fortui_paint, only: paint_list_t, paint_frame, paint_face, PAINT_RECT, PAINT_LINE, &
-        PAINT_TEXT, PAINT_CLIP, PAINT_UNCLIP, PAINT_CANVAS, PATTERN_CHECKER
+        PAINT_TEXT, PAINT_CLIP, PAINT_UNCLIP, PAINT_CANVAS, PAINT_ICON, PATTERN_CHECKER
     use fortui_theme, only: theme, FACE_REGULAR, FACE_MONO, FACE_CELL, cell_font_family, &
         STYLE_NATIVE, theme_follows_desktop
     use fortui_records, only: frame_records
@@ -59,6 +59,7 @@ module fortui_gui
     use fortgfx_cpu, only: gfx_cpu_t, cpu_render, cpu_texture_create, cpu_texture_update, &
         cpu_texture_release, cpu_layer_set, cpu_layer_release
     use fortfont, only: font_glyph_at, font_advance_units
+    use fortui_icon_theme, only: icon_art_t, icon_theme_art
     use fortfont, only: font_t, glyph_t, font_open_file, font_set_hinting, font_has, font_glyph, font_kerning_units, &
         font_advance, font_advance26, font_glyph_box
     implicit none
@@ -103,6 +104,13 @@ module fortui_gui
         integer :: texture = 0, shelf_y = 0, shelf_h = 0, cursor_x = 0
     end type page_t
 
+    type :: icon_entry_t
+        !! An icon placed in an atlas page (key: theme, name, size, state).
+        character(len=:), allocatable :: key
+        integer :: page = 0, x = 0, y = 0, w = 0, h = 0
+        logical :: colour = .false.
+    end type icon_entry_t
+
     type :: gpu_layer_t
         integer :: serial = 0, version = -1, index_version = -1, vertex_version = -1
         integer :: count = 0, width = 0, height = 0, texture = 0
@@ -139,6 +147,8 @@ module fortui_gui
         type(gpu_layer_t), allocatable :: layers(:)
         type(glyph_entry_t), allocatable :: glyphs(:)
         integer :: nglyphs = 0
+        type(icon_entry_t), allocatable :: icons(:)
+        integer :: nicons = 0
         ! Per-backend atlas lookup for code points 0..255 per font slot.
         integer :: glyph_of(0:255, MAX_SLOTS) = 0
         integer :: slot_epochs(MAX_SLOTS) = -1
@@ -1539,6 +1549,7 @@ contains
         end do
         self%npages = 0
         self%nglyphs = 0
+        self%nicons = 0
         self%glyph_of = 0
         self%slot_epochs = -1
     end subroutine release_pages
@@ -1764,6 +1775,8 @@ contains
                 end if
             case (PAINT_CANVAS)
                 call record_canvas(self, frame, store, cm%node, cm%x, cm%y, cm%w, cm%h, cm%fill)
+            case (PAINT_ICON)
+                call add_icon(self, self%paint%text_of(k), cm%x, cm%y, nint(cm%size), cm%face, cm%fill)
             end select
         end associate
     end subroutine record
@@ -1787,6 +1800,98 @@ contains
             out(k) = real(iand(ishft(c, -8 * (k - 1)), 255_int32)) / 255.0
         end do
     end subroutine unpack
+
+    subroutine add_icon(self, what, x, y, px, state, colour)
+        !! Icon `what` ("theme" LF "name") centred in the square of `px` pixels
+        !! at (x, y): colour icons as they are, icons of one colour in `colour`.
+        type(gui_backend_t), intent(inout) :: self
+        character(*), intent(in) :: what
+        real, intent(in) :: x, y
+        integer, intent(in) :: px, state
+        integer(int32), intent(in) :: colour
+        integer :: e, lf
+        real :: c(4), x0, y0
+        lf = index(what, achar(10))
+        if (lf == 0) return
+        e = icon_index(self, what(:lf - 1), what(lf + 1:), px, state)
+        if (e == 0) return
+        call unpack(colour, c)
+        associate (ic => self%icons(e))
+            if (ic%page == 0) return
+            x0 = real(nint(x + 0.5 * real(px - ic%w)))
+            y0 = real(nint(y + 0.5 * real(px - ic%h)))
+            call gfx_add_quad(self%list, self%clip, self%pages(ic%page)%texture, .false., &
+                reshape([x0, y0, x0 + ic%w, y0, x0 + ic%w, y0 + ic%h, x0, y0 + ic%h], [2, 4]), &
+                reshape([real(ic%x), real(ic%y), real(ic%x + ic%w), real(ic%y), &
+                real(ic%x + ic%w), real(ic%y + ic%h), real(ic%x), real(ic%y + ic%h)] / ATLAS, [2, 4]), &
+                merge([1.0, 1.0, 1.0, 1.0], c, ic%colour))
+        end associate
+    end subroutine add_icon
+
+    integer function icon_index(self, icons, name, px, state) result(e)
+        !! The atlas entry of an icon, loaded and placed when first drawn; 0
+        !! when the theme has none.
+        type(gui_backend_t), intent(inout) :: self
+        character(*), intent(in) :: icons, name
+        integer, intent(in) :: px, state
+        type(icon_entry_t), allocatable :: grown(:)
+        type(icon_art_t) :: art
+        character(len=:), allocatable :: key
+        character(len=24) :: tail
+        integer :: page, x, y
+        logical :: ok
+        write (tail, '(a, i0, a, i0)') '/', px, '/', state
+        key = icons // '/' // name // trim(tail)
+        do e = self%nicons, 1, -1
+            if (self%icons(e)%key == key) return
+        end do
+        e = 0
+        call icon_theme_art(icons, name, px, art, ok)
+        if (.not. ok) return
+        if (state == 1 .and. .not. art%mask) call emboss(art)
+        if (.not. allocated(self%icons)) allocate (self%icons(32))
+        if (self%nicons == size(self%icons)) then
+            allocate (grown(2 * size(self%icons)))
+            grown(1:self%nicons) = self%icons(1:self%nicons)
+            call move_alloc(grown, self%icons)
+        end if
+        e = self%nicons + 1
+        self%nicons = e
+        self%icons(e) = icon_entry_t(key=key, w=art%width, h=art%height, colour=.not. art%mask)
+        call place(self, art%width, art%height, page, x, y)
+        if (page == 0) return
+        self%icons(e)%page = page
+        self%icons(e)%x = x
+        self%icons(e)%y = y
+        call texture_update(self, self%pages(page)%texture, x, y, art%rgba)
+    end function icon_index
+
+    subroutine emboss(art)
+        !! A disabled icon as Windows 95 drew it: its shape in the shadow grey
+        !! over the same shape in white, one pixel down and right.
+        type(icon_art_t), intent(inout) :: art
+        integer(int8), allocatable :: out(:, :, :)
+        logical, allocatable :: solid(:, :)
+        integer :: w, h
+        w = art%width
+        h = art%height
+        allocate (out(4, w, h), solid(w, h))
+        solid = iand(int(art%rgba(4, :, :)), 255) >= 128
+        out = 0_int8
+        where (solid(1:w - 1, 1:h - 1))
+            out(1, 2:w, 2:h) = -1_int8
+            out(2, 2:w, 2:h) = -1_int8
+            out(3, 2:w, 2:h) = -1_int8
+            out(4, 2:w, 2:h) = -1_int8
+        end where
+        where (solid)
+            out(1, :, :) = int(z'80', int8)
+            out(2, :, :) = int(z'80', int8)
+            out(3, :, :) = int(z'80', int8)
+            out(4, :, :) = -1_int8
+        end where
+        call move_alloc(out, art%rgba)
+    end subroutine emboss
 
     subroutine add_text(self, str, x, y, line_h, face, size_px, colour)
         !! Glyph quads of `str` with its line box at (x, y), whole pixels, drawn

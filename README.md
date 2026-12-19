@@ -214,6 +214,23 @@ In the browser a theme applies only when the application passes `theme_name`
 (desktop-like web apps); otherwise the page keeps its own look and fonts, as a web
 page should.
 
+Icons have freedesktop names (`document-save`, `edit-undo`, `zoom-in`) and
+come from an installed icon theme, found as the freedesktop Icon Theme
+Specification says: Chicago95 in classic (16 px pixel art, disabled icons
+embossed as Windows 95 drew them) and Fluent UI System Icons in the fluent looks
+(20 px, filled from their SVG paths in the text colour). An icon classic's set
+lacks comes from Fluent; without either, FortUI draws its own stroke symbol.
+`FORTUI_ICON_THEME` names another theme, `none` keeps the strokes. macOS shows
+SF Symbols, the terminal one character. No icon art is in this repository:
+
+```sh
+fortui icons fetch fluent       # into ~/.local/share/icons (macOS: ~/Library/Application Support/fortui/icons)
+fortui icons fetch chicago95    # --dest DIR for another folder
+```
+
+downloads the files at a pinned commit with curl, checks them against the
+pinned SHA-256 and installs them with their licence.
+
 The terminal has its own look in the text-mode tradition: push buttons, entry
 fields and bands in solid colour, the focused control in a highlight colour,
 `[X]` check boxes, and a function key line at the bottom that lists the
@@ -304,6 +321,14 @@ Theme fonts are used from the system at run time, never shipped or linked:
 | classic | Chicago95 fonts (`chicago95-fonts`), More Perfect DOS VGA (`ttf-perfectdos`) | GPL-3.0-or-later; free |
 | fluent | Segoe UI if installed, else Selawik ([microsoft/Selawik](https://github.com/microsoft/Selawik)); Cascadia Mono (`ttf-cascadia-code`) | Microsoft; OFL-1.1; OFL-1.1 |
 | (all, desktop) | for characters a face lacks, where installed: DejaVu Sans Mono (`ttf-dejavu`), Noto Sans Symbols 2 and Noto Color Emoji (`noto-fonts`, `noto-fonts-emoji`) | Bitstream Vera; OFL-1.1; OFL-1.1 |
+
+Icon themes are used from the user's icon folders at run time, never shipped
+or linked (see Themes):
+
+| Theme | Icons | Licence |
+|---|---|---|
+| classic | Chicago95 ([grassmunk/Chicago95](https://github.com/grassmunk/Chicago95)) | GPL-3.0+/MIT |
+| fluent | Fluent UI System Icons ([microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons)) | MIT |
 
 The API may change before 1.0.
 

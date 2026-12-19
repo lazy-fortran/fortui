@@ -160,8 +160,8 @@ contains
         end if
         old_colour = colour
         call row_begin(8.0, wrap=.true.)
-        call icon("cube", tooltip="Model")
-        if (segmented("view", views, view_mode, icons=[character(len=12) :: "menu", "cube", "branch"])) then
+        call icon("package-x-generic", tooltip="Model")
+        if (segmented("view", views, view_mode, icons=[character(len=19) :: "open-menu", "package-x-generic", "vcs-branch"])) then
             call command_record(history, "View " // trim(views(view_mode)), "view " // ui_str(view_mode), &
                 "view " // ui_str(old_view))
             call ui_set_url_param("view", lower_name(views(view_mode)), push=.true.)
@@ -172,11 +172,11 @@ contains
         end if
         c = menu("more", "More", commands)
         if (c > 0) command = c
-        if (button("undo", "", icon="undo", tooltip="Undo " // command_undo_label(history), &
+        if (button("undo", "", icon="edit-undo", tooltip="Undo " // command_undo_label(history), &
             enabled=len(command_undo_label(history)) > 0)) then
             if (command_undo(history, step)) call apply_step(step)
         end if
-        if (button("redo", "", icon="redo", tooltip="Redo " // command_redo_label(history), &
+        if (button("redo", "", icon="edit-redo", tooltip="Redo " // command_redo_label(history), &
             enabled=len(command_redo_label(history)) > 0)) then
             if (command_redo(history, step)) call apply_step(step)
         end if
@@ -185,12 +185,12 @@ contains
         call avatar("王小明", tooltip="王小明 @ China, on cand-a")
         call row_end()
         call row_begin(8.0, wrap=.true.)
-        if (chip("open", "Open only", selected=only_open, icon="filter")) only_open = .not. only_open
+        if (chip("open", "Open only", selected=only_open, icon="view-filter")) only_open = .not. only_open
         call badge("3 open", UI_TONE_ATTENTION)
         call badge("G4 passed", UI_TONE_POSITIVE)
         call text("View " // trim(views(view_mode)) // ", " // trim(colours(max(1, colour))) // &
             ", command " // ui_str(command), id="widget-state")
-        if (button("save", "Save", icon="check", emphasis=UI_EMPHASIS_PRIMARY)) &
+        if (button("save", "Save", icon="object-select", emphasis=UI_EMPHASIS_PRIMARY)) &
             call toast("Saved", UI_TONE_POSITIVE)
         if (button("ask", "Discard...")) asking = .true.
         call row_end()
