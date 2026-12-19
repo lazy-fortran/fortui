@@ -46,9 +46,13 @@ static void *msg, *msg_super;
 #define B1(o, s, a) ((signed char(*)(id, SEL, id))msg)(o, S(s), a)
 #define L0(o, s) ((long(*)(id, SEL))msg)(o, S(s))
 
-enum { HOST_ACTIVATE = 1, HOST_FOCUS = 2, HOST_BLUR = 3, HOST_VALUE = 4, HOST_SUBMIT = 5 };
-enum { UI_TEXT = 1, UI_BUTTON = 2, UI_CHECKBOX = 4, UI_SCROLL_TEXT = 7, UI_TEXT_INPUT = 8,
-       UI_TEXT_AREA = 10, UI_LIST_BOX = 11, UI_ICON = 13, UI_GROUP = 17 };
+enum { HOST_ACTIVATE = 1, HOST_FOCUS = 2, HOST_BLUR = 3, HOST_VALUE = 4, HOST_SUBMIT = 5,
+       HOST_DISMISS = 6 };
+enum { UI_TEXT = 1, UI_BUTTON = 2, UI_SLIDER = 3, UI_CHECKBOX = 4, UI_TAB = 5, UI_SCROLL_TEXT = 7,
+       UI_TEXT_INPUT = 8, UI_LINK = 9, UI_TEXT_AREA = 10, UI_LIST_BOX = 11, UI_ICON = 13,
+       UI_SELECT = 14, UI_MENU_ITEM = 15, UI_SEPARATOR = 16, UI_GROUP = 17 };
+/* Entries of controls made of several nodes: a row of tabs, an open menu. */
+enum { KIND_TABS = -3, KIND_MENU = -4 };
 enum { KIND_DIALOG = 5, KIND_POPUP = 7, KIND_TOASTS = 8 };
 enum { F_DISABLED = 2, F_FOCUSED = 8, F_CHECKED = 32, F_ELLIPSIS = 64 };
 enum { STYLE_CAPTION = 2, STYLE_HEADING = 3, STYLE_TITLE = 4, STYLE_CODE = 5 };
@@ -113,6 +117,8 @@ typedef struct {
     id *items;                  /* a list's rows (NSAttributedString) */
     char *body, *text, *runs;   /* what was shown, to touch only what changed */
     char *said[8];              /* a field's last values it reported, newest at said[0] */
+    char **ids;                 /* the nodes of a row of tabs or of a menu, by segment or item */
+    int nids;
     long value, emphasized;     /* the selected row; the row drawn on the accent */
 } entry_t;
 static entry_t **entries;
@@ -165,6 +171,8 @@ static void drop(entry_t *e) {
     free(e->text);
     free(e->runs);
     for (int k = 0; k < 8; k++) free(e->said[k]);
+    for (int k = 0; k < e->nids; k++) free(e->ids[k]);
+    free(e->ids);
     free(e);
 }
 
@@ -308,7 +316,35 @@ static void on_action(id self, SEL sel, id sender) {
         }
         break;
     }
+    case UI_SLIDER: {
+        char v[64];
+        snprintf(v, sizeof v, "%.10g", ((double(*)(id, SEL))msg)(sender, S("doubleValue")));
+        post(HOST_VALUE, e->id, v);
+        break;
+    }
+    case UI_SELECT: {
+        char v[32];
+        snprintf(v, sizeof v, "%ld", L0(sender, "indexOfSelectedItem") + 1);
+        post(HOST_VALUE, e->id, v);
+        break;
+    }
+    case KIND_TABS: {
+        long seg = L0(sender, "selectedSegment");
+        if (seg >= 0 && seg < e->nids) post(HOST_ACTIVATE, e->ids[seg], NULL);
+        break;
+    }
     default: post(HOST_ACTIVATE, e->id, NULL);
+    }
+}
+
+/* A command of the open menu (its tag is its place among the menu's nodes). */
+static entry_t *open_menu;
+static void on_menu(id self, SEL sel, id item) {
+    (void)self; (void)sel;
+    long tag = L0(item, "tag");
+    if (open_menu && tag >= 0 && tag < open_menu->nids) {
+        post(HOST_ACTIVATE, open_menu->ids[tag], NULL);
+        open_menu->value = 1;
     }
 }
 static void on_double(id self, SEL sel, id sender) {
@@ -405,6 +441,7 @@ static int setup(void) {
     done(r);
     id t = make(C("NSObject"), "FortuiNativeTarget", 0);
     add(t, S("fortuiAction:"), (void *)on_action, "v@:@");
+    add(t, S("fortuiMenu:"), (void *)on_menu, "v@:@");
     add(t, S("fortuiDouble:"), (void *)on_double, "v@:@");
     add(t, S("controlTextDidChange:"), (void *)on_field_change, "v@:@");
     add(t, S("textDidChange:"), (void *)on_field_change, "v@:@");
@@ -480,7 +517,7 @@ static id make_table(int code) {
 /* --- one frame ----------------------------------------------------------------------------- */
 
 #define NF 25
-typedef struct { int kind, parent; double x, y, w, h; char *look; } box_t;
+typedef struct { int kind, parent; double x, y, w, h; char *look, *id; } box_t;
 
 static int overlay_of(box_t *boxes, int nb, int b) {
     for (int guard = 0; b >= 1 && b <= nb && guard < 256; guard++) {
@@ -754,11 +791,207 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
         t->seen = 1;
         break;
     }
+    case UI_SLIDER: {
+        e = entry_named(f[1], kind, &fresh);
+        if (fresh) {
+            e->view = e->inner = alloc_frame("NSSlider", r);
+            V1(e->view, "setTarget:", target);
+            ((void(*)(id, SEL, SEL))msg)(e->view, S("setAction:"), S("fortuiAction:"));
+            VB(e->view, "setContinuous:", 1);
+        }
+        VD(e->view, "setMinValue:", atof(f[8]));
+        VD(e->view, "setMaxValue:", atof(f[9]));
+        /* While the knob is dragged the slider's value is its own. */
+        unsigned long held = ((unsigned long(*)(id, SEL))msg)(C("NSEvent"), S("pressedMouseButtons"));
+        double now = ((double(*)(id, SEL))msg)(e->view, S("doubleValue"));
+        if (!(held & 1) && now != atof(f[7])) VD(e->view, "setDoubleValue:", atof(f[7]));
+        VB(e->view, "setEnabled:", !(flags & F_DISABLED));
+        place(e, parent, r, 0);
+        break;
+    }
+    case UI_SELECT: {
+        e = entry_named(f[1], kind, &fresh);
+        if (fresh) {
+            e->view = e->inner = ((id(*)(id, SEL, rc_t, signed char))msg)(
+                O0(C("NSPopUpButton"), "alloc"), S("initWithFrame:pullsDown:"), r, 0);
+            V1(e->view, "setTarget:", target);
+            ((void(*)(id, SEL, SEL))msg)(e->view, S("setAction:"), S("fortuiAction:"));
+        }
+        if (changed(&e->body, body)) {
+            V0(e->view, "removeAllItems");
+            char *copy = strdup(body), *line = copy, *nl;
+            for (; *line; line = nl + 1) {
+                nl = strchr(line, '\n');
+                if (nl) *nl = 0;
+                if (*line) V1(e->view, "addItemWithTitle:", str(line));
+                if (!nl) break;
+            }
+            free(copy);
+            e->value = -1;
+        }
+        long chosen = (long)atof(f[7]);
+        if (chosen != e->value) {
+            e->value = chosen;
+            VL(e->view, "selectItemAtIndex:", chosen >= 1 ? chosen - 1 : -1);
+        }
+        VB(e->view, "setEnabled:", !(flags & F_DISABLED));
+        place(e, parent, r, 0);
+        break;
+    }
+    case UI_LINK: {
+        e = entry_named(f[1], kind, &fresh);
+        if (fresh) {
+            e->view = e->inner = ((id(*)(id, SEL, id, id, SEL))msg)(C("NSButton"),
+                S("buttonWithTitle:target:action:"), str(text), target, S("fortuiAction:"));
+            V0(e->view, "retain");
+            VB(e->view, "setBordered:", 0);
+        }
+        if (changed(&e->text, text)) {
+            id keys[2] = {str("NSColor"), str("NSFont")};
+            id vals[2] = {colour("linkColor"), font(style, atof(f[11]))};
+            id attrs = ((id(*)(id, SEL, id *, id *, unsigned long))msg)(
+                C("NSDictionary"), S("dictionaryWithObjects:forKeys:count:"), vals, keys, 2);
+            id title = ((id(*)(id, SEL, id, id))msg)(O0(C("NSAttributedString"), "alloc"),
+                S("initWithString:attributes:"), str(text), attrs);
+            V1(e->view, "setAttributedTitle:", title);
+            V0(title, "release");
+        }
+        place(e, parent, rect(x - 2, y, w + 4, h), 0);
+        break;
+    }
     default:
         return;
     }
     e->flags = flags;
     e->seen = 1;
+}
+
+/* The node `rec` belongs to box `b` or one inside it. */
+static int inside(box_t *boxes, int nb, int box, int b) {
+    for (int guard = 0; box >= 1 && box <= nb && guard < 256; guard++) {
+        if (box == b) return 1;
+        box = boxes[box - 1].parent;
+    }
+    return 0;
+}
+
+static char *field(char *rec, int want, char *out, size_t cap) {
+    int k = 0;
+    char *p = rec;
+    while (k < want && p) {
+        p = strchr(p, 31);
+        if (p) p++;
+        k++;
+    }
+    if (!p) { out[0] = 0; return out; }
+    char *q = strchr(p, 31);
+    size_t n = q ? (size_t)(q - p) : strlen(p);
+    if (n >= cap) n = cap - 1;
+    memcpy(out, p, n);
+    out[n] = 0;
+    return out;
+}
+
+/* A row of tabs as one segmented control: a segment per tab node of a box. */
+static void tab_rows(id window, box_t *boxes, int nb, char **nodes, int nn) {
+    (void)window;
+    char buf[1024], ident[64];
+    for (int b = 1; b <= nb; b++) {
+        int count = 0, chosen = -1;
+        double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (int k = 0; k < nn; k++) {
+            if (atoi(field(nodes[k], 0, buf, sizeof buf)) != UI_TAB) continue;
+            if (atoi(field(nodes[k], 12, buf, sizeof buf)) != b) continue;
+            double x = atof(field(nodes[k], 2, buf, sizeof buf)), y = atof(field(nodes[k], 3, buf, sizeof buf));
+            double w = atof(field(nodes[k], 4, buf, sizeof buf)), h = atof(field(nodes[k], 5, buf, sizeof buf));
+            if (x < x0) x0 = x;
+            if (y < y0) y0 = y;
+            if (x + w > x1) x1 = x + w;
+            if (y + h > y1) y1 = y + h;
+            if (atoi(field(nodes[k], 6, buf, sizeof buf)) & F_CHECKED) chosen = count;
+            count++;
+        }
+        if (count == 0) continue;
+        int fresh;
+        snprintf(ident, sizeof ident, "\x01tabs%d", b);
+        entry_t *e = entry_named(ident, KIND_TABS, &fresh);
+        if (fresh) {
+            e->view = e->inner = alloc_frame("NSSegmentedControl", rect(x0, y0, x1 - x0, y1 - y0));
+            V1(e->view, "setTarget:", target);
+            ((void(*)(id, SEL, SEL))msg)(e->view, S("setAction:"), S("fortuiAction:"));
+        }
+        for (int k = 0; k < e->nids; k++) free(e->ids[k]);
+        free(e->ids);
+        e->ids = calloc((size_t)count, sizeof(char *));
+        e->nids = 0;
+        VL(e->view, "setSegmentCount:", count);
+        for (int k = 0; k < nn; k++) {
+            if (atoi(field(nodes[k], 0, buf, sizeof buf)) != UI_TAB) continue;
+            if (atoi(field(nodes[k], 12, buf, sizeof buf)) != b) continue;
+            e->ids[e->nids] = strdup(field(nodes[k], 1, buf, sizeof buf));
+            ((void(*)(id, SEL, id, long))msg)(e->view, S("setLabel:forSegment:"),
+                str(field(nodes[k], 15, buf, sizeof buf)), e->nids);
+            e->nids++;
+        }
+        VL(e->view, "setSelectedSegment:", chosen);
+        int layer = overlay_of(boxes, nb, b);
+        place(e, layer ? overlay : root, rect(x0, y0, x1 - x0, y1 - y0), 0);
+        e->seen = 1;
+    }
+}
+
+/* A popup of menu commands (a menu, a context menu) as the system's menu,
+ * opened once when it appears; a command chosen activates its node, a menu
+ * closed without one dismisses the popup. */
+static void menus(box_t *boxes, int nb, char **nodes, int nn) {
+    char buf[1024], ident[160];
+    for (int b = 1; b <= nb; b++) {
+        if (boxes[b - 1].kind != KIND_POPUP) continue;
+        int count = 0;
+        for (int k = 0; k < nn; k++) {
+            int kind = atoi(field(nodes[k], 0, buf, sizeof buf));
+            if ((kind == UI_MENU_ITEM || kind == UI_SEPARATOR) &&
+                inside(boxes, nb, atoi(field(nodes[k], 12, buf, sizeof buf)), b)) count++;
+        }
+        if (count == 0) continue;
+        int fresh;
+        snprintf(ident, sizeof ident, "\x01menu%s", boxes[b - 1].id);
+        entry_t *e = entry_named(ident, KIND_MENU, &fresh);
+        e->seen = 1;
+        if (!fresh) continue;
+        id menu = O1(O0(C("NSMenu"), "alloc"), "initWithTitle:", str(""));
+        VB(menu, "setAutoenablesItems:", 0);
+        e->ids = calloc((size_t)count, sizeof(char *));
+        for (int k = 0; k < nn; k++) {
+            int kind = atoi(field(nodes[k], 0, buf, sizeof buf));
+            if (!(kind == UI_MENU_ITEM || kind == UI_SEPARATOR) ||
+                !inside(boxes, nb, atoi(field(nodes[k], 12, buf, sizeof buf)), b)) continue;
+            if (kind == UI_SEPARATOR) {
+                V1(menu, "addItem:", O0(C("NSMenuItem"), "separatorItem"));
+                continue;
+            }
+            int flags = atoi(field(nodes[k], 6, buf, sizeof buf));
+            id item = ((id(*)(id, SEL, id, SEL, id))msg)(O0(C("NSMenuItem"), "alloc"),
+                S("initWithTitle:action:keyEquivalent:"), str(field(nodes[k], 15, buf, sizeof buf)),
+                S("fortuiMenu:"), str(""));
+            V1(item, "setTarget:", target);
+            VL(item, "setTag:", e->nids);
+            VB(item, "setEnabled:", !(flags & F_DISABLED));
+            if (flags & 512) VL(item, "setState:", (flags & F_CHECKED) ? 1 : 0);
+            V1(menu, "addItem:", item);
+            V0(item, "release");
+            e->ids[e->nids++] = strdup(field(nodes[k], 1, buf, sizeof buf));
+        }
+        open_menu = e;
+        e->value = 0;
+        int layer = overlay_of(boxes, nb, b);
+        ((signed char(*)(id, SEL, id, pt_t, id))msg)(menu,
+            S("popUpMenuPositioningItem:atLocation:inView:"), NULL,
+            (pt_t){boxes[b - 1].x, boxes[b - 1].y}, layer ? overlay : root);
+        if (!e->value) post(HOST_DISMISS, boxes[b - 1].id, NULL);
+        open_menu = NULL;
+        V0(menu, "release");
+    }
 }
 
 /* A surface per dialog (a dimmed window under a glass panel) and per
@@ -890,6 +1123,7 @@ int fortui_appkit_present(void *window, const char *records, long n, int painted
             x->kind = atoi(f[1]);
             x->parent = atoi(f[2]);
             x->look = m > 8 ? f[8] : "";
+            x->id = m > 7 ? f[7] : "";
             if (m > 19) {
                 x->x = atof(f[16]);
                 x->y = atof(f[17]);
@@ -915,6 +1149,8 @@ int fortui_appkit_present(void *window, const char *records, long n, int painted
         }
         realize((id)window, f, m, boxes, nb);
     }
+    tab_rows((id)window, boxes, nb, copies, nn);
+    menus(boxes, nb, copies, nn);
     int kept = 0;
     for (int k = 0; k < n_entries; k++) {
         if (entries[k]->seen) entries[kept++] = entries[k];

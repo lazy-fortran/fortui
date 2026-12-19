@@ -266,8 +266,8 @@ contains
         do layer = 0, 2
             do i = 1, frame%box_count
                 associate(b => frame%boxes(i)%bounds, kind => frame%boxes(i)%kind)
-                    if (layer == 1 .and. (kind == KIND_POPUP .or. (kind == KIND_TOASTS .and. &
-                        theme%kind /= STYLE_NATIVE))) then
+                    if (layer == 1 .and. (kind == KIND_POPUP .or. kind == KIND_TOASTS) .and. &
+                        theme%kind /= STYLE_NATIVE) then
                         if (kind == KIND_TOASTS) then
                             call rect(list, px(b(1)) + 2 * s, px(b(2)) + 4 * s, px(b(3)), &
                                 px(b(4)) + 8 * s, with_alpha(0_int32, 40), radius=8 * s)
@@ -306,7 +306,7 @@ contains
             end do
             do i = 1, frame%count
                 if (frame%nodes(i)%layer /= layer) cycle
-                if (native_node(frame%nodes(i)%kind)) cycle
+                if (native_node(frame%nodes(i)%kind, frame%nodes(i)%layer)) cycle
                 associate(c => frame%nodes(i)%clip)
                     if (c(3) >= 0.0) then
                         ! Wholly outside what a scroll container shows: nothing to draw.
@@ -325,15 +325,18 @@ contains
         end do
     end subroutine paint_frame
 
-    logical function native_node(kind)
+    logical function native_node(kind, layer)
         !! The host realizes this kind as a control of the system (theme macos).
-        integer, intent(in) :: kind
+        integer, intent(in) :: kind, layer
         native_node = .false.
         if (theme%kind /= STYLE_NATIVE) return
         select case (kind)
         case (UI_TEXT, UI_BUTTON, UI_CHECKBOX, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, &
-            UI_LIST_BOX, UI_ICON, UI_GROUP)
+            UI_LIST_BOX, UI_ICON, UI_GROUP, UI_SLIDER, UI_TAB, UI_SELECT, UI_LINK, UI_MENU_ITEM)
             native_node = .true.
+        case (UI_SEPARATOR)
+            ! A separator of a menu, which is the system's; others stay painted.
+            native_node = layer == 1
         end select
     end function native_node
 

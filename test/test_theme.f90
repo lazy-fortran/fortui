@@ -10,7 +10,8 @@ program test_theme
         theme_set, theme_macos, &
         theme_refresh, theme_follows_desktop, theme_rgb, STYLE_CLASSIC, STYLE_FLUENT, STYLE_NATIVE
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_BUTTON, UI_CHECKBOX, UI_EMPHASIS_PRIMARY, &
-        ui_control_height, UI_LIST_BOX, UI_TONE_NORMAL, UI_TONE_NEGATIVE, UI_TONE_ACCENT
+        ui_control_height, UI_LIST_BOX, UI_TONE_NORMAL, UI_TONE_NEGATIVE, UI_TONE_ACCENT, &
+        UI_SLIDER, UI_TAB, UI_SELECT, UI_LINK, UI_MENU_ITEM
     use fortui_paint, only: paint_list_t, paint_frame, PAINT_RECT, PAINT_TEXT, PATTERN_CHECKER
     implicit none
 
@@ -183,10 +184,13 @@ contains
     end subroutine test_macos_appearances
 
     subroutine test_native_controls()
-        !! With the system's controls (theme macos) the host draws a list
-        !! itself: the painter leaves it out and paints the window only.
+        !! With the system's controls (theme macos) the host draws a list, a
+        !! slider, tabs, a drop-down, a link and menu commands itself: the
+        !! painter leaves them out and paints the window only.
         type(ui_node_t) :: node
         type(paint_list_t) :: list
+        integer :: k
+        integer, parameter :: hosted(5) = [UI_SLIDER, UI_TAB, UI_SELECT, UI_LINK, UI_MENU_ITEM]
         call theme_set(theme_macos(.false.))
         node%kind = UI_LIST_BOX
         node%width = 200.0
@@ -198,6 +202,16 @@ contains
         call paint_one(node, 220, 80, list)
         call check(list%n == 1 .and. count(list%cmds(1:list%n)%kind == PAINT_TEXT) == 0, &
             "macos: a list is the host's, the painter paints the window only")
+        do k = 1, size(hosted)
+            node = ui_node_t()
+            node%kind = hosted(k)
+            node%width = 120.0
+            node%height = 30.0
+            node%text = "x"
+            call paint_one(node, 220, 80, list)
+            call check(list%n == 1, "macos: the host draws a node of kind " // achar(48 + hosted(k) / 10) // &
+                achar(48 + mod(hosted(k), 10)))
+        end do
     end subroutine test_native_controls
 
     subroutine paint_one(node, w, h, list)
