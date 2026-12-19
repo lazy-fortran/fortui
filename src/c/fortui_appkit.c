@@ -300,6 +300,15 @@ static id root_hit(id self, SEL sel, pt_t p) {
     return hit == self ? NULL : hit;
 }
 
+/* Glass is decoration: a press on it reaches FortUI's painted controls
+ * underneath, as one on the root does. */
+static const char *glass_base;
+static id glass_hit(id self, SEL sel, pt_t p) {
+    super_t sup = {self, C(glass_base)};
+    id hit = ((id(*)(super_t *, SEL, pt_t))msg_super)(&sup, sel, p);
+    return hit == self ? NULL : hit;
+}
+
 static void on_action(id self, SEL sel, id sender) {
     (void)self; (void)sel;
     entry_t *e = entry_of_view(sender);
@@ -439,6 +448,10 @@ static int setup(void) {
     add(r, S("isFlipped"), (void *)root_flipped, "c@:");
     add(r, S("hitTest:"), (void *)root_hit, "@@:{CGPoint=dd}");
     done(r);
+    glass_base = C("NSGlassEffectView") ? "NSGlassEffectView" : "NSVisualEffectView";
+    id g = make(C(glass_base), "FortuiGlass", 0);
+    add(g, S("hitTest:"), (void *)glass_hit, "@@:{CGPoint=dd}");
+    done(g);
     id t = make(C("NSObject"), "FortuiNativeTarget", 0);
     add(t, S("fortuiAction:"), (void *)on_action, "v@:@");
     add(t, S("fortuiMenu:"), (void *)on_menu, "v@:@");
@@ -462,12 +475,10 @@ static id alloc_frame(const char *cls, rc_t r) {
 }
 
 static id glass(rc_t r, double radius) {
-    id g;
+    id g = alloc_frame("FortuiGlass", r);
     if (C("NSGlassEffectView")) {
-        g = alloc_frame("NSGlassEffectView", r);
         VD(g, "setCornerRadius:", radius);
     } else {
-        g = alloc_frame("NSVisualEffectView", r);
         VL(g, "setMaterial:", 7);
         VL(g, "setBlendingMode:", 1);
         VL(g, "setState:", 1);
@@ -516,7 +527,40 @@ static id make_table(int code) {
 
 /* --- one frame ----------------------------------------------------------------------------- */
 
-#define NF 25
+/* The system symbol of a FortUI symbol name, or NULL. */
+static id symbol(const char *name) {
+    static const char *map[][2] = {
+        {"check", "checkmark"}, {"close", "xmark"}, {"add", "plus"}, {"remove", "minus"},
+        {"chevron-down", "chevron.down"}, {"chevron-up", "chevron.up"},
+        {"chevron-left", "chevron.left"}, {"chevron-right", "chevron.right"},
+        {"search", "magnifyingglass"}, {"menu", "line.3.horizontal"}, {"more", "ellipsis"},
+        {"filter", "line.3.horizontal.decrease"}, {"arrow-up", "arrow.up"},
+        {"arrow-down", "arrow.down"}, {"arrow-left", "arrow.left"}, {"arrow-right", "arrow.right"},
+        {"undo", "arrow.uturn.backward"}, {"redo", "arrow.uturn.forward"}, {"info", "info.circle"},
+        {"warning", "exclamationmark.triangle"}, {"error", "xmark.octagon"}, {"send", "paperplane"},
+        {"pen", "pencil"}, {"eraser", "eraser"}, {"eye", "eye"}, {"lock", "lock"},
+        {"person", "person"}, {"people", "person.2"}, {"chat", "bubble.left"}, {"globe", "globe"},
+        {"branch", "arrow.triangle.branch"}, {"merge", "arrow.triangle.merge"},
+        {"refresh", "arrow.clockwise"}, {"delete", "trash"}, {"settings", "gearshape"},
+        {"home", "house"}, {"star", "star"}, {"cube", "cube"}, {"gate", "cpu"},
+        {"translate", "character.bubble"}, {"document", "doc"}, {"save", "square.and.arrow.down"},
+        {"folder", "folder"}, {"bold", "bold"}, {"italic", "italic"}, {"underline", "underline"},
+        {"align-left", "text.alignleft"}, {"align-center", "text.aligncenter"},
+        {"align-right", "text.alignright"}, {"align-justify", "text.justify"},
+        {"list-bullet", "list.bullet"}, {"list-number", "list.number"},
+        {"indent", "increase.indent"}, {"outdent", "decrease.indent"}, {"image", "photo"},
+        {"table", "tablecells"}, {"zoom-in", "plus.magnifyingglass"},
+        {"zoom-out", "minus.magnifyingglass"}, {"export", "square.and.arrow.up"},
+        {"page-break", "rectangle.split.1x2"}, {"cut", "scissors"}, {"copy", "doc.on.doc"},
+        {"paste", "doc.on.clipboard"}};
+    for (size_t k = 0; k < sizeof map / sizeof map[0]; k++)
+        if (!strcmp(map[k][0], name))
+            return ((id(*)(id, SEL, id, id))msg)(C("NSImage"),
+                S("imageWithSystemSymbolName:accessibilityDescription:"), str(map[k][1]), str(name));
+    return NULL;
+}
+
+#define NF 26
 typedef struct { int kind, parent; double x, y, w, h; char *look, *id; } box_t;
 
 static int overlay_of(box_t *boxes, int nb, int b) {
@@ -558,8 +602,16 @@ static void focus(entry_t *e, id window, int focused) {
     V1(window, "makeFirstResponder:", e->inner);
 }
 
+/* A segment of a segmented control: a tab, or a button of a segmented row. */
+static int segment(box_t *boxes, int nb, int kind, int box) {
+    if (kind == UI_TAB) return 1;
+    return kind == UI_BUTTON && box >= 1 && box <= nb && boxes[box - 1].look &&
+           strcmp(boxes[box - 1].look, "fui-segmented") == 0;
+}
+
 static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
     int kind = atoi(f[0]), flags = atoi(f[6]), style = atoi(f[10]), tone = atoi(f[14]);
+    if (segment(boxes, nb, kind, atoi(f[12]))) return; /* see tab_rows */
     int fresh, layer = overlay_of(boxes, nb, atoi(f[12]));
     double x = atof(f[2]), y = atof(f[3]), w = atof(f[4]), h = atof(f[5]);
     const char *text = f[15], *body = nf > 16 ? f[16] : "", *runs = nf > 17 ? f[17] : "";
@@ -606,16 +658,13 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
             V0(e->view, "retain");
             e->inner = e->view;
             if (kind == UI_BUTTON) {
-                if (!*text) {
-                    id img = ((id(*)(id, SEL, id, id))msg)(C("NSImage"),
-                        S("imageWithSystemSymbolName:accessibilityDescription:"), str("xmark"),
-                        str("Close"));
+                id img = symbol(nf > 25 ? f[25] : "");
+                if (img) {
                     V1(e->view, "setImage:", img);
-                    VB(e->view, "setBordered:", 0);
-                } else {
-                    VL(e->view, "setBezelStyle:", C("NSGlassEffectView") ? 16 : 1);
-                    VL(e->view, "setControlSize:", 3);
+                    VL(e->view, "setImagePosition:", *text ? 7 : 1); /* leading, only */
                 }
+                VL(e->view, "setBezelStyle:", C("NSGlassEffectView") ? 16 : 1);
+                VL(e->view, "setControlSize:", 3);
                 if (atoi(nf > 20 ? f[20] : "0") == 1) V1(e->view, "setKeyEquivalent:", str("\r"));
             }
         }
@@ -892,7 +941,8 @@ static char *field(char *rec, int want, char *out, size_t cap) {
     return out;
 }
 
-/* A row of tabs as one segmented control: a segment per tab node of a box. */
+/* A row of tabs, or a segmented row of buttons, as one segmented control:
+ * a segment per node of the box. */
 static void tab_rows(id window, box_t *boxes, int nb, char **nodes, int nn) {
     (void)window;
     char buf[1024], ident[64];
@@ -900,8 +950,8 @@ static void tab_rows(id window, box_t *boxes, int nb, char **nodes, int nn) {
         int count = 0, chosen = -1;
         double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
         for (int k = 0; k < nn; k++) {
-            if (atoi(field(nodes[k], 0, buf, sizeof buf)) != UI_TAB) continue;
-            if (atoi(field(nodes[k], 12, buf, sizeof buf)) != b) continue;
+            int kind = atoi(field(nodes[k], 0, buf, sizeof buf));
+            if (atoi(field(nodes[k], 12, buf, sizeof buf)) != b || !segment(boxes, nb, kind, b)) continue;
             double x = atof(field(nodes[k], 2, buf, sizeof buf)), y = atof(field(nodes[k], 3, buf, sizeof buf));
             double w = atof(field(nodes[k], 4, buf, sizeof buf)), h = atof(field(nodes[k], 5, buf, sizeof buf));
             if (x < x0) x0 = x;
@@ -926,11 +976,18 @@ static void tab_rows(id window, box_t *boxes, int nb, char **nodes, int nn) {
         e->nids = 0;
         VL(e->view, "setSegmentCount:", count);
         for (int k = 0; k < nn; k++) {
-            if (atoi(field(nodes[k], 0, buf, sizeof buf)) != UI_TAB) continue;
-            if (atoi(field(nodes[k], 12, buf, sizeof buf)) != b) continue;
+            int kind = atoi(field(nodes[k], 0, buf, sizeof buf));
+            if (atoi(field(nodes[k], 12, buf, sizeof buf)) != b || !segment(boxes, nb, kind, b)) continue;
             e->ids[e->nids] = strdup(field(nodes[k], 1, buf, sizeof buf));
             ((void(*)(id, SEL, id, long))msg)(e->view, S("setLabel:forSegment:"),
                 str(field(nodes[k], 15, buf, sizeof buf)), e->nids);
+            /* the widths FortUI laid out, not the control's own */
+            ((void(*)(id, SEL, double, long))msg)(e->view, S("setWidth:forSegment:"),
+                atof(field(nodes[k], 4, buf, sizeof buf)) - 2.0, e->nids);
+            ((void(*)(id, SEL, id, long))msg)(e->view, S("setImage:forSegment:"),
+                symbol(field(nodes[k], 25, buf, sizeof buf)), e->nids);
+            ((void(*)(id, SEL, signed char, long))msg)(e->view, S("setEnabled:forSegment:"),
+                !(atoi(field(nodes[k], 6, buf, sizeof buf)) & F_DISABLED), e->nids);
             e->nids++;
         }
         VL(e->view, "setSelectedSegment:", chosen);
@@ -943,16 +1000,22 @@ static void tab_rows(id window, box_t *boxes, int nb, char **nodes, int nn) {
 /* A popup of menu commands (a menu, a context menu) as the system's menu,
  * opened once when it appears; a command chosen activates its node, a menu
  * closed without one dismisses the popup. */
+static int menu_items(box_t *boxes, int nb, char **nodes, int nn, int b) {
+    char buf[64];
+    int count = 0;
+    for (int k = 0; k < nn; k++) {
+        int kind = atoi(field(nodes[k], 0, buf, sizeof buf));
+        if ((kind == UI_MENU_ITEM || kind == UI_SEPARATOR) &&
+            inside(boxes, nb, atoi(field(nodes[k], 12, buf, sizeof buf)), b)) count++;
+    }
+    return count;
+}
+
 static void menus(box_t *boxes, int nb, char **nodes, int nn) {
     char buf[1024], ident[160];
     for (int b = 1; b <= nb; b++) {
         if (boxes[b - 1].kind != KIND_POPUP) continue;
-        int count = 0;
-        for (int k = 0; k < nn; k++) {
-            int kind = atoi(field(nodes[k], 0, buf, sizeof buf));
-            if ((kind == UI_MENU_ITEM || kind == UI_SEPARATOR) &&
-                inside(boxes, nb, atoi(field(nodes[k], 12, buf, sizeof buf)), b)) count++;
-        }
+        int count = menu_items(boxes, nb, nodes, nn, b);
         if (count == 0) continue;
         int fresh;
         snprintf(ident, sizeof ident, "\x01menu%s", boxes[b - 1].id);
@@ -975,6 +1038,8 @@ static void menus(box_t *boxes, int nb, char **nodes, int nn) {
                 S("initWithTitle:action:keyEquivalent:"), str(field(nodes[k], 15, buf, sizeof buf)),
                 S("fortuiMenu:"), str(""));
             V1(item, "setTarget:", target);
+            id img = symbol(field(nodes[k], 25, buf, sizeof buf));
+            if (img) V1(item, "setImage:", img);
             VL(item, "setTag:", e->nids);
             VB(item, "setEnabled:", !(flags & F_DISABLED));
             if (flags & 512) VL(item, "setState:", (flags & F_CHECKED) ? 1 : 0);
@@ -1005,7 +1070,7 @@ static void surfaces(box_t *boxes, int nb, char **nodes, int nn) {
             snprintf(ident, sizeof ident, "\x01dim%d", b);
             entry_t *d = entry_named(ident, -1, &fresh);
             if (fresh) {
-                d->view = alloc_frame("NSView", rect(0, 0, 1, 1));
+                d->view = alloc_frame("FortuiNativeRoot", rect(0, 0, 1, 1));
                 VB(d->view, "setWantsLayer:", 1);
                 id black = ((id(*)(id, SEL, double, double))msg)(C("NSColor"),
                     S("colorWithWhite:alpha:"), 0.0, 0.18);
@@ -1021,6 +1086,14 @@ static void surfaces(box_t *boxes, int nb, char **nodes, int nn) {
             if (O0(g->view, "superview") != overlay)
                 ((void(*)(id, SEL, id, long, id))msg)(overlay, S("addSubview:positioned:relativeTo:"),
                                                       g->view, 1, d->view);
+            g->seen = 1;
+        }
+        if (x->kind == KIND_POPUP && !menu_items(boxes, nb, nodes, nn, b)) {
+            /* a popup of other controls (a bubble, a picker) floats on glass */
+            snprintf(ident, sizeof ident, "\x01popup%d", b);
+            entry_t *g = entry_named(ident, -1, &fresh);
+            if (fresh) g->view = glass(rect(x->x, x->y, x->w, x->h), 16);
+            place(g, overlay, rect(x->x, x->y, x->w, x->h), 1);
             g->seen = 1;
         }
         if (x->look && strcmp(x->look, "fui-toast") == 0) {

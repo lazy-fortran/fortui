@@ -106,6 +106,19 @@ module fortui_layout
     type(layout_box_t), allocatable, save :: boxes(:)
     integer, save :: box_count = 0, nodes_emitted = 0
     integer, save :: stack_depth = 0
+    ! Widths of the containers in wrapping rows, by scope, as last composed: a
+    ! container's nodes are placed while it is composed, so a wrapping row
+    ! decides where it starts from the width it had. Unused notes expire.
+    type :: width_note_t
+        character(len=:), allocatable :: scope
+        real :: width = 0.0
+        integer :: frame = 0
+    end type width_note_t
+    type(width_note_t), allocatable, save :: widths(:)
+    integer, save :: n_widths = 0, layout_frame = 0
+    integer, parameter :: WIDTH_FRAMES = 600
+    logical, save :: unsettled = .false.
+    integer, save :: unsettled_frames = 0
 
     ! Page addresses given in the frame being composed (open addressing; a free
     ! slot is blank), and the duplicates already reported.
@@ -125,7 +138,7 @@ module fortui_layout
         KIND_POPUP, KIND_TOASTS, KIND_OVERLAY
     public :: LAYER_PAGE, LAYER_FLOAT, LAYER_MODAL
     public :: scroll_region_begin, scroll_region_end, float_begin, float_end, layout_node_view
-    public :: layout_set_padding
+    public :: layout_set_padding, layout_unsettled
 
 contains
 
@@ -135,6 +148,10 @@ contains
         real, intent(in), optional :: width, height, margin
         real :: m
 
+        layout_frame = layout_frame + 1
+        if (n_widths > 0) call expire_widths()
+        unsettled_frames = merge(unsettled_frames + 1, 0, unsettled)
+        unsettled = .false.
         stack_depth = 1
         layout_stack(1) = layout_entry_t(direction=DIR_COLUMN, scope="")
         box_count = 0
@@ -329,14 +346,7 @@ contains
 
         if (stack_depth >= MAX_LAYOUT_DEPTH) &
             error stop "fortui: layout nesting exceeds MAX_LAYOUT_DEPTH"
-        scope = layout_scope()
-        if (len_trim(id) > 0) then
-            if (len(scope) > 0) then
-                scope = scope // "/" // trim(id)
-            else
-                scope = trim(id)
-            end if
-        end if
+        scope = scope_of(id)
         if (.not. allocated(boxes)) allocate (boxes(64))
         if (box_count >= size(boxes)) boxes = [boxes, boxes]
         box_count = box_count + 1
@@ -544,6 +554,12 @@ contains
 
         actual_gap = 0.0
         if (present(gap)) actual_gap = max(0.0, gap)
+        if (present(id)) then
+            ! in a wrapping row, a container wider than the rest of the line
+            ! starts the next one
+            w = width_before(scope_of(id))
+            if (w > 0.0) call layout_place(0.0, x, y, w)
+        end if
         call layout_get_cursor(x, y)
         call layout_available(w, h)
         if (present(id)) then
@@ -575,9 +591,88 @@ contains
             height = layout_stack(stack_depth)%fixed_h
         end if
 
+        if (layout_stack(stack_depth - 1)%wrap .and. layout_stack(stack_depth - 1)%direction == DIR_ROW &
+            .and. len(layout_stack(stack_depth)%scope) > 0) call note_width(layout_stack(stack_depth)%scope, width)
         stack_depth = stack_depth - 1
         call layout_advance(width, height)
     end subroutine pop_layout
+
+    logical function layout_unsettled()
+        !! A container in a wrapping row came out of another width than it had
+        !! in the frame before, so the row may have broken its lines wrongly:
+        !! the frame is to be composed again (twice at most, should widths
+        !! depend on the line).
+        layout_unsettled = unsettled .and. unsettled_frames < 2
+    end function layout_unsettled
+
+    function scope_of(id) result(scope)
+        !! The scope a container opened here with `id` gets.
+        character(*), intent(in) :: id
+        character(len=:), allocatable :: scope
+        scope = layout_scope()
+        if (len_trim(id) == 0) return
+        if (len(scope) > 0) then
+            scope = scope // "/" // trim(id)
+        else
+            scope = trim(id)
+        end if
+    end function scope_of
+
+    real function width_before(scope) result(w)
+        !! The width the container `scope` had when last composed in a
+        !! wrapping row; 0 when it was in none.
+        character(*), intent(in) :: scope
+        integer :: k
+        w = 0.0
+        if (stack_depth < 1 .or. .not. layout_stack(stack_depth)%wrap) return
+        k = width_slot(scope)
+        if (k > 0) w = widths(k)%width
+    end function width_before
+
+    integer function width_slot(scope) result(slot)
+        character(*), intent(in) :: scope
+        integer :: k
+        slot = 0
+        do k = 1, n_widths
+            if (widths(k)%scope == scope) then
+                slot = k
+                return
+            end if
+        end do
+    end function width_slot
+
+    subroutine note_width(scope, width)
+        character(*), intent(in) :: scope
+        real, intent(in) :: width
+        type(width_note_t), allocatable :: grown(:)
+        integer :: k
+        k = width_slot(scope)
+        if (k == 0) then
+            if (.not. allocated(widths)) allocate (widths(16))
+            if (n_widths >= size(widths)) then
+                allocate (grown(2 * size(widths)))
+                grown(1:n_widths) = widths(1:n_widths)
+                call move_alloc(grown, widths)
+            end if
+            n_widths = n_widths + 1
+            k = n_widths
+            widths(k) = width_note_t(scope=scope, width=-1.0)
+        end if
+        if (abs(widths(k)%width - width) > 0.5) unsettled = .true.
+        widths(k)%width = width
+        widths(k)%frame = layout_frame
+    end subroutine note_width
+
+    subroutine expire_widths()
+        integer :: k, kept
+        kept = 0
+        do k = 1, n_widths
+            if (layout_frame - widths(k)%frame > WIDTH_FRAMES) cycle
+            kept = kept + 1
+            if (kept < k) widths(kept) = widths(k)
+        end do
+        n_widths = kept
+    end subroutine expire_widths
 
     subroutine scroll_region_begin(id, height, offset, stick, reports, look)
         !! A column of the remaining width that shows `height` of its content,

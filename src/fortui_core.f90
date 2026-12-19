@@ -9,7 +9,7 @@ module fortui_core
         input_has_events, KEY_ESCAPE, input_apply_host, input_host_event, input_key_press, &
         input_sort_presses, input_shortcut, input_commit_chords, input_presses_wait, FOCUS_PLAIN, &
         FOCUS_CONTROL, FOCUS_RANGE, FOCUS_FIELD, FOCUS_EDITOR, FOCUS_TERMINAL, FOCUS_LIST
-    use fortui_layout, only: layout_reset, layout_check_balance, layout_boxes
+    use fortui_layout, only: layout_reset, layout_check_balance, layout_boxes, layout_unsettled
     use fortui_frame, only: UI_TEXT_INPUT, UI_TEXT_AREA, UI_NONE, UI_SLIDER, &
         UI_SCROLL_TEXT, UI_LIST_BOX, style_weight
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t, ui_window_config_t
@@ -375,6 +375,7 @@ contains
         end if
         call layout_check_balance()
         if (associated(ctx%overlays)) call ctx%overlays()
+        if (layout_unsettled()) ctx%followup = .true.
         call layout_boxes(ctx%current_frame%boxes, ctx%current_frame%box_count)
         call apply_requests(ctx)
         call input_commit_chords(ctx%input)
