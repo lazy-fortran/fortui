@@ -51,7 +51,9 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.once('listening', r));
 const url = `http://127.0.0.1:${server.address().port}/`;
 
+// WebGL without a GPU: Chrome no longer falls back to its software renderer by itself.
 const browser = spawn(process.env.CHROME || 'chromium', ['--headless=new',
+  '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
   '--remote-debugging-port=0', '--no-first-run', '--window-size=900,640',
   `--user-data-dir=${dir}/chrome-profile`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const wsUrl = await new Promise((resolve, reject) => {
@@ -99,7 +101,14 @@ async function center(selector) {
     return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
 }
 async function click(selector) {
-  const [x, y] = await center(selector);
+  // Where the target rests: a frame still arriving may move it.
+  let [x, y] = await center(selector);
+  for (let i = 0; i < 20; i++) {
+    await sleep(30);
+    const [x2, y2] = await center(selector);
+    if (x2 === x && y2 === y) break;
+    [x, y] = [x2, y2];
+  }
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
     await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
     await sleep(30);
@@ -242,7 +251,10 @@ try {
   await type('zq');
   await until(`document.activeElement.dataset.id === 'name' && document.activeElement.value === 'zq'`, 'type-ahead');
   check(true, 'keys typed before the focus lands reach the field');
-  check(await evaluate(`getComputedStyle(document.querySelector('[data-id="network"]') ?? document.getElementById('network')).alignItems === 'flex-start'`),
+  // The geometry, not the computed keyword, which browsers spell differently.
+  check(await evaluate(`(() => { const r = document.getElementById('network').getBoundingClientRect();
+    const items = [...document.getElementById('network').children].map((c) => c.getBoundingClientRect());
+    return items.every((c) => Math.abs(c.top - r.top) < 1) && items.some((c) => c.height < r.height - 1); })()`),
     'rows align their items to the top');
   await send('Page.navigate', { url: url + '?site=cn' });
   await until(`!!document.querySelector('[data-id="count"]')`, 'first frame again');

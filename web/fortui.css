@@ -47,12 +47,13 @@ body.fui-app { margin: 0; height: var(--fui-visible-height, 100dvh); overflow: h
    the page declares (color-scheme), light where it declares none. */
 .fui[data-tone="17"], .fui [data-t="17"] { color: #9a6700; color: light-dark(#9a6700, #d29922); }
 
-/* Default look: the browser's own controls in the system font and colours
-   (light or dark as the visitor prefers), within the control heights
-   fortui's layout assumes, so canvases keep the size it gives them. */
+/* Default look: the browser's own controls in the system font and colours,
+   light or dark as the page declares (color-scheme: light dark follows the
+   visitor), within the control heights fortui's layout assumes, so canvases
+   keep the size it gives them. */
 :where(.fui-root:not([data-theme])) {
   font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  color-scheme: light dark; color: CanvasText; background: Canvas;
+  color: CanvasText; background: Canvas;
   --fui-line: color-mix(in srgb, CanvasText 22%, transparent);
   --fui-shade: color-mix(in srgb, CanvasText 6%, Canvas);
   --fui-hover: color-mix(in srgb, CanvasText 10%, transparent);
@@ -304,3 +305,6 @@ button.fui-k12[aria-pressed="true"] { background: color-mix(in srgb, var(--fui-b
 .fui-box[data-look="fui-grid-row"], .fui-box[data-look="fui-grid-row-selected"] { align-items: center;
   border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent); }
 .fui-box[data-look="fui-grid-row-selected"] { background: color-mix(in srgb, var(--fui-brand, Highlight) 14%, transparent); }
+.fui-k15 { display: flex; justify-content: space-between; gap: 24px; text-align: start; }
+.fui-k15 > .fui-shortcut { opacity: 0.6; }
+.fui-k15[aria-checked="true"]::before { content: "\2713"; margin-inline-end: 6px; }
