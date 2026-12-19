@@ -90,6 +90,8 @@ double fortui_time(void);
 int fortui_set_theme(const char *name);
 size_t fortui_theme_name(char *buf, size_t cap);
 void fortui_window_size(float *width, float *height);
+/* The space a filling widget composed next would get. */
+void fortui_available(float *width, float *height);
 void fortui_set_title(const char *title);
 
 /* Layout. Every _begin has its _end in the same frame. */

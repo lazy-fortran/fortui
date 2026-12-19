@@ -213,6 +213,15 @@ class Headless(unittest.TestCase):
         self.client(state)
         self.assertEqual(state["created"], "topicx")
 
+    def test_available_shrinks_by_what_is_composed(self):
+        with ui.frame():
+            _, before = ui.available()
+            with ui.group("block", "Block", height=100):
+                pass
+            _, after = ui.available()
+        self.assertGreater(before, 100)
+        self.assertLessEqual(after, before - 100)
+
     def test_unknown_backend(self):
         with self.assertRaises(ui.BackendError):
             ui.init("no-such-backend")

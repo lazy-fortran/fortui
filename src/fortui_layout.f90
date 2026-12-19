@@ -178,7 +178,8 @@ contains
     end subroutine layout_check_balance
 
     subroutine layout_available(width, height)
-        !! Space from the cursor to the current container's region bounds.
+        !! Space from the cursor to the current container's region bounds
+        !! (ui_available): what a filling widget composed next would get.
         real, intent(out) :: width, height
 
         real :: x, y
