@@ -184,7 +184,13 @@ CPU alike. Square edges sit on whole pixels and glyphs are drawn
   two-pixel bevels, default buttons with a black frame, dotted focus rectangles,
   sunken fields, 16 px scroll bars with arrows, 11 px bitmap Helvetica from the
   Chicago95 fonts and More Perfect DOS VGA for code.
-- `fluent` (default), `fluent-light`, `fluent-dark`: Microsoft Fluent 2 as the Fluent UI web
+- `macos` (the default on macOS): the system's own controls. Labels, buttons,
+  check boxes, fields, lists, text views, titled groups, dialogs and
+  notifications are AppKit views, which macOS 26 draws with Liquid Glass and
+  Core Animation composites on the GPU. FortUI paints only what has no native
+  control (canvases, menus, tabs, sliders) beneath them, and lays out with the
+  system font's measurements.
+- `fluent` (default elsewhere), `fluent-light`, `fluent-dark`: Microsoft Fluent 2 as the Fluent UI web
   themes define it: neutral greys with visible 1 px strokes, brand blue, 4 px
   corners, 32 px controls, fields with a darker underline that turns into a brand
   underline with the focus, the Fluent type ramp and two-tone focus outlines;
@@ -193,7 +199,7 @@ CPU alike. Square edges sit on whole pixels and glyphs are drawn
 
 The user chooses with `FORTUI_THEME`, else `theme = classic` in
 `~/.config/fortui/config` (`$XDG_CONFIG_HOME/fortui/config`); otherwise the
-application's `theme_name`, else `fluent`. `ui_set_theme(name)` switches at
+application's `theme_name`, else `macos` on macOS and `fluent` elsewhere. `ui_set_theme(name)` switches at
 run time. `fluent` follows the desktop light/dark preference, including schedules
 managed by the desktop. `fluent-light` and `fluent-dark` stay fixed. The browser
 uses its preferred color scheme. Classic stays fixed.
@@ -347,7 +353,9 @@ Errors keep the chooser open. Keep the current document until a
 replacement has loaded successfully.
 
 Native Windows and macOS windows use CPU bitmap presentation through Win32 and
-AppKit. Linux retains X11/Vulkan. Build native platforms with fpm 0.13 or later,
+AppKit for what FortUI paints itself. With the `macos` theme, the controls are
+AppKit views over that bitmap, realized from the same records the browser host
+reads (`fortui_records`). Linux retains X11/Vulkan. Build native platforms with fpm 0.13 or later,
 whose default platform features select the required preprocessing macros. The
 custom-drawn controls do not yet provide native IME or accessibility bridges.
 

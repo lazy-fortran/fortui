@@ -16,7 +16,7 @@ module fortui_paint
     use iso_fortran_env, only: int32
     use fortui_layout, only: KIND_DIALOG, KIND_SCROLL, KIND_POPUP, KIND_TOASTS
     use fortui_icons, only: icon_polylines, icon_path
-    use fortui_theme, only: theme, STYLE_CLASSIC, FACE_REGULAR, FACE_STRONG, FACE_MONO, &
+    use fortui_theme, only: theme, STYLE_CLASSIC, STYLE_NATIVE, FACE_REGULAR, FACE_STRONG, FACE_MONO, &
         ROLE_LABEL
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, &
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, &
@@ -266,7 +266,8 @@ contains
         do layer = 0, 2
             do i = 1, frame%box_count
                 associate(b => frame%boxes(i)%bounds, kind => frame%boxes(i)%kind)
-                    if (layer == 1 .and. (kind == KIND_POPUP .or. kind == KIND_TOASTS)) then
+                    if (layer == 1 .and. (kind == KIND_POPUP .or. (kind == KIND_TOASTS .and. &
+                        theme%kind /= STYLE_NATIVE))) then
                         if (kind == KIND_TOASTS) then
                             call rect(list, px(b(1)) + 2 * s, px(b(2)) + 4 * s, px(b(3)), &
                                 px(b(4)) + 8 * s, with_alpha(0_int32, 40), radius=8 * s)
@@ -290,7 +291,7 @@ contains
                                 stroke=theme%outline_variant)
                         end if
                     end if
-                    if (layer == 2 .and. kind == KIND_DIALOG) then
+                    if (layer == 2 .and. kind == KIND_DIALOG .and. theme%kind /= STYLE_NATIVE) then
                         call rect(list, 0.0, 0.0, width, height, with_alpha(theme%dark_shadow, 56))
                         call rect(list, px(b(1)) + 4 * s, px(b(2)) + 6 * s, px(b(3)), px(b(4)), &
                             with_alpha(theme%dark_shadow, 56), radius=8 * s)
@@ -305,6 +306,7 @@ contains
             end do
             do i = 1, frame%count
                 if (frame%nodes(i)%layer /= layer) cycle
+                if (native_node(frame%nodes(i)%kind)) cycle
                 associate(c => frame%nodes(i)%clip)
                     if (c(3) >= 0.0) then
                         ! Wholly outside what a scroll container shows: nothing to draw.
@@ -322,6 +324,18 @@ contains
             if (layer == 0) call scroll_bars(list, frame)
         end do
     end subroutine paint_frame
+
+    logical function native_node(kind)
+        !! The host realizes this kind as a control of the system (theme macos).
+        integer, intent(in) :: kind
+        native_node = .false.
+        if (theme%kind /= STYLE_NATIVE) return
+        select case (kind)
+        case (UI_TEXT, UI_BUTTON, UI_CHECKBOX, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, &
+            UI_LIST_BOX, UI_ICON, UI_GROUP)
+            native_node = .true.
+        end select
+    end function native_node
 
     pure real function px(v)
         !! Logical coordinate to the nearest whole pixel.

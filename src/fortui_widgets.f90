@@ -283,7 +283,11 @@ contains
         node%focusable = .true.
         node%text = "Files and folders"
         node%text_size = label_size()
-        if (present(style)) node%text_size = style_size(style)
+        if (present(style)) then
+            node%text_size = style_size(style)
+            ! Hosts with their own lists choose the font by it (UI_CODE: monospaced).
+            node%style = style
+        end if
         node%width_mode = width_mode(width)
         call layout_get_cursor(node%x, node%y)
         call layout_available(aw, ah)

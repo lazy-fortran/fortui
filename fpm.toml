@@ -27,7 +27,7 @@ cpp.directories = ["src", "app", "test", "example"]
 fortzip = { git = "https://github.com/lazy-fortran/fortzip.git", rev = "e1d8effa5f4eb5acdd9d69e78cf1f3a03f392548" }
 fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "1051e4db01d67e20da66a5a037c84ab2b36b3396" }
 fortfont = { git = "https://github.com/lazy-fortran/fortfont.git", rev = "73ec396c67ed481d958df6040293623b4a8db54d" }
-fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "4f31106817d7f3b88957cfd50df49921beeddb69" }
+fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "83793a6c3cb36ccedc657e061f1917f149fe5842" }
 fortgfx = { git = "https://github.com/lazy-fortran/fortgfx.git", rev = "e07065f00496360691eaa00bce5fa3de4332d91b" }
 
 [features]

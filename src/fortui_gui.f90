@@ -22,15 +22,17 @@ module fortui_gui
         UI_TEXT_INPUT, UI_TEXT_AREA, UI_LINK
     use fortui_canvas, only: canvas_layer_t, canvas_store_t
     use fortui_mesh, only: canvas_camera_t, mesh_raster
-    use fortui_input, only: input_state_t, input_update_pointer, input_scroll, input_pinch, &
+    use fortui_input, only: input_state_t, input_host_event, input_update_pointer, input_scroll, input_pinch, &
         input_type_text, input_set_time, input_key_press, KEY_NONE, &
         KEY_ENTER, KEY_ESCAPE, KEY_TAB, KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, &
         KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_PAGE_UP, &
         KEY_PAGE_DOWN, KEY_SPACE, KEY_INSERT, KEY_F1, MOD_CTRL, MOD_ALT, MOD_SHIFT, MOD_META
     use fortui_paint, only: paint_list_t, paint_frame, paint_face, PAINT_RECT, PAINT_LINE, &
         PAINT_TEXT, PAINT_CLIP, PAINT_UNCLIP, PAINT_CANVAS, PATTERN_CHECKER
-    use fortui_theme, only: theme, FACE_REGULAR, FACE_MONO, FACE_CELL, cell_font_family
-    use fortui_text, only: text_use_measurement, text_use_cell_measure
+    use fortui_theme, only: theme, FACE_REGULAR, FACE_MONO, FACE_CELL, cell_font_family, &
+        STYLE_NATIVE
+    use fortui_records, only: frame_records
+    use fortui_text, only: text_use_measurement, text_use_cell_measure, utf8_encode
     use fortui_fonts, only: font_for, font_lookup
     use fortui_measure, only: ui_font_used
     use fortui_error, only: report_error
@@ -126,6 +128,8 @@ module fortui_gui
         type(gfx_cpu_t) :: cpu
         type(gfx_list_t) :: list
         type(paint_list_t) :: paint
+        !> The frame's records for the system's controls (theme macos).
+        character(len=:), allocatable :: native_records
         integer :: pw = 1, ph = 1
         real :: scale = 1.0
         integer :: frame_no = 0
@@ -187,6 +191,36 @@ module fortui_gui
     character(len=192), save :: slots_theme = ""
     real, save :: px_scale = 1.0
     logical, save :: measuring = .false.
+
+    ! The system's own controls for a frame (src/c/fortui_appkit.c; macOS).
+    interface
+        integer(c_int) function appkit_present(window, records, n, painted) &
+                bind(C, name="fortui_appkit_present")
+            import :: c_ptr, c_char, c_long, c_int
+            type(c_ptr), value :: window
+            character(kind=c_char), intent(in) :: records(*)
+            integer(c_long), value :: n
+            integer(c_int), value :: painted
+        end function appkit_present
+        integer(c_int) function appkit_event(kind, id, idcap, value, valcap) &
+                bind(C, name="fortui_appkit_event")
+            import :: c_char, c_int
+            integer(c_int), intent(out) :: kind
+            character(kind=c_char), intent(out) :: id(*), value(*)
+            integer(c_int), value :: idcap, valcap
+        end function appkit_event
+        integer(c_int) function appkit_pending() bind(C, name="fortui_appkit_pending")
+            import :: c_int
+        end function appkit_pending
+        real(c_double) function appkit_text_width(s, n, size, style) &
+                bind(C, name="fortui_appkit_text_width")
+            import :: c_char, c_long, c_double, c_int
+            character(kind=c_char), intent(in) :: s(*)
+            integer(c_long), value :: n
+            real(c_double), value :: size
+            integer(c_int), value :: style
+        end function appkit_text_width
+    end interface
 
     interface
         type(c_ptr) function native_open(parent, xid, title, folder, extensions, directory) &
@@ -567,7 +601,8 @@ contains
             do while (win_next_event(self%win, ev))
                 call enqueue(self, ev)
             end do
-            if (wait .and. self%nqueue == 0 .and. .not. self%close_requested .and. .not. file_ready) then
+            if (wait .and. self%nqueue == 0 .and. .not. self%close_requested .and. .not. file_ready &
+                .and. appkit_pending() == 0) then
                 timeout = self%wake_in
                 if (self%redraw) then
                     ! A lost surface must not turn idle redraws into a busy loop.
@@ -601,6 +636,7 @@ contains
             end if
         end if
         call apply_events(self, input)
+        if (theme%kind == STYLE_NATIVE) call native_events(input)
         if (file_ready) input%resized = .true.
         if (self%close_requested) call gb_file_cancel(self, self%file_owner)
         if (self%redraw) then
@@ -614,6 +650,20 @@ contains
         input%scale = self%scale
         px_scale = self%scale
     end subroutine gb_poll
+
+    subroutine native_events(input)
+        !! What the system's controls reported (activated, focused, edited,
+        !! submitted) as the frame's host events.
+        type(input_state_t), intent(inout) :: input
+        character(kind=c_char, len=512) :: id
+        character(kind=c_char, len=:), allocatable :: value
+        integer(c_int) :: kind
+        allocate (character(kind=c_char, len=262144) :: value)
+        do while (appkit_event(kind, id, int(len(id), c_int), value, int(len(value), c_int)) /= 0)
+            call input_host_event(input, int(kind), id(1:index(id, c_null_char) - 1), &
+                value(1:index(value, c_null_char) - 1))
+        end do
+    end subroutine native_events
 
     subroutine enqueue(self, ev)
         type(gui_backend_t), intent(inout) :: self
@@ -1229,9 +1279,29 @@ contains
             slots_theme = slots_key()
         end if
         call release_pages(self)
-        call text_use_measurement(measure_width, measure_advance, theme%line_factor)
+        if (theme%kind == STYLE_NATIVE) then
+            ! The system's controls draw the text, so the layout measures with them.
+            call text_use_measurement(native_width, native_advance, theme%line_factor)
+        else
+            call text_use_measurement(measure_width, measure_advance, theme%line_factor)
+        end if
         call text_use_cell_measure(measure_cell)
     end subroutine gb_metrics
+
+    real function native_width(s, size, style) result(w)
+        character(*), intent(in) :: s
+        real, intent(in) :: size
+        integer, intent(in) :: style
+        w = 0.0
+        if (len(s) > 0) w = real(appkit_text_width(s, int(len(s), c_long), real(size, c_double), &
+            int(style, c_int)))
+    end function native_width
+
+    real function native_advance(cp, size, style) result(adv)
+        integer, intent(in) :: cp, style
+        real, intent(in) :: size
+        adv = native_width(utf8_encode(cp), size, style)
+    end function native_advance
 
     subroutine measure_cell(size, width, height)
         !! The cell font's advance of "M" and its line height (ascent plus descent).
@@ -1542,7 +1612,8 @@ contains
             end if
         else
             call cpu_render(self%cpu, self%list)
-            if (.not. self%offscreen) call win_present_pixels(self%win, self%cpu%rgba)
+            if (.not. self%offscreen .and. .not. native_only(self, frame)) &
+                call win_present_pixels(self%win, self%cpu%rgba)
         end if
         if (.not. self%offscreen) then
             self%drawn = .true.
@@ -1554,6 +1625,23 @@ contains
             call win_flush(self%win)
         end if
     end subroutine gb_present
+
+    logical function native_only(self, frame) result(only)
+        !! Hands the frame to the system's controls (theme macos); true when
+        !! they show all of it, so no pixels of FortUI's own are needed.
+        type(gui_backend_t), intent(inout) :: self
+        type(ui_frame_t), intent(in) :: frame
+        integer :: used
+        logical :: painted
+        only = .false.
+        if (theme%kind /= STYLE_NATIVE) return
+        call frame_records(frame, self%native_records, used)
+        ! The background alone is the first command of every display list.
+        painted = self%paint%n > 1
+        if (appkit_present(win_native_handle(self%win), self%native_records, &
+            int(used, c_long), merge(1_c_int, 0_c_int, painted)) == 0) return
+        only = .not. painted
+    end function native_only
 
     integer function gui_frame_cursor(frame) result(kind)
         !! Pointer shape for `frame`: explicit ui_set_cursor, else derived from
