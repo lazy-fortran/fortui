@@ -27,6 +27,7 @@ typedef struct { double x, y; } pt_t;
 typedef struct { double w, h; } sz_t;
 typedef struct { pt_t o; sz_t s; } rc_t;
 typedef struct { id receiver; id super_class; } super_t;
+typedef struct { unsigned long location, length; } range_t;
 
 static id (*cls_)(const char *);
 static SEL (*sel_)(const char *);
@@ -316,6 +317,27 @@ static id row_value(id self, SEL sel, id table, id column, long row) {
     entry_t *e = entry_of_view(table);
     return e && row >= 0 && row < e->rows ? e->items[row] : NULL;
 }
+/* The selected row of the list with the focus sits on the accent colour:
+ * one colour of text there, as tones meant for the field are unreadable. */
+static void will_display(id self, SEL sel, id table, id cell, id column, long row) {
+    (void)self; (void)sel; (void)column;
+    entry_t *e = entry_of_view(table);
+    if (!e || row < 0 || row >= e->rows) return;
+    id window = O0(table, "window");
+    int emphasized = L0(table, "selectedRow") == row && window &&
+                     O0(window, "firstResponder") == table && B0(window, "isKeyWindow");
+    if (!emphasized) {
+        V1(cell, "setAttributedStringValue:", e->items[row]);
+        return;
+    }
+    id copy = O0(e->items[row], "mutableCopy");
+    long n = L0(copy, "length");
+    ((void(*)(id, SEL, id, id, range_t))msg)(copy, S("addAttribute:value:range:"), str("NSColor"),
+        colour("alternateSelectedControlTextColor"), (range_t){0, (unsigned long)n});
+    V1(cell, "setAttributedStringValue:", copy);
+    V0(copy, "release");
+}
+
 static void on_select(id self, SEL sel, id note) {
     (void)self; (void)sel;
     entry_t *e = entry_of_view(O0(note, "object"));
@@ -355,6 +377,7 @@ static int setup(void) {
     add(t, S("numberOfRowsInTableView:"), (void *)rows_of, "q@:@");
     add(t, S("tableView:objectValueForTableColumn:row:"), (void *)row_value, "@@:@@q");
     add(t, S("tableViewSelectionDidChange:"), (void *)on_select, "v@:@");
+    add(t, S("tableView:willDisplayCell:forTableColumn:row:"), (void *)will_display, "v@:@@@q");
     done(t);
     target = O0(t, "new");
     return 1;
