@@ -25,7 +25,7 @@ module fortui
         net_stream_open, net_stream_next, net_stream_close, net_set_base, NET_IDLE, NET_PENDING, &
         NET_DONE, NET_FAILED, NET_UNSUPPORTED, NET_CANCELLED, NET_OPEN
     use fortui_layout, only: column_begin, column_end, row_begin, row_end, split_begin, &
-        split_next, split_end
+        split_next, split_end, ui_available => layout_available
     use fortui_widgets, only: text, button, link, slider, checkbox, tabs, list_box, scroll_text, &
         text_input, canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_mesh, &
         canvas_lines, canvas_label, canvas_run, canvas_rect, canvas_path, canvas_image, canvas_texture, canvas_sprites, canvas_cells, canvas_keys, &
@@ -107,7 +107,7 @@ module fortui
     public :: print_dialog_t, print_dialog_open, print_dialog_show
     public :: menu_bar_begin, menu_bar_end, menu_begin, menu_end, menu_item, menu_separator, &
         ui_shortcut_text, context_menu_begin, context_menu_end
-    public :: split_begin, split_next, split_end
+    public :: split_begin, split_next, split_end, ui_available
     public :: text, button, link, slider, checkbox, tabs, list_box, scroll_text, text_input
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
     public :: canvas_camera_t, camera_orbit, camera_project, mesh_grid, mesh_tube

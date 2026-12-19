@@ -24,7 +24,7 @@ module fortui_capi
     public :: fortui_abi_version, fortui_init, fortui_shutdown, fortui_frame_begin, &
         fortui_present, fortui_should_close, fortui_request_quit, fortui_request_frame, &
         fortui_wake_after, fortui_waker, fortui_time, fortui_set_theme, fortui_theme_name, &
-        fortui_window_size, fortui_set_title, fortui_row_begin, fortui_row_end, &
+        fortui_window_size, fortui_available, fortui_set_title, fortui_row_begin, fortui_row_end, &
         fortui_column_begin, fortui_column_end, fortui_split_begin, fortui_split_next, &
         fortui_split_end, fortui_scroll_begin, fortui_scroll_end, &
         fortui_virtual_list_begin, fortui_virtual_list_end, fortui_modal_begin, &
@@ -248,6 +248,15 @@ contains
         width = w
         height = h
     end subroutine fortui_window_size
+
+    subroutine fortui_available(width, height) bind(C, name="fortui_available")
+        !! What a filling widget composed next would get.
+        real(c_float), intent(out) :: width, height
+        real :: w, h
+        call ui_available(w, h)
+        width = w
+        height = h
+    end subroutine fortui_available
 
     subroutine fortui_set_title(title) bind(C, name="fortui_set_title")
         type(c_ptr), value :: title

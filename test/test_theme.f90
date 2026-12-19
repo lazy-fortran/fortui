@@ -9,7 +9,7 @@ program test_theme
     use fortui_theme, only: ui_theme_t, theme, theme_named, theme_select, theme_requested, &
         theme_refresh, theme_follows_desktop, theme_rgb, STYLE_CLASSIC, STYLE_FLUENT
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_BUTTON, UI_CHECKBOX, UI_EMPHASIS_PRIMARY, &
-        ui_control_height
+        ui_control_height, UI_LIST_BOX, UI_TONE_NORMAL, UI_TONE_NEGATIVE, UI_TONE_ACCENT
     use fortui_paint, only: paint_list_t, paint_frame, PAINT_RECT, PAINT_TEXT, PATTERN_CHECKER
     implicit none
 
@@ -43,6 +43,8 @@ program test_theme
     call test_classic_button()
     call test_classic_checkbox()
     call test_fluent_button()
+    call test_list_tones("classic")
+    call test_list_tones("fluent-dark")
 
     if (failures > 0) then
         print '(i0,a)', failures, " theme checks failed"
@@ -122,6 +124,47 @@ contains
             1_c_int)
         call check(theme_requested("fluent") == "fluent", "application default")
     end subroutine test_requested
+
+    subroutine test_list_tones(name)
+        !! A focused list with a toned lead on the selected row and an accent
+        !! lead on the next: the selected row is one colour, the accent is the
+        !! theme's accent text (Classic's fill accent is the grey button face).
+        character(*), intent(in) :: name
+        type(ui_node_t) :: node
+        type(paint_list_t) :: list
+        logical :: ok, saw_negative, saw_accent
+        integer :: k
+        call theme_select(name, ok)
+        node%kind = UI_LIST_BOX
+        node%width = 200.0
+        node%height = 60.0
+        node%focused = .true.
+        node%value = 1.0
+        node%body = "M a* main"
+        node%line_count = 2
+        allocate(node%lines(2))
+        node%lines(1)%first = 1
+        node%lines(1)%last = 3
+        node%lines(2)%first = 4
+        node%lines(2)%last = 9
+        node%lines(2)%y = 16.0
+        node%run_end = [1, 3, 5, 9]
+        node%run_tone = [UI_TONE_NEGATIVE, UI_TONE_NORMAL, UI_TONE_ACCENT, UI_TONE_NORMAL]
+        call paint_one(node, 220, 80, list)
+        saw_negative = .false.
+        saw_accent = .false.
+        do k = 1, list%n
+            if (list%cmds(k)%kind /= PAINT_TEXT) cycle
+            if (list%cmds(k)%fill == theme%negative) saw_negative = .true.
+            if (list%cmds(k)%fill == theme%link) saw_accent = .true.
+        end do
+        call check(.not. saw_negative, name // ": the selected row is in the selection's ink")
+        call check(saw_accent .and. theme%link /= theme%face, &
+            name // ": an accent lead is readable accent text")
+        if (name == "classic") call check(any(list%cmds(1:list%n)%pattern == PATTERN_CHECKER &
+            .and. list%cmds(1:list%n)%fill == theme%on_caption), &
+            "classic: the focused list dots its selected item")
+    end subroutine test_list_tones
 
     subroutine paint_one(node, w, h, list)
         type(ui_node_t), intent(in) :: node
