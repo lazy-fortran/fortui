@@ -243,6 +243,15 @@ contains
             "turn: the run's ink below its start")
         call check(count_white(pix, nint(x + 90), nint(y + 0), nint(x + 190), nint(y + 22)) == 0, &
             "turn: none along the unturned baseline")
+        call ui_frame_begin()
+        call canvas_begin("turn", view, ev, width=200.0, height=200.0, fill=ui_rgba(0, 0, 0))
+        call canvas_run(20.0, 20.0, "MMMMMM", 20.0, "", rgba=ui_rgba(255, 255, 255), turn=45)
+        call canvas_end(view)
+        call ui_present()
+        call gui_read_pixels(ctx%backend, pix, w, h)
+        call check(count_white(pix, nint(x + 60), nint(y + 55), nint(x + 80), nint(y + 75)) > 20 .and. &
+            count_white(pix, nint(x + 100), nint(y + 5), nint(x + 140), nint(y + 22)) == 0, &
+            "turn: an eighth turn runs down to the right")
         call ui_shutdown()
     end subroutine test_turned_run
 
