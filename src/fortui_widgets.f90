@@ -57,7 +57,7 @@ module fortui_widgets
 
     public :: text, button, link, slider, checkbox, tabs, list_box
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
-    public :: canvas_run, canvas_rect, canvas_path
+    public :: canvas_run, canvas_rect, canvas_path, canvas_clip, canvas_unclip
     public :: canvas_label, canvas_image, canvas_texture, canvas_sprites, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal, ui_has_focus
 
     ! Space on each side of a tab's label.
@@ -1344,6 +1344,30 @@ contains
             node%rect_count = node%rect_count + 1
         end associate
     end subroutine canvas_rect
+
+    subroutine canvas_clip(x, y, width, height)
+        !! Limits what the canvas draws next, until canvas_unclip, to the
+        !! world rectangle (x, y, width, height), within the canvas.
+        real, intent(in) :: x, y, width, height
+        type(fortui_context_t), pointer :: ctx
+        ctx => get_default_context()
+        if (.not. canvas_ready(ctx, "canvas_clip")) return
+        call ctx%current_frame%append_rect(ui_rect_t(x=x, y=y, w=width, h=height, rgba=0, clip=1))
+        associate(node => ctx%current_frame%nodes(ctx%canvas_node))
+            node%rect_count = node%rect_count + 1
+        end associate
+    end subroutine canvas_clip
+
+    subroutine canvas_unclip()
+        !! Lifts canvas_clip's limit: what follows is drawn on all the canvas.
+        type(fortui_context_t), pointer :: ctx
+        ctx => get_default_context()
+        if (.not. canvas_ready(ctx, "canvas_unclip")) return
+        call ctx%current_frame%append_rect(ui_rect_t(rgba=0, clip=2))
+        associate(node => ctx%current_frame%nodes(ctx%canvas_node))
+            node%rect_count = node%rect_count + 1
+        end associate
+    end subroutine canvas_unclip
 
     subroutine canvas_path(xy, fill, stroke, width, closed)
         !! A polygon (closed, the default) or polyline through the points
