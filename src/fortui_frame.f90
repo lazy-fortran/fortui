@@ -147,6 +147,9 @@ module fortui_frame
         ! a glyph of the font by its index, drawn instead of the text's
         ! characters (math fonts' size variants and parts have no code point)
         integer :: glyph = 0
+        ! turned about its start by a quarter clockwise (90) or
+        ! counterclockwise (270), as in vertical text
+        integer :: turn = 0
         integer(int64) :: anchor = 0
         character(len=:), allocatable :: text
     end type ui_run_t

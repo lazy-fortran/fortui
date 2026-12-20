@@ -1289,14 +1289,15 @@ contains
     end subroutine ui_cell_metrics
 
     subroutine canvas_run(x, y, text, size, family, rgba, bold, italic, underline, strike, anchor, kern, &
-        scale, glyph)
+        scale, glyph, turn)
         !! Text whose baseline starts at world point (x, y), `size` in world
         !! units (it scales with the zoom), in `family` (any installed family;
         !! Office families fall back to metric-compatible ones). Measure it
         !! with ui_text_advance (with the same `kern`, times `scale`, the width
         !! of the characters); `anchor` is returned by nothing and kept for the
         !! application's hit tests. With `glyph` that glyph of the family's
-        !! font is drawn, standing for `text`.
+        !! font is drawn, standing for `text`. `turn` 90 or 270 turns it about
+        !! (x, y) a quarter clockwise or counterclockwise.
         real, intent(in) :: x, y, size
         character(*), intent(in) :: text, family
         integer(int32), intent(in), optional :: rgba
@@ -1304,7 +1305,7 @@ contains
         integer(int64), intent(in), optional :: anchor
         logical, intent(in), optional :: kern
         real, intent(in), optional :: scale
-        integer, intent(in), optional :: glyph
+        integer, intent(in), optional :: glyph, turn
         type(fortui_context_t), pointer :: ctx
         type(ui_run_t) :: run
         ctx => get_default_context()
@@ -1323,6 +1324,7 @@ contains
         if (present(kern)) run%kern = kern
         if (present(scale)) run%scale = scale
         if (present(glyph)) run%glyph = glyph
+        if (present(turn)) run%turn = modulo(turn, 360)
         call ctx%current_frame%append_run(run)
         associate(node => ctx%current_frame%nodes(ctx%canvas_node))
             node%run_count = node%run_count + 1
