@@ -194,6 +194,9 @@ module fortui_tui
         integer :: rasters = 0
         integer :: images_sent = 0
         integer(int64) :: image_bytes = 0
+        ! the text put on the clipboard last: terminals give the clipboard
+        ! back only as a paste, so the application's own copy is kept here
+        character(len=:), allocatable :: clip
     contains
         procedure :: name => tui_name
         procedure :: describe => tui_describe
@@ -205,6 +208,7 @@ module fortui_tui
         procedure :: install_text_metrics => tui_metrics
         procedure :: capabilities => tui_caps
         procedure :: clipboard_set => tui_clipboard_set
+        procedure :: clipboard_get => tui_clipboard_get
         procedure :: set_title => tui_set_title
         procedure :: network => tui_network
         procedure :: waker => tui_waker
@@ -1742,6 +1746,7 @@ contains
         integer(c_int8_t), allocatable :: bytes(:)
         character(len=:), allocatable :: b64
         integer :: n
+        self%clip = text
         if (len(text) == 0 .or. .not. self%active) return
         bytes = transfer(text, bytes)
         n = 4 * ((len(text) + 2) / 3)
@@ -1749,6 +1754,14 @@ contains
         call base64_encode(bytes, len(text), b64, 0)
         call tty_send(ESC // "]52;c;" // b64 // ESC // "\")
     end subroutine tui_clipboard_set
+
+    subroutine tui_clipboard_get(self, text)
+        !! The text this application put on the clipboard last.
+        class(tui_backend_t), intent(inout) :: self
+        character(len=:), allocatable, intent(out) :: text
+        text = ""
+        if (allocated(self%clip)) text = self%clip
+    end subroutine tui_clipboard_get
 
     subroutine tui_set_title(self, title)
         class(tui_backend_t), intent(inout) :: self
