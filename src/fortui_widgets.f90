@@ -773,7 +773,7 @@ contains
 
     ! --- canvas -----------------------------------------------------------------------
 
-    subroutine canvas_begin(id, view_state, events, width, height, fill, keyboard)
+    subroutine canvas_begin(id, view_state, events, width, height, fill, keyboard, shortcuts)
         !! Declare a custom-graphics canvas. Size defaults to the remaining space of
         !! the current container. Pointer events are reported in canvas coordinates;
         !! a click or double click schedules a follow-up frame.
@@ -785,6 +785,10 @@ contains
         integer(int32), intent(in), optional :: fill
         !! Takes every key while it has the focus, Tab included (canvas_keys).
         logical, intent(in), optional :: keyboard
+        !! With `keyboard`, leaves chords with Ctrl or Meta to the application's
+        !! shortcuts (ui_shortcut), as a text editor does; without, it keeps
+        !! them, as a terminal does.
+        logical, intent(in), optional :: shortcuts
 
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
@@ -808,6 +812,7 @@ contains
         node%id = full
         node%focusable = .true.
         if (present(keyboard)) node%keyboard = keyboard
+        if (present(shortcuts)) node%shortcuts = shortcuts
         node%canvas_view = view_state
         if (present(fill)) node%fill = fill
         call layout_get_cursor(node%x, node%y)

@@ -18,7 +18,7 @@ program test_keys_focus
     integer, parameter :: REPEATED = 32, ON_MAC = 16
 
     integer :: n_j, n_q, n_enter, n_escape, n_down, n_go, n_o, n_modk, n_bad, n_click
-    integer :: n_canvas = 0
+    integer :: n_canvas = 0, n_undo = 0
     integer :: stat, at, tag_first, tag_last, k
     logical :: submitted, with_escape, entered
     character(len=:), allocatable :: name, notes, focus_first, focus_last, reveal, html, plain
@@ -289,6 +289,20 @@ program test_keys_focus
     call ui_inject_text("x")
     call page_frame(.false.)
     call check(n_canvas == 1, "a focused page view with keyboard receives typed text")
+    call ui_inject_press(KEY_NONE, iachar('z'), MOD_CTRL)
+    call page_frame(.false.)
+    call page_frame(.false.)
+    call check(n_undo == 1, "but leaves Ctrl+Z to the application's shortcut, as a text editor does")
+    call ui_shutdown()
+
+    ! --- a terminal's canvas keeps Ctrl chords ----------------------------------
+    call ui_init(headless_backend_t(), 600, 400, "terminal keys", stat=stat)
+    n_undo = 0
+    call canvas_frame(.true.)
+    call ui_inject_press(KEY_NONE, iachar('z'), MOD_CTRL)
+    call canvas_frame(.false.)
+    call canvas_frame(.false.)
+    call check(n_undo == 0, "a keyboard canvas without shortcuts keeps Ctrl+Z, as a terminal does")
     call ui_shutdown()
 
     print *, "fortui keys and focus tests passed"
@@ -300,6 +314,7 @@ contains
         type(key_press_t), allocatable :: presses(:)
         integer :: n
         call ui_frame_begin()
+        if (ui_shortcut("mod+z")) n_undo = n_undo + 1
         if (focus) call ui_focus("cv")
         call canvas_begin("cv", canvas_view_t(), width=200.0, height=100.0, keyboard=.true.)
         call canvas_keys(presses, n)
@@ -315,6 +330,7 @@ contains
         type(key_press_t), allocatable :: presses(:)
         integer :: n
         call ui_frame_begin()
+        if (ui_shortcut("mod+z")) n_undo = n_undo + 1
         if (focus) call ui_focus("pages")
         call page_view_begin("pages", pv, [200.0], [280.0], keyboard=.true.)
         call canvas_keys(presses, n)
