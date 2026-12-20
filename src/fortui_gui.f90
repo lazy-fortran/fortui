@@ -1005,7 +1005,7 @@ contains
         real, intent(in), optional :: scale
         integer, intent(in), optional :: glyph, turn
         integer :: pos, cp, g, pen26, adv26, left, w, base_i, prev, index, quarter
-        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4), ratio, pen_f, units26, sx, xy(2, 4)
+        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4), ratio, pen_f, units26, sx, xy(2, 4), ca, sa
         logical :: use_linear, kerned
         call unpack(colour, c)
         white = [1.0, 1.0, 1.0, c(4)]
@@ -1058,13 +1058,15 @@ contains
                     u1 = real(e%x + e%w) / ATLAS
                     v1 = real(e%y + e%h) / ATLAS
                     xy = reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4])
-                    ! a turned run: each corner turned about the run's start
+                    ! a turned run: each corner turned clockwise about the run's start
                     quarter = 0
                     if (present(turn)) quarter = turn
-                    if (quarter == 90) xy = reshape([x - (xy(2, :) - base_f), base_f + (xy(1, :) - x)], [2, 4], &
-                        order=[2, 1])
-                    if (quarter == 270) xy = reshape([x + (xy(2, :) - base_f), base_f - (xy(1, :) - x)], [2, 4], &
-                        order=[2, 1])
+                    if (quarter /= 0) then
+                        ca = cos(quarter * acos(-1.0) / 180.0)
+                        sa = sin(quarter * acos(-1.0) / 180.0)
+                        xy = reshape([x + ca * (xy(1, :) - x) - sa * (xy(2, :) - base_f), &
+                            base_f + sa * (xy(1, :) - x) + ca * (xy(2, :) - base_f)], [2, 4], order=[2, 1])
+                    end if
                     call gfx_add_quad(self%list, self%clip, self%pages(e%page)%texture, &
                         use_linear, xy, reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), &
                         merge(white, c, e%colour))

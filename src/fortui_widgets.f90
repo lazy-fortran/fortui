@@ -1296,8 +1296,8 @@ contains
         !! with ui_text_advance (with the same `kern`, times `scale`, the width
         !! of the characters); `anchor` is returned by nothing and kept for the
         !! application's hit tests. With `glyph` that glyph of the family's
-        !! font is drawn, standing for `text`. `turn` 90 or 270 turns it about
-        !! (x, y) a quarter clockwise or counterclockwise.
+        !! font is drawn, standing for `text`. `turn` turns it clockwise about
+        !! (x, y) by that many degrees (90 a quarter, 270 a quarter back).
         real, intent(in) :: x, y, size
         character(*), intent(in) :: text, family
         integer(int32), intent(in), optional :: rgba
