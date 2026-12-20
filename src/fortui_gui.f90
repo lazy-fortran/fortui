@@ -987,7 +987,7 @@ contains
         end if
     end function run_slot_near
 
-    subroutine add_glyphs(self, str, x, base_f, slot, exact_px, smooth, colour, width, kern, scale, glyph)
+    subroutine add_glyphs(self, str, x, base_f, slot, exact_px, smooth, colour, width, kern, scale, glyph, turn)
         !! Glyph quads of `str` with the pen starting at x on baseline `base_f`,
         !! with `kern` the face's pair kerning and `scale` the width of the
         !! characters, or the face's glyph `glyph` (an index) alone; `width`
@@ -1003,9 +1003,9 @@ contains
         real, intent(out) :: width
         logical, intent(in), optional :: kern
         real, intent(in), optional :: scale
-        integer, intent(in), optional :: glyph
-        integer :: pos, cp, g, pen26, adv26, left, w, base_i, prev, index
-        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4), ratio, pen_f, units26, sx
+        integer, intent(in), optional :: glyph, turn
+        integer :: pos, cp, g, pen26, adv26, left, w, base_i, prev, index, quarter
+        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4), ratio, pen_f, units26, sx, xy(2, 4)
         logical :: use_linear, kerned
         call unpack(colour, c)
         white = [1.0, 1.0, 1.0, c(4)]
@@ -1057,9 +1057,16 @@ contains
                     v0 = real(e%y) / ATLAS
                     u1 = real(e%x + e%w) / ATLAS
                     v1 = real(e%y + e%h) / ATLAS
+                    xy = reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4])
+                    ! a turned run: each corner turned about the run's start
+                    quarter = 0
+                    if (present(turn)) quarter = turn
+                    if (quarter == 90) xy = reshape([x - (xy(2, :) - base_f), base_f + (xy(1, :) - x)], [2, 4], &
+                        order=[2, 1])
+                    if (quarter == 270) xy = reshape([x + (xy(2, :) - base_f), base_f - (xy(1, :) - x)], [2, 4], &
+                        order=[2, 1])
                     call gfx_add_quad(self%list, self%clip, self%pages(e%page)%texture, &
-                        use_linear, reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4]), &
-                        reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), &
+                        use_linear, xy, reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), &
                         merge(white, c, e%colour))
                 end if
             end associate
@@ -1219,8 +1226,8 @@ contains
                 exact_px = r%size * z
                 if (exact_px < 3.0) cycle
                 base_f = oy + r%y * z
-                if (base_f + exact_px < real(self%clip(2)) .or. &
-                    base_f - 2.0 * exact_px > real(self%clip(2) + self%clip(4))) cycle
+                if (r%turn == 0 .and. (base_f + exact_px < real(self%clip(2)) .or. &
+                    base_f - 2.0 * exact_px > real(self%clip(2) + self%clip(4)))) cycle
                 if (zooming) then
                     slot = run_slot_near(r%family, r%bold, r%italic, exact_px)
                 else
@@ -1228,8 +1235,8 @@ contains
                 end if
                 if (slot == 0) cycle
                 call add_glyphs(self, r%text, ox + r%x * z, base_f, slot, exact_px, zooming, &
-                    r%rgba, width, r%kern, r%scale, r%glyph)
-                if (r%underline .or. r%strike) then
+                    r%rgba, width, r%kern, r%scale, r%glyph, r%turn)
+                if ((r%underline .or. r%strike) .and. r%turn == 0) then
                     call unpack(r%rgba, c)
                     thick = max(1.0, exact_px / 16.0)
                     if (r%underline) call gfx_add_shape(self%list, self%clip, [ox + r%x * z, &

@@ -27,6 +27,7 @@ program test_canvas_image
     call scenario(headless_backend_t(), "headless")
     call scenario(gui_backend_t(offscreen=.true.), "gui")
     call test_order()
+    call test_turned_run()
 
     if (failures > 0) then
         print '(i0,a)', failures, " canvas image checks failed"
@@ -215,6 +216,35 @@ contains
             "order: text under a rectangle after it")
         call ui_shutdown()
     end subroutine test_order
+
+    subroutine test_turned_run()
+        !! A run turned a quarter clockwise about its start reads downwards:
+        !! its ink lies below the start and right of it, not along the
+        !! baseline to the right.
+        integer(int8), allocatable :: pix(:, :, :)
+        integer :: stat, w, h
+        real :: x, y, cw, ch
+        type(fortui_context_t), pointer :: ctx
+        type(canvas_view_t) :: view
+        type(canvas_events_t) :: ev
+        call ui_init(gui_backend_t(offscreen=.true., cpu_only=.true.), 320, 240, "FortUI turn", &
+            target_fps=0, vsync=.false., stat=stat)
+        call check(stat == 0, "turn: init")
+        if (stat /= 0) return
+        call ui_frame_begin()
+        call canvas_begin("turn", view, ev, width=200.0, height=200.0, fill=ui_rgba(0, 0, 0))
+        call canvas_run(50.0, 20.0, "MMMM", 30.0, "", rgba=ui_rgba(255, 255, 255), turn=90)
+        call canvas_end(view)
+        call ui_present()
+        ctx => get_default_context()
+        call gui_read_pixels(ctx%backend, pix, w, h)
+        call check(ui_node_rect("turn", x, y, cw, ch), "turn: the canvas is laid out")
+        call check(count_white(pix, nint(x + 52), nint(y + 30), nint(x + 80), nint(y + 120)) > 50, &
+            "turn: the run's ink below its start")
+        call check(count_white(pix, nint(x + 90), nint(y + 0), nint(x + 190), nint(y + 22)) == 0, &
+            "turn: none along the unturned baseline")
+        call ui_shutdown()
+    end subroutine test_turned_run
 
     integer function count_white(pix, x0, y0, x1, y1) result(n)
         !! The white pixels in the box from (x0, y0) to (x1, y1).
