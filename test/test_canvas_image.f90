@@ -28,6 +28,7 @@ program test_canvas_image
     call scenario(gui_backend_t(offscreen=.true.), "gui")
     call test_order()
     call test_turned_run()
+    call test_minified()
 
     if (failures > 0) then
         print '(i0,a)', failures, " canvas image checks failed"
@@ -254,6 +255,45 @@ contains
             "turn: an eighth turn runs down to the right")
         call ui_shutdown()
     end subroutine test_turned_run
+
+    subroutine test_minified()
+        !! A picture of thin black lines on white, one pixel in four, drawn a
+        !! quarter of its size: every pixel a grey between, none black or white.
+        integer(int8), allocatable :: pix(:, :, :)
+        integer :: stat, w, h, i, j, v, lo, hi
+        real :: x, y, cw, ch
+        type(fortui_context_t), pointer :: ctx
+        type(canvas_view_t) :: view
+        type(canvas_events_t) :: ev
+        integer(int32) :: lines(160, 160)
+        call ui_init(gui_backend_t(offscreen=.true., cpu_only=.true.), 320, 240, "FortUI minify", &
+            target_fps=0, vsync=.false., stat=stat)
+        call check(stat == 0, "minify: init")
+        if (stat /= 0) return
+        lines = ui_rgba(255, 255, 255)
+        do i = 1, 160, 4
+            lines(i, :) = ui_rgba(0, 0, 0)
+        end do
+        call ui_frame_begin()
+        call canvas_begin("minify", view, ev, width=200.0, height=200.0, fill=ui_rgba(255, 0, 0))
+        call canvas_image("lines", 1, lines, 0.0, 0.0, 40.0, 40.0)
+        call canvas_end(view)
+        call ui_present()
+        ctx => get_default_context()
+        call gui_read_pixels(ctx%backend, pix, w, h)
+        call check(ui_node_rect("minify", x, y, cw, ch), "minify: the canvas is laid out")
+        lo = 255
+        hi = 0
+        do j = nint(y + 10), nint(y + 30)
+            do i = nint(x + 10), nint(x + 30)
+                v = iand(int(pix(1, i, j)), 255)
+                lo = min(lo, v)
+                hi = max(hi, v)
+            end do
+        end do
+        call check(lo > 120 .and. hi < 250, "minify: thin lines averaged to grey, not dropped or kept black")
+        call ui_shutdown()
+    end subroutine test_minified
 
     integer function count_white(pix, x0, y0, x1, y1) result(n)
         !! The white pixels in the box from (x0, y0) to (x1, y1).
