@@ -114,6 +114,9 @@ module fortui_gui
     type :: gpu_layer_t
         integer :: serial = 0, version = -1, index_version = -1, vertex_version = -1
         integer :: count = 0, width = 0, height = 0, texture = 0
+        ! an image drawn much smaller than it is: a copy halved `level` times
+        ! by averaging, so thin lines grey out instead of flickering away
+        integer :: small = 0, level = 0, small_version = -1
         real(c_float), allocatable :: data(:, :)
     end type gpu_layer_t
 
@@ -2000,10 +2003,69 @@ contains
         end do
     end subroutine sync_layers
 
+    integer function minified(self, store, ref, sw, sh) result(tex)
+        !! The texture to draw image layer `ref` with, sw by sh pixels: the
+        !! image itself, or where it shrinks more than twofold a copy halved
+        !! by 2 x 2 averaging until it shrinks less, made once per version.
+        type(gui_backend_t), intent(inout) :: self
+        type(canvas_store_t), intent(in) :: store
+        type(ui_layer_ref_t), intent(in) :: ref
+        real, intent(in) :: sw, sh
+        integer :: level, w, h, k, x, y, nw, nh
+        real, allocatable :: px(:, :, :), half(:, :, :)
+        integer(int8), allocatable :: rgba(:, :, :)
+        associate (g => self%layers(ref%slot), l => store%layers(ref%slot))
+            tex = g%texture
+            level = 0
+            w = g%width
+            h = g%height
+            do while (w > 2.0 * max(sw, 1.0) .and. h > 2.0 * max(sh, 1.0) .and. w > 1 .and. h > 1)
+                level = level + 1
+                w = w / 2
+                h = h / 2
+            end do
+            if (level == 0) return
+            if (g%small /= 0 .and. g%level == level .and. g%small_version == g%version) then
+                tex = g%small
+                return
+            end if
+            ! premultiplied, so that transparent pixels add no colour
+            rgba = reshape(transfer(l%rgba(1:g%width * g%height), 0_int8, 4 * g%width * g%height), &
+                [4, g%width, g%height])
+            px = real(iand(int(rgba), 255))
+            do k = 1, 3
+                px(k, :, :) = px(k, :, :) * px(4, :, :) / 255.0
+            end do
+            do k = 1, level
+                nw = max(1, size(px, 2) / 2)
+                nh = max(1, size(px, 3) / 2)
+                allocate (half(4, nw, nh))
+                do y = 1, nh
+                    do x = 1, nw
+                        half(:, x, y) = 0.25 * (px(:, 2 * x - 1, 2 * y - 1) + px(:, 2 * x, 2 * y - 1) + &
+                            px(:, 2 * x - 1, 2 * y) + px(:, 2 * x, 2 * y))
+                    end do
+                end do
+                call move_alloc(half, px)
+            end do
+            do k = 1, 3
+                where (px(4, :, :) > 0.0) px(k, :, :) = px(k, :, :) * 255.0 / px(4, :, :)
+            end do
+            rgba = int(nint(min(255.0, max(0.0, px))) - merge(256, 0, nint(min(255.0, max(0.0, px))) > 127), int8)
+            if (g%small /= 0) call texture_release(self, g%small)
+            g%small = texture_create(self, size(px, 2), size(px, 3))
+            call texture_update(self, g%small, 0, 0, rgba)
+            g%level = level
+            g%small_version = g%version
+            tex = g%small
+        end associate
+    end function minified
+
     subroutine free_layer(self, k)
         type(gui_backend_t), intent(inout) :: self
         integer, intent(in) :: k
         if (self%layers(k)%texture /= 0) call texture_release(self, self%layers(k)%texture)
+        if (self%layers(k)%small /= 0) call texture_release(self, self%layers(k)%small)
         if (self%layers(k)%count > 0) call layer_release(self, k)
         self%layers(k) = gpu_layer_t()
     end subroutine free_layer
@@ -2065,7 +2127,7 @@ contains
                             sh = l%rect(4) * z
                         end associate
                         if (self%layers(ref%slot)%texture /= 0) call gfx_add_quad(self%list, &
-                            self%clip, self%layers(ref%slot)%texture, .true., reshape([sx, sy, &
+                            self%clip, minified(self, store, ref, sw, sh), .true., reshape([sx, sy, &
                             sx + sw, sy, sx + sw, sy + sh, sx, sy + sh], [2, 4]), &
                             reshape([0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0], [2, 4]), &
                             [1.0, 1.0, 1.0, 1.0])
