@@ -478,6 +478,7 @@ contains
                 ! bold 1, italic 2, underline 4, strike 8, width scale, text).
                 do j = n%rect_first, n%rect_first + n%rect_count - 1
                     associate (r => frame%rects(j))
+                        if (r%clip /= 0) cycle
                         call add('R'//US//ui_str(i)//US//ui_str(r%x, 2)//US//ui_str(r%y, 2)//US// &
                             ui_str(r%w, 2)//US//ui_str(r%h, 2)//US//ui_str(r%rgba)//RS)
                     end associate

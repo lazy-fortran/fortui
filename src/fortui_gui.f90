@@ -147,6 +147,8 @@ module fortui_gui
         real :: scale = 1.0
         integer :: frame_no = 0
         integer :: clip(4) = 0
+        ! the canvas being recorded's own clip, which canvas_clip narrows
+        integer :: canvas_clip(4) = 0
         integer :: clip_stack(4, 32) = 0
         integer :: clip_depth = 0
         type(gpu_layer_t), allocatable :: layers(:)
@@ -1124,6 +1126,14 @@ contains
         real :: c(4)
         do j = first, last
             associate (r => frame%rects(j))
+                if (r%clip == 1) then
+                    self%clip = intersect(self%canvas_clip, [nint(ox + r%x * z), nint(oy + r%y * z), &
+                        nint(r%w * z), nint(r%h * z)])
+                    cycle
+                else if (r%clip == 2) then
+                    self%clip = self%canvas_clip
+                    cycle
+                end if
                 call unpack(r%rgba, c)
                 call gfx_add_shape(self%list, self%clip, [ox + r%x * z, oy + r%y * z, &
                     max(1.0, r%w * z), max(1.0, r%h * z)], c, c, [0.0, 0.0, 0.0, 0.0])
@@ -2085,6 +2095,7 @@ contains
         logical :: fresh, attributes, indices, upload, zooming
         saved = self%clip
         self%clip = intersect(self%clip, [nint(x), nint(y), nint(w), nint(h)])
+        self%canvas_clip = self%clip
         if (fill /= 0) then
             call unpack(fill, c)
             call gfx_add_shape(self%list, self%clip, [x, y, w, h], c, c, [0.0, 0.0, 0.0, 0.0])
