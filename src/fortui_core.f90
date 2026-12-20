@@ -320,6 +320,8 @@ contains
         ! Shortcuts: what the focused control does with keys itself.
         if (focused_keyboard(ctx)) then
             focus_level = FOCUS_TERMINAL
+            ! a document's canvas types and moves like a text editor
+            if (focused_shortcuts(ctx)) focus_level = FOCUS_EDITOR
         else
             select case (focused_kind(ctx))
             case (UI_NONE); focus_level = FOCUS_PLAIN
@@ -680,6 +682,16 @@ contains
         i = ctx%previous_frame%find(ctx%input%focus_id)
         if (i > 0) yes = ctx%previous_frame%nodes(i)%keyboard
     end function focused_keyboard
+
+    logical function focused_shortcuts(ctx) result(yes)
+        !! The focused keyboard canvas leaves Ctrl and Meta chords to shortcuts.
+        type(fortui_context_t), intent(in) :: ctx
+        integer :: i
+        yes = .false.
+        if (len_trim(ctx%input%focus_id) == 0) return
+        i = ctx%previous_frame%find(ctx%input%focus_id)
+        if (i > 0) yes = ctx%previous_frame%nodes(i)%shortcuts
+    end function focused_shortcuts
 
     subroutine ui_set_window_margin(margin)
         !! Free space around the window's content in logical units, instead of
