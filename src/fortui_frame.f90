@@ -187,6 +187,9 @@ module fortui_frame
         logical :: focusable = .false.
         ! Takes every key while focused, Tab included (a terminal).
         logical :: keyboard = .false.
+        ! A keyboard canvas that leaves chords with Ctrl or Meta to the
+        ! application's shortcuts, as a text editor does (a document's pages).
+        logical :: shortcuts = .false.
         logical :: disabled = .false.
         logical :: hovered = .false.
         logical :: focused = .false.
