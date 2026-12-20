@@ -216,6 +216,7 @@ module fortui_tui
         procedure :: resume => tui_resume
     end type tui_backend_t
 
+    public :: tui_ctrl_c_quits
     public :: tui_is_available, tui_map_key, tui_ctrl_letter, tui_mods, tui_parse_replies, tui_cell_to_logical
     public :: tui_pixel_to_logical, tui_canvas_map, tui_node_row
 
@@ -748,7 +749,7 @@ contains
         key = iand(int(event%key), 65535)
         select case (int(event%type))
         case (TB_EVENT_KEY)
-            if (key == TB_KEY_CTRL_C) self%quit_requested = .true.
+            if (key == TB_KEY_CTRL_C .and. tui_ctrl_c_quits(input)) self%quit_requested = .true.
             if (event%ch > 0) then
                 ! Space is typed text and also the activation key.
                 if (event%ch == 32) call input_set_key(input, KEY_SPACE)
@@ -1754,6 +1755,13 @@ contains
         call base64_encode(bytes, len(text), b64, 0)
         call tty_send(ESC // "]52;c;" // b64 // ESC // "\")
     end subroutine tui_clipboard_set
+
+    pure logical function tui_ctrl_c_quits(input) result(quits)
+        !! Ctrl+C ends an application with no shortcuts of its own; one with
+        !! shortcuts gets it as a key (Copy) and quits its own way.
+        type(input_state_t), intent(in) :: input
+        quits = input%claimed_count == 0
+    end function tui_ctrl_c_quits
 
     subroutine tui_clipboard_get(self, text)
         !! The text this application put on the clipboard last.

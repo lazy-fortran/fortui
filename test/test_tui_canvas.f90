@@ -12,7 +12,9 @@ program test_tui_canvas
         rgb_to_xterm256, rgb_boost, rgb_contrast, BRAILLE_BASE
     use fortui_kitty, only: kitty_encoder_t, kitty_encode_image, KITTY_CHUNK
     use fortui_tui, only: tui_parse_replies, tui_replies_t, tui_cell_to_logical, &
-        tui_pixel_to_logical, tui_canvas_map, CELL_W_DP, CELL_H_DP, tui_backend_t, tui_node_row
+        tui_pixel_to_logical, tui_canvas_map, CELL_W_DP, CELL_H_DP, tui_backend_t, tui_node_row, &
+        tui_ctrl_c_quits
+    use fortui_input, only: input_state_t, input_shortcut, input_commit_chords
     use fortui_text, only: text_cell_size, text_use_fixed_metrics
     implicit none
 
@@ -27,6 +29,7 @@ program test_tui_canvas
     call test_pointer_mapping()
     call test_cell_aspect()
     call test_rows_of_a_row()
+    call test_ctrl_c()
 
     if (failures > 0) then
         print '(i0,a)', failures, " tui canvas checks failed"
@@ -35,6 +38,16 @@ program test_tui_canvas
     print '(a)', " fortui tui canvas tests passed"
 
 contains
+    subroutine test_ctrl_c()
+        !! Ctrl+C quits an application without shortcuts and reaches one with
+        !! shortcuts as a key, for its Copy.
+        type(input_state_t) :: input
+        call check(tui_ctrl_c_quits(input), "Ctrl+C quits an application without shortcuts")
+        if (input_shortcut(input, "mod+c")) continue
+        call input_commit_chords(input)
+        call check(.not. tui_ctrl_c_quits(input), "Ctrl+C is Copy where the application has shortcuts")
+    end subroutine test_ctrl_c
+
 
     subroutine test_rows_of_a_row()
         !! A symbol, a text and a button centred in a row 44 units high (a
