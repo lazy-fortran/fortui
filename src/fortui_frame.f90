@@ -159,6 +159,9 @@ module fortui_frame
         real :: x = 0.0, y = 0.0, w = 0.0, h = 0.0
         integer(int32) :: rgba = int(z'FF000000', int32)
         integer :: seq = 0                 ! its place in the order the parts came
+        ! not drawn but clipping: 1 limits what follows to the rectangle, 2
+        ! lifts that limit
+        integer :: clip = 0
     end type ui_rect_t
 
     type, public :: ui_path_t
