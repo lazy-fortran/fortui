@@ -21,6 +21,7 @@ module fortui_gui
         CELL_UNDERLINE, CELL_STRIKE, CELL_CONT, CELL_WIDE, CELL_CURSOR, CELL_BAR, &
         UI_TEXT_INPUT, UI_TEXT_AREA, UI_LINK
     use fortui_canvas, only: canvas_layer_t, canvas_store_t
+    use fortui_job, only: job_t, job_start, job_done, job_wait
     use fortui_mesh, only: canvas_camera_t, mesh_raster
     use fortui_input, only: input_state_t, input_host_event, input_update_pointer, input_scroll, input_pinch, &
         input_type_text, input_set_time, input_key_press, KEY_NONE, &
@@ -112,15 +113,30 @@ module fortui_gui
         logical :: colour = .false.
     end type icon_entry_t
 
+    type :: pixels_t
+        integer :: w = 0, h = 0
+        integer(int32), allocatable :: px(:)
+    end type pixels_t
+
+    type :: halving_t
+        !! Levels first+1 to last of an image, made on a thread from src
+        !! (level first) into out.
+        integer :: first = 0, last = 0
+        type(pixels_t) :: src
+        type(pixels_t) :: out(MIP_LEVELS)
+    end type halving_t
+
     type :: gpu_layer_t
         integer :: serial = 0, version = -1, index_version = -1, vertex_version = -1
         integer :: count = 0, width = 0, height = 0, texture = 0
         ! An image drawn much smaller than it is uses mip(k), the image halved
         ! k times by averaging, so thin lines grey out instead of flickering
-        ! away. Levels are made when first drawn, each from the one above, and
-        ! deep keeps the smallest made so far for the next smaller one.
+        ! away. Levels are made on a thread when first drawn, each from the one
+        ! above, and deep keeps the smallest made so far for the next smaller.
         integer :: mip(MIP_LEVELS) = 0, deep_level = 0, deep_w = 0, deep_h = 0
         integer(int32), allocatable :: deep(:)
+        type(job_t) :: job
+        type(halving_t), pointer :: halving => null()
         real(c_float), allocatable :: data(:, :)
     end type gpu_layer_t
 
@@ -2039,62 +2055,123 @@ contains
     end function minified
 
     integer function image_texture(self, store, slot, level) result(tex)
-        !! The texture of image layer `slot` halved `level` times, made and
-        !! uploaded on first use.
+        !! The texture of image layer `slot` halved `level` times. A level not
+        !! made yet is made on a thread, and the frame draws the nearest level
+        !! there is (or the image) until a later frame takes it.
         type(gui_backend_t), intent(inout) :: self
         type(canvas_store_t), intent(in), target :: store
         integer, intent(in) :: slot, level
-        integer(int32), allocatable :: cur(:), half(:)
-        integer :: k, w, h, nw, nh
-        associate (g => self%layers(slot), l => store%layers(slot))
-            tex = 0
-            if (g%width <= 0 .or. g%height <= 0) return
-            if (level == 0) then
-                if (g%texture == 0) then
-                    g%texture = texture_create(self, g%width, g%height)
-                    call upload_pixels(self, g%texture, l%rgba, g%width, g%height)
-                end if
-                tex = g%texture
-                return
-            end if
-            if (g%mip(level) /= 0) then
-                tex = g%mip(level)
-                return
-            end if
-            ! from the smallest level made so far, else from the image
-            k = 0
-            w = g%width
-            h = g%height
-            if (allocated(g%deep) .and. g%deep_level < level) then
-                k = g%deep_level
-                w = g%deep_w
-                h = g%deep_h
-                call move_alloc(g%deep, cur)
-            end if
-            do while (k < level)
-                if (k == 0) then
-                    call halve(l%rgba, w, h, half, nw, nh)
-                else
-                    call halve(cur, w, h, half, nw, nh)
-                end if
-                call move_alloc(half, cur)
-                w = nw
-                h = nh
-                k = k + 1
-                if (g%mip(k) == 0) then
-                    g%mip(k) = texture_create(self, w, h)
-                    call upload_pixels(self, g%mip(k), cur, w, h)
-                end if
+        integer :: d
+        tex = 0
+        if (self%layers(slot)%width <= 0 .or. self%layers(slot)%height <= 0) return
+        if (level == 0) then
+            tex = full_texture(self, store, slot)
+            return
+        end if
+        call take_halving(self, slot, .false.)
+        if (self%layers(slot)%mip(level) == 0 .and. .not. associated(self%layers(slot)%halving)) &
+            call start_halving(self, store, slot, level)
+        ! frames read back show the same pixels however fast the thread is
+        if (self%offscreen) call take_halving(self, slot, .true.)
+        associate (mip => self%layers(slot)%mip)
+            tex = mip(level)
+            if (tex /= 0) return
+            do d = 1, MIP_LEVELS
+                if (level - d >= 1) tex = mip(level - d)
+                if (tex /= 0) return
+                if (level + d <= MIP_LEVELS) tex = mip(level + d)
+                if (tex /= 0) return
             end do
-            if (.not. allocated(g%deep) .or. g%deep_level < level) then
-                call move_alloc(cur, g%deep)
-                g%deep_level = level
-                g%deep_w = w
-                g%deep_h = h
-            end if
-            tex = g%mip(level)
         end associate
+        tex = full_texture(self, store, slot)
     end function image_texture
+
+    integer function full_texture(self, store, slot) result(tex)
+        !! The texture of image layer `slot` at its full size.
+        type(gui_backend_t), intent(inout) :: self
+        type(canvas_store_t), intent(in), target :: store
+        integer, intent(in) :: slot
+        associate (g => self%layers(slot))
+            if (g%texture == 0) then
+                g%texture = texture_create(self, g%width, g%height)
+                call upload_pixels(self, g%texture, store%layers(slot)%rgba, g%width, g%height)
+            end if
+            tex = g%texture
+        end associate
+    end function full_texture
+
+    subroutine start_halving(self, store, slot, level)
+        !! Levels down to `level` made on a thread, from the smallest made so
+        !! far or else from a copy of the image (the store may change it).
+        type(gui_backend_t), intent(inout) :: self
+        type(canvas_store_t), intent(in), target :: store
+        integer, intent(in) :: slot, level
+        type(halving_t), pointer :: hv
+        associate (g => self%layers(slot))
+            allocate (hv)
+            if (allocated(g%deep) .and. g%deep_level < level) then
+                hv%first = g%deep_level
+                hv%src%w = g%deep_w
+                hv%src%h = g%deep_h
+                call move_alloc(g%deep, hv%src%px)
+                g%deep_level = 0
+            else
+                hv%src%w = g%width
+                hv%src%h = g%height
+                hv%src%px = store%layers(slot)%rgba(1:g%width * g%height)
+            end if
+            hv%last = level
+            g%halving => hv
+            call job_start(g%job, c_funloc(halving_work), c_loc(hv), self%waker())
+        end associate
+    end subroutine start_halving
+
+    subroutine take_halving(self, slot, wait)
+        !! The levels a finished halving made, uploaded (or waited for).
+        type(gui_backend_t), intent(inout) :: self
+        integer, intent(in) :: slot
+        logical, intent(in) :: wait
+        integer :: k
+        associate (g => self%layers(slot))
+            if (.not. associated(g%halving)) return
+            if (.not. wait .and. .not. job_done(g%job)) return
+            call job_wait(g%job)
+            associate (hv => g%halving)
+                do k = hv%first + 1, hv%last
+                    if (.not. allocated(hv%out(k)%px)) cycle
+                    if (g%mip(k) /= 0) cycle
+                    g%mip(k) = texture_create(self, hv%out(k)%w, hv%out(k)%h)
+                    call upload_pixels(self, g%mip(k), hv%out(k)%px, hv%out(k)%w, hv%out(k)%h)
+                end do
+                if (allocated(hv%out(hv%last)%px) .and. &
+                    (.not. allocated(g%deep) .or. g%deep_level < hv%last)) then
+                    call move_alloc(hv%out(hv%last)%px, g%deep)
+                    g%deep_level = hv%last
+                    g%deep_w = hv%out(hv%last)%w
+                    g%deep_h = hv%out(hv%last)%h
+                end if
+            end associate
+            deallocate (g%halving)
+            nullify (g%halving)
+        end associate
+    end subroutine take_halving
+
+    integer(c_int) function halving_work(data) bind(c)
+        !! The thread of a halving: each level from the one above.
+        type(c_ptr), value :: data
+        type(halving_t), pointer :: hv
+        integer :: k
+        call c_f_pointer(data, hv)
+        do k = hv%first + 1, hv%last
+            if (k == hv%first + 1) then
+                call halve(hv%src%px, hv%src%w, hv%src%h, hv%out(k)%px, hv%out(k)%w, hv%out(k)%h)
+            else
+                call halve(hv%out(k - 1)%px, hv%out(k - 1)%w, hv%out(k - 1)%h, hv%out(k)%px, &
+                    hv%out(k)%w, hv%out(k)%h)
+            end if
+        end do
+        halving_work = 0
+    end function halving_work
 
     subroutine halve(src, w, h, dst, nw, nh)
         !! Packed pixels (w by h, row by row) halved by 2 x 2 averaging,
@@ -2152,6 +2229,11 @@ contains
         type(gui_backend_t), intent(inout) :: self
         integer, intent(in) :: k
         integer :: m
+        if (associated(self%layers(k)%halving)) then
+            call job_wait(self%layers(k)%job)
+            deallocate (self%layers(k)%halving)
+            nullify (self%layers(k)%halving)
+        end if
         do m = 1, MIP_LEVELS
             if (self%layers(k)%mip(m) /= 0) call texture_release(self, self%layers(k)%mip(m))
         end do

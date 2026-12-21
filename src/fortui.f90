@@ -21,6 +21,7 @@ module fortui
     use fortui_process, only: process_t, process_start, process_poll, process_cancel, &
         process_wait, process_run, ui_run_external, PROCESS_IDLE, PROCESS_RUNNING, &
         PROCESS_DONE, PROCESS_FAILED, PROCESS_CANCELLED
+    use fortui_job, only: job_t, job_start, job_running, job_done, job_wait
     use fortui_net, only: net_request_t, net_stream_t, net_fetch, net_poll, net_cancel, &
         net_stream_open, net_stream_next, net_stream_close, net_set_base, NET_IDLE, NET_PENDING, &
         NET_DONE, NET_FAILED, NET_UNSUPPORTED, NET_CANCELLED, NET_OPEN
@@ -81,6 +82,7 @@ module fortui
     public :: ui_locale, ui_url_param, ui_width_class, UI_COMPACT, UI_MEDIUM, UI_EXPANDED, UI_LARGE
     public :: ui_set_url_param, ui_location, ui_store_get, ui_store_set, ui_store_use
     public :: POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH
+    public :: job_t, job_start, job_running, job_done, job_wait
     public :: process_t, process_start, process_poll, process_cancel, process_wait, &
         process_run, ui_run_external, PROCESS_IDLE, PROCESS_RUNNING, PROCESS_DONE, &
         PROCESS_FAILED, PROCESS_CANCELLED
