@@ -292,6 +292,24 @@ contains
             end do
         end do
         call check(lo > 120 .and. hi < 250, "minify: thin lines averaged to grey, not dropped or kept black")
+        ! an eighth: halved once more from the quarter kept on the CPU
+        call ui_frame_begin()
+        call canvas_begin("minify", view, ev, width=200.0, height=200.0, fill=ui_rgba(255, 0, 0))
+        call canvas_image("lines", 1, lines, 0.0, 0.0, 20.0, 20.0)
+        call canvas_end(view)
+        call ui_present()
+        call gui_read_pixels(ctx%backend, pix, w, h)
+        lo = 255
+        hi = 0
+        do j = nint(y + 4), nint(y + 16)
+            do i = nint(x + 4), nint(x + 16)
+                v = iand(int(pix(1, i, j)), 255)
+                lo = min(lo, v)
+                hi = max(hi, v)
+            end do
+        end do
+        ! three white lines and one black average to 191
+        call check(lo >= 186 .and. hi <= 196, "minify: an eighth from the quarter is the same grey")
         call ui_shutdown()
     end subroutine test_minified
 
