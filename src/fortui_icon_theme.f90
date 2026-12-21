@@ -35,6 +35,14 @@ module fortui_icon_theme
         integer :: size = 0, min_size = 0, max_size = 0, threshold = 2, kind = DIR_THRESHOLD
     end type dir_t
 
+    type :: ini_t
+        !! An index.theme: line k is text(first(k):last(k)), trimmed; section
+        !! s starts at line header(s); hint is where the last one was found.
+        character(len=:), allocatable :: text
+        integer, allocatable :: first(:), last(:), header(:)
+        integer :: lines = 0, sections = 0, hint = 0
+    end type ini_t
+
     type :: theme_t
         character(len=:), allocatable :: name, inherits
         type(dir_t), allocatable :: dirs(:)
@@ -243,6 +251,7 @@ contains
         character(len=256), allocatable :: bases(:)
         character(len=:), allocatable :: text, message, dirs, one, section
         integer(int8), allocatable :: bytes(:)
+        type(ini_t) :: ini
         integer :: k, n, c
         call base_dirs(bases)
         allocate (th%roots(size(bases)))
@@ -260,10 +269,11 @@ contains
             call file_read(file_join(trim(th%roots(k)), 'index.theme'), bytes, message)
             if (len(message) > 0) cycle
             text = transfer(bytes, repeat(' ', size(bytes)))
+            call ini_parse(text, ini)
             th%found = .true.
-            th%inherits = entry(text, 'Icon Theme', 'Inherits')
-            dirs = entry(text, 'Icon Theme', 'Directories') // ',' // &
-                entry(text, 'Icon Theme', 'ScaledDirectories')
+            th%inherits = entry(ini, 'Icon Theme', 'Inherits')
+            dirs = entry(ini, 'Icon Theme', 'Directories') // ',' // &
+                entry(ini, 'Icon Theme', 'ScaledDirectories')
             do while (len_trim(dirs) > 0)
                 c = index(dirs, ',')
                 if (c == 0) c = len(dirs) + 1
@@ -271,24 +281,25 @@ contains
                 dirs = dirs(min(c + 1, len(dirs) + 1):)
                 if (len(one) == 0) cycle
                 section = one
-                if (len(entry(text, section, 'Size')) == 0) cycle
-                if (int_of(entry(text, section, 'Scale'), 1) /= 1) cycle
-                th%dirs = [th%dirs, dir_of(text, section)]
+                if (len(entry(ini, section, 'Size')) == 0) cycle
+                if (int_of(entry(ini, section, 'Scale'), 1) /= 1) cycle
+                th%dirs = [th%dirs, dir_of(ini, section)]
             end do
             exit
         end do
     end subroutine read_theme
 
-    function dir_of(text, section) result(d)
-        character(*), intent(in) :: text, section
+    function dir_of(ini, section) result(d)
+        type(ini_t), intent(inout) :: ini
+        character(*), intent(in) :: section
         type(dir_t) :: d
         character(len=:), allocatable :: kind
         d%path = section
-        d%size = int_of(entry(text, section, 'Size'), 0)
-        d%min_size = int_of(entry(text, section, 'MinSize'), d%size)
-        d%max_size = int_of(entry(text, section, 'MaxSize'), d%size)
-        d%threshold = int_of(entry(text, section, 'Threshold'), 2)
-        kind = entry(text, section, 'Type')
+        d%size = int_of(entry(ini, section, 'Size'), 0)
+        d%min_size = int_of(entry(ini, section, 'MinSize'), d%size)
+        d%max_size = int_of(entry(ini, section, 'MaxSize'), d%size)
+        d%threshold = int_of(entry(ini, section, 'Threshold'), 2)
+        kind = entry(ini, section, 'Type')
         if (kind == 'Fixed') then
             d%kind = DIR_FIXED
         else if (kind == 'Scalable') then
@@ -388,14 +399,16 @@ contains
         end subroutine put
     end subroutine base_dirs
 
-    function entry(text, section, key) result(value)
-        !! The value of `key` in [section] of an ini text; empty when absent.
-        character(*), intent(in) :: text, section, key
-        character(len=:), allocatable :: value, line
-        integer :: at, eol, eq
-        logical :: inside
-        value = ''
-        inside = .false.
+    subroutine ini_parse(text, ini)
+        !! The lines of an ini text, trimmed, and where its sections start.
+        character(*), intent(in) :: text
+        type(ini_t), intent(out) :: ini
+        integer :: at, eol, n, ns, a, b
+        n = 0
+        ns = 0
+        allocate (ini%first(count_lines(text)), ini%last(count_lines(text)))
+        allocate (ini%header(count(transfer(text, 'a', len(text)) == '[') + 1))
+        ini%text = text
         at = 1
         do while (at <= len(text))
             eol = index(text(at:), achar(10))
@@ -404,23 +417,65 @@ contains
             else
                 eol = at + eol - 1
             end if
-            line = trim(adjustl(text(at:eol - 1)))
-            if (len(line) > 0) then
-                if (line(len(line):) == achar(13)) line = line(:len(line) - 1)
-            end if
+            a = at
+            b = eol - 1
             at = eol + 1
-            if (len(line) == 0) cycle
-            if (line(1:1) == '[') then
-                inside = line == '[' // section // ']'
-                cycle
+            do while (a <= b)
+                if (text(a:a) /= ' ' .and. text(a:a) /= achar(9)) exit
+                a = a + 1
+            end do
+            do while (b >= a)
+                if (text(b:b) /= ' ' .and. text(b:b) /= achar(9) .and. text(b:b) /= achar(13)) exit
+                b = b - 1
+            end do
+            if (b < a) cycle
+            n = n + 1
+            ini%first(n) = a
+            ini%last(n) = b
+            if (text(a:a) == '[' .and. ns < size(ini%header)) then
+                ns = ns + 1
+                ini%header(ns) = n
             end if
-            if (.not. inside) cycle
-            eq = index(line, '=')
-            if (eq < 2) cycle
-            if (trim(line(:eq - 1)) == key) then
-                value = trim(adjustl(line(eq + 1:)))
-                return
-            end if
+        end do
+        ini%lines = n
+        ini%sections = ns
+    end subroutine ini_parse
+
+    pure integer function count_lines(text) result(n)
+        character(*), intent(in) :: text
+        n = count(transfer(text, 'a', len(text)) == achar(10)) + 1
+    end function count_lines
+
+    function entry(ini, section, key) result(value)
+        !! The value of `key` in [section] of a parsed ini text; empty when
+        !! absent. Sections are looked for from the last one found, as an
+        !! index lists them in the order of the file.
+        type(ini_t), intent(inout) :: ini
+        character(*), intent(in) :: section, key
+        character(len=:), allocatable :: value
+        integer :: j, s, k, last, eq
+        value = ''
+        do j = 0, ini%sections - 1
+            s = modulo(ini%hint + j, ini%sections) + 1
+            associate (h => ini%header(s))
+                if (ini%last(h) - ini%first(h) + 1 /= len(section) + 2) cycle
+                if (ini%text(ini%first(h) + 1:ini%last(h) - 1) /= section) cycle
+                if (ini%text(ini%last(h):ini%last(h)) /= ']') cycle
+            end associate
+            ini%hint = s - 1
+            last = ini%lines
+            if (s < ini%sections) last = ini%header(s + 1) - 1
+            do k = ini%header(s) + 1, last
+                associate (line => ini%text(ini%first(k):ini%last(k)))
+                    eq = index(line, '=')
+                    if (eq < 2) cycle
+                    if (trim(line(:eq - 1)) == key) then
+                        value = trim(adjustl(line(eq + 1:)))
+                        return
+                    end if
+                end associate
+            end do
+            return
         end do
     end function entry
 
