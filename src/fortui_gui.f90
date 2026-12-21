@@ -69,6 +69,7 @@ module fortui_gui
 
     integer, parameter :: ATLAS = 1024 ! side of an atlas page in pixels
     integer, parameter :: MAX_SLOTS = 256
+    integer, parameter :: MIP_LEVELS = 16 ! halvings of an image kept on the GPU
     character(len=*), parameter :: FALLBACK_FAMILIES(3) = [character(len=20) :: &
         "DejaVu Sans Mono", "Noto Sans Symbols 2", "Noto Color Emoji"]
 
@@ -114,9 +115,12 @@ module fortui_gui
     type :: gpu_layer_t
         integer :: serial = 0, version = -1, index_version = -1, vertex_version = -1
         integer :: count = 0, width = 0, height = 0, texture = 0
-        ! an image drawn much smaller than it is: a copy halved `level` times
-        ! by averaging, so thin lines grey out instead of flickering away
-        integer :: small = 0, level = 0, small_version = -1
+        ! An image drawn much smaller than it is uses mip(k), the image halved
+        ! k times by averaging, so thin lines grey out instead of flickering
+        ! away. Levels are made when first drawn, each from the one above, and
+        ! deep keeps the smallest made so far for the next smaller one.
+        integer :: mip(MIP_LEVELS) = 0, deep_level = 0, deep_w = 0, deep_h = 0
+        integer(int32), allocatable :: deep(:)
         real(c_float), allocatable :: data(:, :)
     end type gpu_layer_t
 
@@ -2015,67 +2019,152 @@ contains
 
     integer function minified(self, store, ref, sw, sh) result(tex)
         !! The texture to draw image layer `ref` with, sw by sh pixels: the
-        !! image itself, or where it shrinks more than twofold a copy halved
-        !! by 2 x 2 averaging until it shrinks less, made once per version.
+        !! image itself, or where it shrinks more than twofold the level
+        !! halved until it shrinks less.
         type(gui_backend_t), intent(inout) :: self
-        type(canvas_store_t), intent(in) :: store
+        type(canvas_store_t), intent(in), target :: store
         type(ui_layer_ref_t), intent(in) :: ref
         real, intent(in) :: sw, sh
-        integer :: level, w, h, k, x, y, nw, nh
-        real, allocatable :: px(:, :, :), half(:, :, :)
-        integer(int8), allocatable :: rgba(:, :, :)
-        associate (g => self%layers(ref%slot), l => store%layers(ref%slot))
-            tex = g%texture
-            level = 0
-            w = g%width
-            h = g%height
-            do while (w > 2.0 * max(sw, 1.0) .and. h > 2.0 * max(sh, 1.0) .and. w > 1 .and. h > 1)
-                level = level + 1
-                w = w / 2
-                h = h / 2
-            end do
-            if (level == 0) return
-            if (g%small /= 0 .and. g%level == level .and. g%small_version == g%version) then
-                tex = g%small
+        integer :: level, w, h
+        level = 0
+        w = self%layers(ref%slot)%width
+        h = self%layers(ref%slot)%height
+        do while (w > 2.0 * max(sw, 1.0) .and. h > 2.0 * max(sh, 1.0) .and. w > 1 .and. h > 1 &
+                .and. level < MIP_LEVELS)
+            level = level + 1
+            w = w / 2
+            h = h / 2
+        end do
+        tex = image_texture(self, store, ref%slot, level)
+    end function minified
+
+    integer function image_texture(self, store, slot, level) result(tex)
+        !! The texture of image layer `slot` halved `level` times, made and
+        !! uploaded on first use.
+        type(gui_backend_t), intent(inout) :: self
+        type(canvas_store_t), intent(in), target :: store
+        integer, intent(in) :: slot, level
+        integer(int32), allocatable :: cur(:), half(:)
+        integer :: k, w, h, nw, nh
+        associate (g => self%layers(slot), l => store%layers(slot))
+            tex = 0
+            if (g%width <= 0 .or. g%height <= 0) return
+            if (level == 0) then
+                if (g%texture == 0) then
+                    g%texture = texture_create(self, g%width, g%height)
+                    call upload_pixels(self, g%texture, l%rgba, g%width, g%height)
+                end if
+                tex = g%texture
                 return
             end if
-            ! premultiplied, so that transparent pixels add no colour
-            rgba = reshape(transfer(l%rgba(1:g%width * g%height), 0_int8, 4 * g%width * g%height), &
-                [4, g%width, g%height])
-            px = real(iand(int(rgba), 255))
-            do k = 1, 3
-                px(k, :, :) = px(k, :, :) * px(4, :, :) / 255.0
+            if (g%mip(level) /= 0) then
+                tex = g%mip(level)
+                return
+            end if
+            ! from the smallest level made so far, else from the image
+            k = 0
+            w = g%width
+            h = g%height
+            if (allocated(g%deep) .and. g%deep_level < level) then
+                k = g%deep_level
+                w = g%deep_w
+                h = g%deep_h
+                call move_alloc(g%deep, cur)
+            end if
+            do while (k < level)
+                if (k == 0) then
+                    call halve(l%rgba, w, h, half, nw, nh)
+                else
+                    call halve(cur, w, h, half, nw, nh)
+                end if
+                call move_alloc(half, cur)
+                w = nw
+                h = nh
+                k = k + 1
+                if (g%mip(k) == 0) then
+                    g%mip(k) = texture_create(self, w, h)
+                    call upload_pixels(self, g%mip(k), cur, w, h)
+                end if
             end do
-            do k = 1, level
-                nw = max(1, size(px, 2) / 2)
-                nh = max(1, size(px, 3) / 2)
-                allocate (half(4, nw, nh))
-                do y = 1, nh
-                    do x = 1, nw
-                        half(:, x, y) = 0.25 * (px(:, 2 * x - 1, 2 * y - 1) + px(:, 2 * x, 2 * y - 1) + &
-                            px(:, 2 * x - 1, 2 * y) + px(:, 2 * x, 2 * y))
-                    end do
-                end do
-                call move_alloc(half, px)
-            end do
-            do k = 1, 3
-                where (px(4, :, :) > 0.0) px(k, :, :) = px(k, :, :) * 255.0 / px(4, :, :)
-            end do
-            rgba = int(nint(min(255.0, max(0.0, px))) - merge(256, 0, nint(min(255.0, max(0.0, px))) > 127), int8)
-            if (g%small /= 0) call texture_release(self, g%small)
-            g%small = texture_create(self, size(px, 2), size(px, 3))
-            call texture_update(self, g%small, 0, 0, rgba)
-            g%level = level
-            g%small_version = g%version
-            tex = g%small
+            if (.not. allocated(g%deep) .or. g%deep_level < level) then
+                call move_alloc(cur, g%deep)
+                g%deep_level = level
+                g%deep_w = w
+                g%deep_h = h
+            end if
+            tex = g%mip(level)
         end associate
-    end function minified
+    end function image_texture
+
+    subroutine halve(src, w, h, dst, nw, nh)
+        !! Packed pixels (w by h, row by row) halved by 2 x 2 averaging,
+        !! weighted by alpha so that transparent pixels add no colour.
+        integer(int32), intent(in) :: src(:)
+        integer, intent(in) :: w, h
+        integer(int32), allocatable, intent(out) :: dst(:)
+        integer, intent(out) :: nw, nh
+        integer :: x, y, i, j, sa, a1, a2, a3, a4, r, g, b
+        integer(int32) :: p1, p2, p3, p4
+        nw = max(1, w / 2)
+        nh = max(1, h / 2)
+        allocate (dst(nw * nh))
+        do y = 1, nh
+            i = 1 + (2 * y - 2) * w
+            j = 1 + (y - 1) * nw
+            do x = 1, nw
+                p1 = src(i)
+                p2 = src(i + 1)
+                p3 = src(i + w)
+                p4 = src(i + w + 1)
+                a1 = ibits(p1, 24, 8)
+                a2 = ibits(p2, 24, 8)
+                a3 = ibits(p3, 24, 8)
+                a4 = ibits(p4, 24, 8)
+                sa = a1 + a2 + a3 + a4
+                if (sa == 0) then
+                    dst(j) = 0
+                else
+                    r = (a1 * ibits(p1, 0, 8) + a2 * ibits(p2, 0, 8) + a3 * ibits(p3, 0, 8) + &
+                        a4 * ibits(p4, 0, 8) + sa / 2) / sa
+                    g = (a1 * ibits(p1, 8, 8) + a2 * ibits(p2, 8, 8) + a3 * ibits(p3, 8, 8) + &
+                        a4 * ibits(p4, 8, 8) + sa / 2) / sa
+                    b = (a1 * ibits(p1, 16, 8) + a2 * ibits(p2, 16, 8) + a3 * ibits(p3, 16, 8) + &
+                        a4 * ibits(p4, 16, 8) + sa / 2) / sa
+                    dst(j) = ior(ior(r, ishft(g, 8)), ior(ishft(b, 16), ishft((sa + 2) / 4, 24)))
+                end if
+                i = i + 2
+                j = j + 1
+            end do
+        end do
+    end subroutine halve
+
+    subroutine upload_pixels(self, id, pixels, w, h)
+        !! Packed pixels (w by h) into texture id, without a copy.
+        type(gui_backend_t), intent(inout) :: self
+        integer, intent(in) :: id, w, h
+        integer(int32), intent(in), target, contiguous :: pixels(:)
+        integer(int8), pointer :: rgba(:, :, :)
+        call c_f_pointer(c_loc(pixels), rgba, [4, w, h])
+        call texture_update(self, id, 0, 0, rgba)
+    end subroutine upload_pixels
+
+    subroutine release_mips(self, k)
+        type(gui_backend_t), intent(inout) :: self
+        integer, intent(in) :: k
+        integer :: m
+        do m = 1, MIP_LEVELS
+            if (self%layers(k)%mip(m) /= 0) call texture_release(self, self%layers(k)%mip(m))
+        end do
+        self%layers(k)%mip = 0
+        if (allocated(self%layers(k)%deep)) deallocate (self%layers(k)%deep)
+        self%layers(k)%deep_level = 0
+    end subroutine release_mips
 
     subroutine free_layer(self, k)
         type(gui_backend_t), intent(inout) :: self
         integer, intent(in) :: k
         if (self%layers(k)%texture /= 0) call texture_release(self, self%layers(k)%texture)
-        if (self%layers(k)%small /= 0) call texture_release(self, self%layers(k)%small)
+        call release_mips(self, k)
         if (self%layers(k)%count > 0) call layer_release(self, k)
         self%layers(k) = gpu_layer_t()
     end subroutine free_layer
@@ -2137,7 +2226,7 @@ contains
                             sw = l%rect(3) * z
                             sh = l%rect(4) * z
                         end associate
-                        if (self%layers(ref%slot)%texture /= 0) call gfx_add_quad(self%list, &
+                        if (self%layers(ref%slot)%width > 0) call gfx_add_quad(self%list, &
                             self%clip, minified(self, store, ref, sw, sh), .true., reshape([sx, sy, &
                             sx + sw, sy, sx + sw, sy + sh, sx, sy + sh], [2, 4]), &
                             reshape([0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0], [2, 4]), &
@@ -2178,7 +2267,7 @@ contains
         ! counted as the image's uploads, as for an image layer
         call self%canvas%layer(image, self%layers(image%slot)%serial /= image%serial, attributes, indices)
         call prepare_layer(self, store, image)
-        tex = self%layers(l%vertex_slot)%texture
+        tex = image_texture(self, store, l%vertex_slot, 0)
         if (tex == 0) return
         do k = 1, l%vertex_count
             xy(1, :) = ox + l%xy(1, 4 * k - 3:4 * k) * z
@@ -2199,7 +2288,6 @@ contains
         integer :: pw, ph
         integer(int32), allocatable :: pixels(:)
         real, allocatable :: depth(:)
-        integer(int8), allocatable :: rgba(:, :, :)
         type(canvas_camera_t) :: cam
         pw = max(1, nint(w))
         ph = max(1, nint(h))
@@ -2225,8 +2313,7 @@ contains
                     reshape(l%indices(1:l%index_count), [3, l%index_count / 3]), cam, pw, ph, pixels, &
                     depth, l%normals)
                 if (g%texture == 0) g%texture = texture_create(self, pw, ph)
-                rgba = reshape(transfer(pixels, 0_int8, 4 * pw * ph), [4, pw, ph])
-                call texture_update(self, g%texture, 0, 0, rgba)
+                call upload_pixels(self, g%texture, pixels, pw, ph)
             end if
             if (g%texture /= 0) call gfx_add_quad(self%list, self%clip, g%texture, .true., &
                 reshape([x, y, x + w, y, x + w, y + h, x, y + h], [2, 4]), &
@@ -2241,7 +2328,6 @@ contains
         type(ui_layer_ref_t), intent(in) :: ref
         integer :: i, n, ia, ib, vs
         real :: c(4), d(4)
-        integer(int8), allocatable :: rgba(:, :, :)
         associate (g => self%layers(ref%slot), l => store%layers(ref%slot))
             if (g%serial == ref%serial .and. g%version == ref%version .and. &
                 g%index_version == ref%index_version .and. &
@@ -2254,18 +2340,12 @@ contains
             g%index_version = ref%index_version
             g%vertex_version = ref%vertex_version
             if (ref%kind == LAYER_IMAGE) then
-                if (g%texture /= 0 .and. (g%width /= l%image_width .or. &
-                    g%height /= l%image_height)) then
-                    call texture_release(self, g%texture)
-                    g%texture = 0
-                end if
+                ! uploaded when first drawn, and then only at the sizes drawn
+                if (g%texture /= 0) call texture_release(self, g%texture)
+                g%texture = 0
+                call release_mips(self, ref%slot)
                 g%width = l%image_width
                 g%height = l%image_height
-                if (g%width <= 0 .or. g%height <= 0) return
-                if (g%texture == 0) g%texture = texture_create(self, g%width, g%height)
-                rgba = reshape(transfer(l%rgba(1:g%width * g%height), 0_int8, &
-                    4 * g%width * g%height), [4, g%width, g%height])
-                call texture_update(self, g%texture, 0, 0, rgba)
                 return
             end if
             vs = ref%vertex_slot
