@@ -333,6 +333,7 @@ contains
             end select
         end if
         ctx%input%focus_level = focus_level
+        ctx%input%canvas_keyboard = focused_keyboard(ctx)
         press_time = ui_time()
         if (ctx%inject_time >= 0.0d0) press_time = ctx%inject_time
         call input_sort_presses(ctx%input, focus_level, press_time)

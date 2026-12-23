@@ -110,6 +110,7 @@ module fortui_input
         ! What the focused control of the last frame does with keys itself
         ! (FOCUS_*), for hosts that ask about a key before the next frame.
         integer :: focus_level = FOCUS_PLAIN
+        logical :: canvas_keyboard = .false.
         ! Host window in logical units and framebuffer pixels per unit; persistent.
         integer :: width = 1
         integer :: height = 1
@@ -918,7 +919,8 @@ contains
         ! A canvas that takes the keyboard wants every key it uses itself, and
         ! the host's own action (scrolling, typing into the page) must not
         ! happen.
-        if (input%focus_level == FOCUS_TERMINAL .and. p%focus <= FOCUS_PLAIN) then
+        if ((input%focus_level == FOCUS_TERMINAL .or. input%canvas_keyboard) .and. &
+            p%focus <= FOCUS_PLAIN) then
             ! No element of the host's own uses the key: the canvas is focused.
             p%focus = FOCUS_TERMINAL
             call sort_press(input%claimed, input%claimed_count, input%track, FOCUS_TERMINAL, &

@@ -227,6 +227,10 @@ addToLibrary({
           var c = e.target.closest('canvas[data-id]');
           if (!c) return;
           if (type === 'pointerdown' && c.setPointerCapture) c.setPointerCapture(e.pointerId);
+          if (type === 'pointerdown' && c._keys && e.pointerType === 'mouse') {
+            c.tabIndex = -1;
+            c.focus({ preventScroll: true });
+          }
           if (type === 'pointerup' && c._keys && e.pointerType !== 'mouse') {
             if (!FUI.proxy) FUI.makeProxy();
             FUI.proxyOwner = c;
