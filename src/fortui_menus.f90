@@ -194,7 +194,8 @@ contains
                         st%scroll = 1.0
                     end if
                 end if
-                if (node%hovered .and. ctx%input%pointer_pressed) then
+                if ((node%hovered .and. ctx%input%pointer_pressed) .or. &
+                    input_activated(ctx%input, trim(node%id))) then
                     if (st%caret == menu_k) then
                         st%caret = 0
                     else
