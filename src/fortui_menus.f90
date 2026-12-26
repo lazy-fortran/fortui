@@ -194,8 +194,10 @@ contains
                         st%scroll = 1.0
                     end if
                 end if
+                ! The press has already opened the menu when its release activates.
                 if ((node%hovered .and. ctx%input%pointer_pressed) .or. &
-                    input_activated(ctx%input, trim(node%id))) then
+                    (input_activated(ctx%input, trim(node%id)) .and. &
+                    .not. ctx%input%pointer_released)) then
                     if (st%caret == menu_k) then
                         st%caret = 0
                     else

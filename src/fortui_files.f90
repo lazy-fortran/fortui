@@ -1,8 +1,12 @@
 module fortui_files
     !! Owned file content and UTF-8 paths. Browser selections carry bytes and a
     !! display name, never a path into the user's filesystem.
-    use iso_c_binding, only: c_ptr, c_char, c_int, c_null_char, c_associated, c_long_long
-    use iso_fortran_env, only: int8
+    use iso_fortran_env, only: int8, int64
+    use fortstd_status, only: status_t
+    use fortstd_string, only: string_list_t
+    use fortstd_system, only: file_t, file_info_t, file_close, file_info, file_open, &
+        file_read_all, folder_t, folder_close, folder_create, folder_exists, folder_list, &
+        folder_open, name_resolve, KIND_FOLDER, OPEN_READ
     implicit none
     private
     integer, parameter, public :: FILE_IDLE = 0, FILE_PENDING = 1, FILE_ACCEPTED = 2, &
@@ -14,57 +18,6 @@ module fortui_files
     public :: file_list, file_read, file_write, file_join, file_parent, file_name, file_home
     public :: file_is_directory, file_matches, file_lower, file_is_readable, file_absolute
     public :: file_make_dirs
-    interface
-        type(c_ptr) function dir_open(path) bind(C, name="fortui_dir_open")
-            import c_ptr, c_char
-            character(c_char), intent(in) :: path(*)
-        end function
-        integer(c_int) function dir_next(d, name, cap, directory) &
-                bind(C, name="fortui_dir_next")
-            import c_ptr, c_int, c_char
-            type(c_ptr), value :: d
-            character(c_char), intent(out) :: name(*)
-            integer(c_int), value :: cap
-            integer(c_int), intent(out) :: directory
-        end function
-        subroutine dir_close(d) bind(C, name="fortui_dir_close")
-            import c_ptr
-            type(c_ptr), value :: d
-        end subroutine
-        integer(c_int) function is_dir(path) bind(C, name="fortui_file_directory")
-            import c_char, c_int
-            character(c_char), intent(in) :: path(*)
-        end function
-        type(c_ptr) function read_open(path, n) bind(C, name="fortui_file_open")
-            import c_ptr, c_char, c_long_long
-            character(c_char), intent(in) :: path(*)
-            integer(c_long_long), intent(out) :: n
-        end function
-        integer(c_int) function read_copy(handle, bytes, n) bind(C, name="fortui_file_copy")
-            import c_ptr, c_int, int8
-            type(c_ptr), value :: handle
-            integer(int8), intent(out) :: bytes(*)
-            integer(c_int), value :: n
-        end function
-        subroutine read_close(handle) bind(C, name="fortui_file_close")
-            import c_ptr
-            type(c_ptr), value :: handle
-        end subroutine
-        integer(c_int) function make_dirs(path) bind(C, name="fortui_make_dirs")
-            import :: c_int, c_char
-            character(kind=c_char), intent(in) :: path(*)
-        end function make_dirs
-        integer(c_int) function readable(path) bind(C, name="fortui_file_readable")
-            import c_char, c_int
-            character(c_char), intent(in) :: path(*)
-        end function
-        integer(c_int) function absolute_path(path, out, capacity) bind(C, name="fortui_file_absolute")
-            import c_char, c_int
-            character(c_char), intent(in) :: path(*)
-            character(c_char), intent(out) :: out(*)
-            integer(c_int), value :: capacity
-        end function
-    end interface
 contains
     subroutine file_list(path, entries, message, extensions, hidden)
         character(*), intent(in) :: path
@@ -72,55 +25,44 @@ contains
         character(:), allocatable, intent(out) :: message
         character(*), intent(in), optional :: extensions
         logical, intent(in), optional :: hidden
-        type(file_entry_t), allocatable :: buf(:), grown(:)
         type(file_entry_t) :: item
-        type(c_ptr) :: d
-        character(c_char) :: name(4096)
-        character(:), allocatable :: s
-        integer(c_int) :: rc, directory
-        integer :: n, i, j, k
-        logical :: show_hidden
+        type(string_list_t) :: names
+        type(file_info_t) :: info
+        type(folder_t) :: folder
+        type(status_t) :: status, closing
+        integer, allocatable :: kinds(:)
+        integer :: n, i, j
+        logical :: show_hidden, directory
         show_hidden = .false.
         if (present(hidden)) show_hidden = hidden
         message = ""
-        allocate(buf(64))
-        n = 0
-        d = dir_open(trim(path) // c_null_char)
-        if (.not. c_associated(d)) then
+        call folder_open(folder, trim(path), status)
+        if (.not. status%ok()) then
             message = "Cannot read this folder. Check its location and permissions."
             allocate(entries(0))
             return
         end if
-        do
-            rc = dir_next(d, name, int(size(name), c_int), directory)
-            if (rc <= 0) exit
-            k = 1
-            do while (k <= size(name))
-                if (name(k) == c_null_char) exit
-                k = k + 1
-            end do
-            s = ""
-            do i = 1, k - 1
-                s = s // name(i)
-            end do
-            if (s == "." .or. s == ".." .or. len(s) == 0) cycle
-            if (.not. show_hidden) then
-                if (s(1:1) == "." .or. iand(directory, 2) /= 0) cycle
-            end if
-            if (iand(directory, 1) == 0 .and. present(extensions)) then
-                if (.not. file_matches(s, extensions)) cycle
-            end if
-            if (n == size(buf)) then
-                allocate(grown(2 * size(buf)))
-                grown(1:n) = buf
-                call move_alloc(grown, buf)
-            end if
-            n = n + 1
-            buf(n) = file_entry_t(s, iand(directory, 1) /= 0)
+        call folder_list(".", names, kinds, status, folder)
+        if (.not. status%ok()) message = "The folder changed or could not be read completely."
+        allocate(entries(names%n))
+        n = 0
+        do i = 1, names%n
+            associate (name => names%items(i)%s)
+                ! A link counts as what it leads to.
+                call file_info(name, info, status, folder)
+                directory = status%ok() .and. info%kind == KIND_FOLDER
+                if (.not. show_hidden) then
+                    if (name(1:1) == "." .or. info%hidden) cycle
+                end if
+                if (.not. directory .and. present(extensions)) then
+                    if (.not. file_matches(name, extensions)) cycle
+                end if
+                n = n + 1
+                entries(n) = file_entry_t(name, directory)
+            end associate
         end do
-        call dir_close(d)
-        if (rc < 0) message = "The folder changed or could not be read completely."
-        entries = buf(1:n)
+        call folder_close(folder, closing)
+        entries = entries(1:n)
         ! Folders first, with stable case-insensitive name ordering.
         do i = 2, n
             item = entries(i)
@@ -145,25 +87,18 @@ contains
         character(*), intent(in) :: path
         integer(int8), allocatable, intent(out) :: bytes(:)
         character(:), allocatable, intent(out) :: message
-        type(c_ptr) :: handle
-        integer(c_long_long) :: n
-        integer(c_int) :: rc
+        character(:), allocatable :: text
+        type(status_t) :: status
         message = ""
         allocate(bytes(0))
-        handle = read_open(path // c_null_char, n)
-        if (.not. c_associated(handle)) then
+        call file_read_all(path, text, status)
+        if (.not. status%ok()) then
             message = "Cannot open this file. Check its location and permissions."
-            return
-        end if
-        if (n > int(huge(0_c_int), c_long_long)) then
+        else if (len(text, int64) > huge(0)) then
             message = "This file is too large to open."
         else
-            deallocate(bytes)
-            allocate(bytes(int(n)))
-            rc = read_copy(handle, bytes, int(n,c_int))
-            if (rc /= 0) message = "Cannot read this file."
+            bytes = transfer(text, bytes)
         end if
-        call read_close(handle)
     end subroutine
     subroutine file_write(path, bytes, message)
         !! Writes `bytes` to `path`, replacing the file; `message` is empty on
@@ -187,29 +122,31 @@ contains
     logical function file_make_dirs(path)
         !! Create directory `path` with its missing parents; whether it exists.
         character(*), intent(in) :: path
-        file_make_dirs = make_dirs(path // c_null_char) /= 0
+        type(status_t) :: status
+        call folder_create(path, status, permissions=int(o'700'), parents=.true.)
+        file_make_dirs = status%ok()
     end function file_make_dirs
 
     logical function file_is_readable(path)
         character(*), intent(in) :: path
-        file_is_readable = readable(path // c_null_char) /= 0
+        type(file_t) :: file
+        type(status_t) :: status
+        file_is_readable = .false.
+        if (folder_exists(path)) return
+        call file_open(file, path, OPEN_READ, status)
+        file_is_readable = status%ok()
+        if (file_is_readable) call file_close(file, status)
     end function
     logical function file_is_directory(path)
         character(*), intent(in) :: path
-        file_is_directory = is_dir(path // c_null_char) /= 0
+        file_is_directory = folder_exists(path)
     end function
     function file_absolute(path) result(s)
         character(*), intent(in) :: path
         character(:), allocatable :: s
-        character(c_char) :: out(4096)
-        integer :: k
-        s = file_slashes(path)
-        if (absolute_path(path // c_null_char, out, int(size(out),c_int)) == 0) return
-        s = ""
-        do k = 1, size(out)
-            if (out(k) == c_null_char) exit
-            s = s // out(k)
-        end do
+        type(status_t) :: status
+        call name_resolve(path, s, status)
+        if (.not. status%ok()) s = path
         s = file_slashes(s)
     end function
     function file_home() result(s)
