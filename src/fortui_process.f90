@@ -12,8 +12,19 @@ module fortui_process
     !! Output arrives in `output` and `errors` while the program runs, so a
     !! frame can show progress; a thread collects it and wakes the event loop.
     !! Arguments are passed without a shell, each with trailing blanks removed.
-    use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr, c_associated, c_int, c_long, &
-        c_char, c_funptr, c_null_char
+    use, intrinsic :: iso_c_binding, only: c_ptr, c_associated, c_f_pointer, c_f_procpointer, &
+        c_funptr, c_loc
+    use, intrinsic :: iso_fortran_env, only: int64
+    use fortstd_parallel, only: background_t, background_start, background_wait, lock_t, &
+        lock_take, lock_give
+    use fortstd_program, only: job_t, program_t, program_result_t, queue_t, event_t, &
+        program_start, program_stop, program_close, program_result, program_run, pipe_close, &
+        queue_open, queue_close, queue_read, queue_write, queue_program, queue_wait, queue_wake, &
+        STREAM_NOTHING, STREAM_SAME, STREAM_PIPE, EVENT_DATA, EVENT_CLOSED, EVENT_WRITTEN, &
+        EVENT_ENDED, EVENT_WOKEN
+    use fortstd_status, only: status_t
+    use fortstd_string, only: builder_t
+    use fortstd_system, only: folder_open, folder_close
     use fortui_context, only: fortui_context_t, get_default_context
     use fortui_core, only: ui_wake_after, ui_waker, ui_request_frame
     implicit none
@@ -29,69 +40,53 @@ module fortui_process
         integer :: status = PROCESS_IDLE
         integer :: exit_code = 0
         character(:), allocatable :: output, errors, message
-        type(c_ptr) :: handle = c_null_ptr
+        type(running_t), pointer, private :: running => null()
     end type process_t
+
+    abstract interface
+        subroutine wake_t() bind(c)
+        end subroutine wake_t
+    end interface
+
+    !! The thread alone uses the program and what comes with it. Both sides use
+    !! what stands below the lock.
+    type :: running_t
+        type(background_t) :: background
+        type(program_t) :: program
+        type(queue_t) :: queue
+        procedure(wake_t), pointer, nopass :: wake => null()
+        type(lock_t) :: lock
+        type(builder_t) :: output, errors    ! not yet taken
+        logical :: ended = .false.
+        integer :: exit_code = 0
+    end type running_t
 
     public :: process_start, process_poll, process_cancel, process_wait, process_run
     public :: ui_run_external
 
     ! How long a host without wake-ups waits before looking again.
     real, parameter :: POLL_SECONDS = 0.02
-    integer(c_long), parameter :: CHUNK = 65536
-
-    interface
-        type(c_ptr) function c_start(args, nargs, cwd, input, ninput, wake) &
-                bind(C, name="fortui_process_start")
-            import :: c_ptr, c_char, c_int, c_long, c_funptr
-            character(kind=c_char), intent(in) :: args(*), cwd(*), input(*)
-            integer(c_int), value :: nargs
-            integer(c_long), value :: ninput
-            type(c_funptr), value :: wake
-        end function c_start
-        integer(c_int) function c_status(handle) bind(C, name="fortui_process_status")
-            import :: c_ptr, c_int
-            type(c_ptr), value :: handle
-        end function c_status
-        integer(c_long) function c_take(handle, stream, dst, cap) &
-                bind(C, name="fortui_process_take")
-            import :: c_ptr, c_int, c_long, c_char
-            type(c_ptr), value :: handle
-            integer(c_int), value :: stream
-            character(kind=c_char), intent(out) :: dst(*)
-            integer(c_long), value :: cap
-        end function c_take
-        subroutine c_cancel(handle) bind(C, name="fortui_process_cancel")
-            import :: c_ptr
-            type(c_ptr), value :: handle
-        end subroutine c_cancel
-        subroutine c_join(handle) bind(C, name="fortui_process_join")
-            import :: c_ptr
-            type(c_ptr), value :: handle
-        end subroutine c_join
-        subroutine c_free(handle) bind(C, name="fortui_process_free")
-            import :: c_ptr
-            type(c_ptr), value :: handle
-        end subroutine c_free
-        integer(c_int) function c_run_attached(args, nargs, cwd) &
-                bind(C, name="fortui_process_run_attached")
-            import :: c_char, c_int
-            character(kind=c_char), intent(in) :: args(*), cwd(*)
-            integer(c_int), value :: nargs
-        end function c_run_attached
-    end interface
+    integer, parameter :: OUTPUT = 1, ERRORS = 2, INPUT_WRITTEN = 3, PROGRAM_ENDS = 4
 
 contains
 
-    function packed(args) result(s)
-        !! The arguments, each ended by a NUL byte.
+    subroutine describe(job, args, status, cwd)
+        !! The program with its arguments, and the open folder it starts in.
+        type(job_t), intent(out) :: job
         character(*), intent(in) :: args(:)
-        character(len=:), allocatable :: s
+        type(status_t), intent(out) :: status
+        character(*), intent(in), optional :: cwd
         integer :: k
-        s = ""
-        do k = 1, size(args)
-            s = s // trim(args(k)) // c_null_char
+        job%program = trim(args(1))
+        do k = 2, size(args)
+            call job%arguments%push(trim(args(k)))
         end do
-    end function packed
+        if (.not. present(cwd)) return
+        if (len(cwd) == 0) return
+        call folder_open(job%folder, cwd, status)
+        ! as a shell in that folder finds it
+        if (scan(job%program, '/') > 1) job%program = cwd//'/'//job%program
+    end subroutine describe
 
     subroutine process_start(p, args, cwd, input)
         !! Start `args` (the program, then its arguments) in `cwd` (default: the
@@ -100,8 +95,9 @@ contains
         type(process_t), intent(inout) :: p
         character(*), intent(in) :: args(:)
         character(*), intent(in), optional :: cwd, input
-        character(len=:), allocatable :: dir, in
-        integer(c_long) :: nin
+        type(job_t) :: job
+        type(status_t) :: status, closing
+        type(c_funptr) :: wake
 
         call process_cancel(p)
         p%output = ""
@@ -113,61 +109,115 @@ contains
             p%message = "no program"
             return
         end if
-        dir = c_null_char
-        if (present(cwd)) dir = cwd // c_null_char
-        in = c_null_char
-        nin = -1
-        if (present(input)) then
-            in = input // c_null_char
-            nin = len(input, kind=c_long)
-        end if
-        p%handle = c_start(packed(args), size(args, kind=c_int), dir, in, nin, ui_waker())
-        if (.not. c_associated(p%handle)) then
-            p%message = "cannot start " // trim(args(1))
-            return
-        end if
+        call describe(job, args, status, cwd)
+        if (present(input)) job%input%kind = STREAM_PIPE
+        job%output%kind = STREAM_PIPE
+        job%error%kind = STREAM_PIPE
+        allocate (p%running)
+        associate (r => p%running)
+            if (status%ok()) call queue_open(r%queue, status)
+            if (status%ok()) call program_start(r%program, job, status)
+            if (present(cwd)) call folder_close(job%folder, closing)
+            if (status%ok()) call queue_read(r%queue, r%program%output, OUTPUT, status)
+            if (status%ok()) call queue_read(r%queue, r%program%error, ERRORS, status)
+            if (status%ok()) call queue_program(r%queue, r%program, PROGRAM_ENDS, status)
+            if (status%ok() .and. present(input)) &
+                call queue_write(r%queue, r%program%input, input, INPUT_WRITTEN, status)
+            if (.not. status%ok()) then
+                p%message = "cannot start " // trim(args(1)) // ": " // status%message
+                call program_close(r%program, closing)
+                call queue_close(r%queue, closing)
+                deallocate (p%running)
+                return
+            end if
+            wake = ui_waker()
+            if (c_associated(wake)) call c_f_procpointer(wake, r%wake)
+            call background_start(r%background, attend, c_loc(p%running))
+        end associate
         p%status = PROCESS_RUNNING
         if (no_waker()) call ui_wake_after(POLL_SECONDS)
     end subroutine process_start
 
+    recursive subroutine attend(context)
+        !! Collects the output until the program and both of its outputs end.
+        type(c_ptr), intent(in) :: context
+        type(running_t), pointer :: r
+        type(event_t) :: event
+        type(program_result_t) :: result
+        type(status_t) :: status, ignored
+        integer(int64) :: patience
+        integer :: open
+
+        call c_f_pointer(context, r)
+        open = 3
+        patience = huge(patience)
+        do while (open > 0)
+            call queue_wait(r%queue, event, status, patience)
+            if (.not. status%ok()) exit
+            select case (event%kind)
+            case (EVENT_DATA)
+                call lock_take(r%lock)
+                if (event%tag == OUTPUT) call r%output%add(event%text)
+                if (event%tag == ERRORS) call r%errors%add(event%text)
+                call lock_give(r%lock)
+                if (associated(r%wake)) call r%wake()
+            case (EVENT_WRITTEN, EVENT_CLOSED)
+                if (event%tag == INPUT_WRITTEN) then
+                    call pipe_close(r%program%input, ignored)
+                else
+                    open = open - 1
+                end if
+            case (EVENT_ENDED)
+                open = open - 1
+            case (EVENT_WOKEN)
+                ! It may still remove its temporary files, but not refuse.
+                call program_stop(r%program, ignored, politely=.true.)
+                patience = 2000000000_int64
+            case default
+                call program_stop(r%program, ignored)
+            end select
+        end do
+        call program_result(r%program, result, status)
+        call lock_take(r%lock)
+        r%exit_code = merge(result%exit_code, -1, status%ok())
+        r%ended = .true.
+        call lock_give(r%lock)
+        if (associated(r%wake)) call r%wake()
+    end subroutine attend
+
     logical function process_poll(p) result(finished)
         !! Collect what arrived; true in the frame in which the program ended.
         type(process_t), intent(inout) :: p
-        integer(c_int) :: status
 
         finished = .false.
         if (p%status /= PROCESS_RUNNING) return
-        status = c_status(p%handle)
-        ! Output is complete once the status is known, so take it after.
-        call collect(p)
-        if (status < 0) then
+        call collect(p, finished)
+        if (.not. finished) then
             if (no_waker()) call ui_wake_after(POLL_SECONDS)
             return
         end if
-        call c_free(p%handle)
-        p%handle = c_null_ptr
-        p%exit_code = int(status)
+        call release(p)
         p%status = PROCESS_DONE
-        finished = .true.
     end function process_poll
 
     subroutine process_wait(p)
         !! Block until the program ended and its output is collected.
         type(process_t), intent(inout) :: p
         if (p%status /= PROCESS_RUNNING) return
-        call c_join(p%handle)
+        call background_wait(p%running%background)
         if (process_poll(p)) continue
     end subroutine process_wait
 
     subroutine process_cancel(p)
         !! End a running program and its children; their output so far stays.
         type(process_t), intent(inout) :: p
+        type(status_t) :: status
+        logical :: ended
         if (p%status /= PROCESS_RUNNING) return
-        call c_cancel(p%handle)
-        call c_join(p%handle)
-        call collect(p)
-        call c_free(p%handle)
-        p%handle = c_null_ptr
+        call queue_wake(p%running%queue, status)
+        call background_wait(p%running%background)
+        call collect(p, ended)
+        call release(p)
         p%status = PROCESS_CANCELLED
     end subroutine process_cancel
 
@@ -187,24 +237,29 @@ contains
         if (p%status /= PROCESS_DONE) exit_code = -1
     end subroutine process_run
 
-    subroutine collect(p)
+    subroutine collect(p, ended)
         type(process_t), intent(inout) :: p
-        call take(p%handle, 1, p%output)
-        call take(p%handle, 2, p%errors)
+        logical, intent(out) :: ended
+        associate (r => p%running)
+            call lock_take(r%lock)
+            p%output = p%output // r%output%str()
+            p%errors = p%errors // r%errors%str()
+            call r%output%clear()
+            call r%errors%clear()
+            ended = r%ended
+            p%exit_code = r%exit_code
+            call lock_give(r%lock)
+        end associate
     end subroutine collect
 
-    subroutine take(handle, stream, into)
-        type(c_ptr), intent(in) :: handle
-        integer, intent(in) :: stream
-        character(len=:), allocatable, intent(inout) :: into
-        character(kind=c_char, len=CHUNK) :: buf
-        integer(c_long) :: n
-        do
-            n = c_take(handle, int(stream, c_int), buf, CHUNK)
-            if (n <= 0) exit
-            into = into // buf(1:n)
-        end do
-    end subroutine take
+    subroutine release(p)
+        type(process_t), intent(inout) :: p
+        type(status_t) :: ignored
+        call background_wait(p%running%background)
+        call queue_close(p%running%queue, ignored)
+        call program_close(p%running%program, ignored)
+        deallocate (p%running)
+    end subroutine release
 
     logical function no_waker()
         no_waker = .not. c_associated(ui_waker())
@@ -218,18 +273,25 @@ contains
         integer, intent(out) :: exit_code
         character(*), intent(in), optional :: cwd
         type(fortui_context_t), pointer :: ctx
-        character(len=:), allocatable :: dir
+        type(job_t) :: job
+        type(program_result_t) :: result
+        type(status_t) :: status, closing
         logical :: ok
 
         exit_code = -1
         if (size(args) < 1) return
-        dir = c_null_char
-        if (present(cwd)) dir = cwd // c_null_char
         ctx => get_default_context()
         if (associated(ctx)) then
             if (ctx%initialized) call ctx%backend%suspend()
         end if
-        exit_code = int(c_run_attached(packed(args), size(args, kind=c_int), dir))
+        call describe(job, args, status, cwd)
+        job%input%kind = STREAM_SAME
+        job%terminal = .true.
+        job%leave_descendants = .true.
+        exit_code = 127
+        if (status%ok()) call program_run(job, result, status)
+        if (status%ok()) exit_code = result%exit_code
+        if (present(cwd)) call folder_close(job%folder, closing)
         if (associated(ctx)) then
             if (ctx%initialized) then
                 ok = ctx%backend%resume()
