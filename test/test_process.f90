@@ -68,6 +68,23 @@ program test_process
     call check(p%status == PROCESS_CANCELLED .and. ui_time() - t0 < 5d0, &
         'cancel ends a program and its children at once')
 
+    ! One that is asked to end can still clean up, but not refuse.
+    call process_start(p, [character(96) :: 'sh', '-c', &
+        "trap 'echo cleaned; exit 4' TERM; echo on; while :; do sleep 0.05; done"])
+    call wait_for_output()
+    call process_cancel(p)
+    call check(p%output == 'on' // achar(10) // 'cleaned' // achar(10), 'a cancelled program cleans up')
+    t0 = ui_time()
+    call process_start(p, [character(96) :: 'sh', '-c', &
+        "trap '' TERM; echo on; while :; do sleep 0.05; done"])
+    call wait_for_output()
+    call process_cancel(p)
+    call check(p%status == PROCESS_CANCELLED .and. ui_time() - t0 < 8d0, &
+        'one that refuses to end is stopped')
+
+    call process_run([character(8) :: './sh', '-c', 'pwd'], out, code, cwd='/bin')
+    call check(code == 0 .and. index(out, 'bin') > 0, 'a program named from its own directory')
+
     call ui_run_external([character(8) :: 'true'], code)
     call check(code == 0, 'a program on the terminal returns its exit code')
     call ui_run_external([character(8) :: 'false'], code)
@@ -81,6 +98,17 @@ program test_process
     print '(a)', ' fortui process tests passed'
 
 contains
+
+    subroutine wait_for_output()
+        double precision :: start
+        start = ui_time()
+        do while (p%output == '' .and. ui_time() - start < 10d0)
+            call ui_frame_begin()
+            if (process_poll(p)) exit
+            call ui_present()
+        end do
+        call ui_present()
+    end subroutine wait_for_output
 
     subroutine check(ok, what)
         logical, intent(in) :: ok
