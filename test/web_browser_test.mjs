@@ -338,6 +338,10 @@ try {
     return r.querySelector('span[data-t="5"]').textContent === 'call' && r.querySelector('span[data-t="8"]').textContent === '3.5'
       && r.querySelector('span[data-t="7"]').textContent === '! done' && r.textContent === 'call solve(n, 3.5) ! done'; })()`),
     'highlighted code arrives as toned spans');
+  await click('[data-id="names"] a[data-t="14"]');
+  await until(`document.querySelector('[data-id="names"]').textContent === 'See solve for more, picked 2'`, 'link in a text');
+  check(await evaluate(`document.querySelectorAll('[data-id="names"] a').length === 1`),
+    'a run of link tone inside a text is a link that reports its run');
   check(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth`),
     'a long code line wraps instead of widening the page');
   check(await evaluate(`(() => { const root = document.querySelector('.fui-root');

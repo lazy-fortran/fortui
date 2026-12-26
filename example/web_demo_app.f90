@@ -10,7 +10,7 @@ module web_demo_app
 
     logical :: checked = .false., submitted = .false., to_name = .false., to_end = .false.
     type(file_dialog_t) :: picker
-    integer :: value = 25, tab = 1, clicks = 0, ticks = 0, presses = 0
+    integer :: value = 25, tab = 1, clicks = 0, place = 0, ticks = 0, presses = 0
     double precision :: next_tick = 0d0
     character(len=:), allocatable :: name, notes, last_key
     type(canvas_view_t) :: view
@@ -115,6 +115,9 @@ contains
             call text("call solve(n, 3.5) ! done", style=UI_CODE, id="rich", &
                 ends=[4, 11, 14, 17, 19, 26], tones=[UI_TONE_KEYWORD, 0, 0, UI_TONE_NUMBER, 0, &
                 UI_TONE_COMMENT])
+            call text("See solve for more, picked "//ui_str(place), style=UI_CODE, id="names", &
+                ends=[4, 9], tones=[0, UI_TONE_LINK], picked=k)
+            if (k > 0) place = k
             ! A listing longer than the window: the browser scrolls the page.
             do k = 1, 60
                 select case (mod(k, 3))

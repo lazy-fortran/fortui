@@ -197,7 +197,7 @@ contains
     ! --- static and simple controls ------------------------------------------------
 
     subroutine text(value, style, size, width, ellipsis, id, tone, ends, tones, look, &
-            anchor)
+            anchor, picked)
         !! Static text. `style` is a token (UI_BODY default, UI_CAPTION, UI_HEADING,
         !! UI_TITLE, UI_CODE); `tone` a UI_TONE_* token for its colour; `size`
         !! overrides its logical size. With `ellipsis`, text wider than `width`
@@ -205,6 +205,9 @@ contains
         !! the backend. `id` is only needed for later reference.
         !! With `ends` and `tones` the text is rich: run k ends at byte ends(k) and
         !! has tone tones(k) (highlighted code, emphasis, links).
+        !! With `picked`, which needs an `id`, the runs of tone UI_TONE_LINK are
+        !! links inside the text: `picked` is the run activated in this frame, else
+        !! 0. Only the browser offers them so far.
         !! `look` names the element for the page's styles and `anchor` is its address
         !! in the page: hosts that render HTML emit them as the attributes
         !! `data-look` and `id`, so "#anchor" in a location scrolls to the element;
@@ -223,10 +226,14 @@ contains
         integer, intent(in), optional :: tone
         integer, intent(in), optional :: ends(:), tones(:)
         character(*), intent(in), optional :: look, anchor
+        integer, intent(out), optional :: picked
 
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
+        character(len=:), allocatable :: run
+        integer :: ios
 
+        if (present(picked)) picked = 0
         ctx => get_default_context()
         if (.not. composing(ctx)) return
 
@@ -241,6 +248,14 @@ contains
         if (present(id)) then
             node%id = scoped_id(id)
             if (.not. claim(ctx, trim(node%id), "text")) return
+            if (present(picked)) then
+                node%pickable = .true.
+                if (input_host_value(ctx%input, trim(node%id), run)) then
+                    read (run, *, iostat=ios) picked
+                    if (ios /= 0) picked = 0
+                    ctx%followup = .true.
+                end if
+            end if
         end if
         node%text = value
         if (present(style)) node%style = style

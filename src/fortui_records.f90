@@ -67,7 +67,7 @@ contains
     function node_record(n) result(r)
         !! Kind, id, x, y, width, height (logical units), flags (1 focusable,
         !! 2 disabled, 8 focused, 32 checked, 64 ellipsis, 256 reveal, 512 toggle,
-        !! 1024 a canvas that takes the keyboard), value, min,
+        !! 1024 a canvas that takes the keyboard, 2048 a text with links), value, min,
         !! max, style, text size, box, width mode, tone, text, body, runs, look,
         !! anchor, button emphasis, file types, tooltip, symbol (SVG path data),
         !! fill colour (people's avatars), symbol name.
@@ -85,6 +85,7 @@ contains
         if (n%reveal) flags = ior(flags, 256)
         if (n%toggle) flags = ior(flags, 512)
         if (n%keyboard) flags = ior(flags, 1024)
+        if (n%pickable) flags = ior(flags, 2048)
         r = ui_str(n%kind)//US//clean(trim(n%id))//US// &
             ui_str(nint(n%x))//US//ui_str(nint(n%y))//US//ui_str(nint(n%width))//US// &
             ui_str(nint(n%height))//US//ui_str(flags)//US//ui_str(n%value, 4)//US// &
