@@ -191,6 +191,16 @@ program test_controls
     call check(all(ends == [4, 15, 19]) .and. all(tones == [UI_TONE_POSITIVE, &
         UI_TONE_ATTENTION, UI_TONE_NORMAL]), 'an item takes several coloured runs')
 
+    ! --- a link inside a text: its run is picked in one frame only, others are not -----------
+    call ui_inject_host(HOST_VALUE, 'names', '2')
+    do k = 1, 2
+        call ui_frame_begin()
+        call text('See solve', id='names', ends=[4, 9], tones=[UI_TONE_NORMAL, UI_TONE_LINK], picked=pick)
+        call text('See solve', id='others', ends=[4, 9], tones=[UI_TONE_NORMAL, UI_TONE_LINK], picked=chosen)
+        call ui_present()
+        call check(pick == merge(2, 0, k == 1) .and. chosen == 0, 'a link inside a text is picked once')
+    end do
+
     ! --- a selection moved by the application scrolls into view ----------------------------
     pick = 1
     call long_list_frame()

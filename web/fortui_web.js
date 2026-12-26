@@ -145,6 +145,8 @@ addToLibrary({
       root.addEventListener('click', function (e) {
         var el = e.target.closest('[data-id]');
         if (!el || !root.contains(el)) return;
+        // A link inside a text (text with `picked`) reports the number of its run.
+        if (e.target.dataset.run) { e.preventDefault(); FUI.host(H.value, el, e.target.dataset.run); return; }
         if (el.tagName === 'BUTTON') {
           if (el.hasAttribute('data-file-accept')) FUI.chooseFile(el);
           else FUI.host(H.activate, el);
@@ -792,7 +794,7 @@ addToLibrary({
           if (el.placeholder !== text) el.placeholder = text;
           break;
         default:
-          FUI.text(el, text, f[17] || '');
+          FUI.text(el, text, f[17] || '', (flags & 2048) !== 0);
           el.classList.toggle('fui-ellipsis', (flags & 64) !== 0);
       }
       // Applied once the element is in the page (fortui_web_present).
@@ -805,16 +807,18 @@ addToLibrary({
       if (el.id !== anchor) { if (anchor) el.id = anchor; else el.removeAttribute('id'); }
     },
     // Plain text, or runs of rich text as spans (ends are UTF-8 byte offsets).
-    text: function (el, text, runs) {
-      if (el._text === text && el._runs === runs) return;
-      el._text = text; el._runs = runs;
+    text: function (el, text, runs, links) {
+      if (el._text === text && el._runs === runs && el._links === links) return;
+      el._text = text; el._runs = runs; el._links = links;
       if (!runs) { el.textContent = text; return; }
       var bytes = new TextEncoder().encode(text), dec = new TextDecoder(), at = 0;
       var frag = document.createDocumentFragment();
-      runs.split(',').forEach(function (r) {
+      runs.split(',').forEach(function (r, k) {
         var p = r.split(':'), end = Math.min(+p[0], bytes.length);
         if (end <= at) return;
-        var span = document.createElement('span');
+        // An empty address makes an anchor a link that the keyboard reaches too.
+        var link = links && p[1] === '14', span = document.createElement(link ? 'a' : 'span');
+        if (link) { span.href = ''; span.dataset.run = String(k + 1); }
         span.textContent = dec.decode(bytes.subarray(at, end));
         if (p[1] !== '0') span.dataset.t = p[1];
         frag.appendChild(span);
