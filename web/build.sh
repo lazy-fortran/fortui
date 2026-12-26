@@ -39,7 +39,7 @@ python3 "$here/order.py" "$top" "$roots,$prog" > sources.txt
 n=0
 while read -r f; do
     n=$((n + 1))
-    gfortran -E -cpp -P -D__EMSCRIPTEN__ "$f" > pre.f90
+    gfortran -E -cpp -P -D__EMSCRIPTEN__ -DFORTSTD_POSIX -DFORTSTD_WEB "$f" > pre.f90
     "$lf" -c $flags pre.f90 -o "$n-$(basename "$f" | sed 's/\.[fF]90$//').o"
 done < sources.txt
 rm -f pre.f90

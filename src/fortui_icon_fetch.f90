@@ -4,7 +4,8 @@ module fortui_icon_fetch
     !! against the set's SHA-256 and written with an index.theme and the
     !! licence beside them.
     use iso_fortran_env, only: int8
-    use iso_c_binding, only: c_int, c_char, c_null_char
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create_temporary, folder_remove_tree
     use fortstd_hash, only: sha256_state_t, sha256_init, sha256_update, sha256_final
     use fortui_files, only: file_read, file_write, file_join, file_make_dirs
     use fortui_process, only: process_run
@@ -16,13 +17,6 @@ module fortui_icon_fetch
 
     ! Downloads per curl run, well within command-line limits.
     integer, parameter :: BATCH = 40
-
-    interface
-        integer(c_int) function rmdir(path) bind(C, name='rmdir')
-            import :: c_int, c_char
-            character(kind=c_char), intent(in) :: path(*)
-        end function rmdir
-    end interface
 
 contains
 
@@ -53,9 +47,10 @@ contains
         character(len=:), allocatable :: work, output, errors
         character(len=:), allocatable :: args(:)
         integer :: first, last, k, code, n
-        work = file_join(temp_dir(), 'fortui-icons-' // set%theme)
-        if (.not. file_make_dirs(work)) then
-            message = 'cannot create ' // work
+        type(status_t) :: status
+        call folder_create_temporary('fortui-icons-', work, status)
+        if (.not. status%ok()) then
+            message = 'cannot create a temporary folder'
             return
         end if
         n = size(set%files)
@@ -79,34 +74,13 @@ contains
             deallocate (args)
             if (code /= 0) then
                 message = 'download failed (curl exit ' // num(code) // '): ' // trim(errors)
+                call folder_remove_tree(work, status)
                 return
             end if
         end do
         call icon_set_install(set, work, dest, message)
-        call clean(work, n + 1)
+        call folder_remove_tree(work, status)
     end subroutine icon_set_fetch
-
-    subroutine clean(work, n)
-        !! Remove the downloads 1..n and their folder.
-        character(*), intent(in) :: work
-        integer, intent(in) :: n
-        integer :: k, u, st
-        do k = 1, n
-            open (newunit=u, file=file_join(work, num(k)), status='old', iostat=st)
-            if (st == 0) close (u, status='delete')
-        end do
-        st = rmdir(work // c_null_char)
-    end subroutine clean
-
-    function temp_dir() result(dir)
-        character(len=:), allocatable :: dir
-        character(len=4096) :: v
-        integer :: st
-        call get_environment_variable('TMPDIR', v, status=st)
-        if (st /= 0 .or. len_trim(v) == 0) call get_environment_variable('TEMP', v, status=st)
-        if (st /= 0 .or. len_trim(v) == 0) v = '/tmp'
-        dir = trim(v)
-    end function temp_dir
 
     subroutine icon_set_install(set, from, dest, message)
         !! Install `set` from the folder `from`, which holds its files as 1, 2,

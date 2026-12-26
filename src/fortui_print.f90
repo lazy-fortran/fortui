@@ -19,8 +19,8 @@ module fortui_print
     !! Requests are blocking calls that return a result with a status; a caller
     !! that must not stall runs them between frames. Encrypted connections (ipps,
     !! https) are not made: a device reached only that way reports no live state.
-    use iso_fortran_env, only: int8
-    use iso_c_binding, only: c_int
+    use iso_fortran_env, only: int8, int64
+    use fortstd_system, only: time_sleep
     use fortui_ipp, only: ipp_msg_t, ipp_attr_t, ipp_request, ipp_attr, ipp_add, &
         ipp_value_str, ipp_value_int, ipp_value_col, ipp_find, ipp_str, ipp_int, &
         ipp_members, ipp_post, ipp_get, ipp_split_uri, ipp_user, IPP_OPERATION, IPP_JOB, &
@@ -121,19 +121,6 @@ module fortui_print
     ! job is sent again after a pause (RFC 8011, 4.1.1), for up to a minute.
     integer, parameter :: IPP_SERVER_BUSY = int(z'0507'), BUSY_PAUSE_MS = 500, BUSY_TRIES = 120
 
-    interface
-#ifdef _WIN32
-        subroutine pause_ms(ms) bind(C, name="Sleep")
-            import :: c_int
-            integer(c_int), value :: ms
-        end subroutine pause_ms
-#else
-        integer(c_int) function c_usleep(us) bind(C, name="usleep")
-            import :: c_int
-            integer(c_int), value :: us
-        end function c_usleep
-#endif
-    end interface
     character(len=*), parameter :: CAPABILITY_ATTRIBUTES(12) = [character(len=40) :: &
         "media-col-database", "media-supported", "media-type-supported", &
         "media-source-supported", "print-quality-supported", &
@@ -155,11 +142,7 @@ contains
             call ipp_post(where%host, where%port, where%resource, req, resp, error, document, &
                 JOB_TIMEOUT_MS)
             if (len(error) > 0 .or. resp%code /= IPP_SERVER_BUSY) return
-#ifdef _WIN32
-            call pause_ms(int(BUSY_PAUSE_MS, c_int))
-#else
-            if (c_usleep(int(1000 * BUSY_PAUSE_MS, c_int)) /= 0) continue
-#endif
+            call time_sleep(BUSY_PAUSE_MS * 1000000_int64)
         end do
     end subroutine post_job
 
