@@ -428,6 +428,18 @@ try {
   await until(`document.querySelector('[data-id="keys"]').textContent === 'Keys 12 mod+k'`, 'mod+k by key code');
   await until(`document.activeElement.dataset.id === 'name'`, 'focus in a window without focus');
   check(true, 'ui_focus moves the focus also while the window does not have it');
+  await press('j', 'KeyJ', 74, { modifiers: 2 });
+  await until(`document.activeElement.dataset.id === 'typing'`, 'focus on a canvas with keys');
+  await type('ab');
+  await until(`document.querySelector('[data-id="typed"]').textContent === 'Typed 2'`, 'keys on the canvas');
+  check(true, 'ui_focus moves the focus to a canvas nobody has clicked, and keys reach it');
+  const [kx, ky] = await center('canvas[data-id="typing"]');
+  await touch('touchStart', [{ x: kx, y: ky, id: 1 }]);
+  await touch('touchEnd', []);
+  await until(`document.activeElement.className === 'fui-keys'`, 'keyboard field');
+  await sleep(150);
+  check(await evaluate(`document.activeElement.className === 'fui-keys'`),
+    'a tap on the canvas gives the focus to the keyboard field and leaves it there');
   await send('Page.navigate', { url });
   await until(`!!document.querySelector('[data-id="open-file"]')`, 'open button');
   await send('Page.setInterceptFileChooserDialog', { enabled: true });

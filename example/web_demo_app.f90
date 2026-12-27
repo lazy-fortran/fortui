@@ -21,7 +21,7 @@ module web_demo_app
     integer :: received = 0
     ! What the swatch canvas last felt: pointer kind, pressure in percent,
     ! samples of the last frame, and the product of all pinches in percent.
-    integer :: felt_kind = -1, felt_pressure = 0, felt_samples = 0
+    integer :: felt_kind = -1, felt_pressure = 0, felt_samples = 0, typed_keys = 0
     real :: zoom_total = 1.0
     character(len=:), allocatable :: fetched
     character(len=16), parameter :: tab_labels(4) = [character(len=16) :: "Controls", &
@@ -54,6 +54,7 @@ contains
         end if
         call text("Ticks " // ui_str(ticks), id="ticks")
         call swatch()
+        call typing()
         ! Shortcuts: "g o" shows the end of the listing, mod+k goes to the name.
         if (ui_shortcut("j")) call pressed("j")
         if (ui_shortcut("Escape")) call pressed("Escape")
@@ -68,6 +69,7 @@ contains
             tab = 2
             to_name = .true.
         end if
+        if (ui_shortcut("mod+j")) call ui_focus("typing")
         if (tab == 2) then
             ! As a command palette has them: pressed while the name is typed.
             if (ui_shortcut("ArrowDown")) call pressed("ArrowDown")
@@ -345,6 +347,19 @@ contains
         call text("Pointer " // ui_str(felt_kind) // " " // ui_str(felt_pressure) // " " // &
             ui_str(felt_samples) // " " // ui_str(nint(100 * zoom_total)), id="felt")
     end subroutine swatch
+
+    subroutine typing()
+        !! A canvas that takes the keyboard and counts the keys it gets.
+        type(canvas_view_t) :: still
+        type(canvas_events_t) :: ev
+        type(key_press_t), allocatable :: presses(:)
+        integer :: count
+        call canvas_begin("typing", still, ev, width=60.0, height=30.0, fill=ui_rgba(60, 60, 60), keyboard=.true.)
+        call canvas_keys(presses, count)
+        call canvas_end(still)
+        typed_keys = typed_keys + count
+        call text("Typed " // ui_str(typed_keys), id="typed")
+    end subroutine typing
 
     subroutine pressed(chord)
         character(*), intent(in) :: chord

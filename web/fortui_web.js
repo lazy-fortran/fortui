@@ -770,6 +770,8 @@ addToLibrary({
           el._lw = +f[4]; el._lh = +f[5];
           el.style.width = el._lw + 'px';
           el._keys = (flags & 1024) !== 0;
+          // Without the attribute focus() does nothing, so ui_focus would not reach it.
+          if (el._keys) el.setAttribute('tabindex', '-1');
           break;
         case 11:
           if (el._body !== body) {
