@@ -141,9 +141,6 @@ contains
                 call put(c, 'HTTP/1.1 200 OK' // CRLF // 'Transfer-Encoding: chunked' // CRLF // CRLF // '3' // CRLF)
                 call time_sleep(30 * MILLISECOND)
                 call put(c, 'abc' // CRLF // '4' // CRLF // body_of(req) // CRLF // '0' // CRLF // CRLF)
-            else if (index(req, 'POST /created ') == 1) then
-                call put(c, 'HTTP/1.1 201 Created' // CRLF // 'Location: /jobs/7' // CRLF // &
-                    'Content-Type: text/xml' // CRLF // 'Content-Length: 0' // CRLF // CRLF)
             else if (index(req, 'POST /chat ') == 1) then
                 if (index(req, 'Authorization: Bearer k1' // CRLF) > 0) then
                     call put(c, 'HTTP/1.1 200 OK' // CRLF // 'Content-Type: text/event-stream' // CRLF // CRLF // &
@@ -206,7 +203,6 @@ program test_net
     use fortui_net, only: net_use, net_resolve
     use fortui_net_system, only: system_transport
     use fortui_ipp, only: ipp_get
-    use fortui_http_client, only: http_request, http_response_t
     use test_net_fake
     use test_net_server
     implicit none
@@ -214,7 +210,6 @@ program test_net
     type(net_request_t) :: req, req2
     type(net_stream_t) :: ev
     type(fake_transport_t) :: fake
-    type(http_response_t) :: resp
     character(:), allocatable :: data, got, strings, error
 
     call ui_init(headless_backend_t(), 300, 200, 'net', stat=stat)
@@ -318,21 +313,6 @@ program test_net
     ! A printer's strings file, as the print dialog fetches it.
     call ipp_get('127.0.0.1', port, '/len', strings, error, 2000)
     call check(error == '' .and. strings == 'hello', 'ipp_get returns the file')
-    ! Blocking requests for tools that may wait.
-    call http_request('GET', 'http://127.0.0.1:' // itoa(port) // '/len', resp)
-    call check(resp%error == '' .and. resp%code == 200 .and. resp%body == 'hello', &
-        'blocking: Content-Length answer')
-    call http_request('GET', 'http://127.0.0.1:' // itoa(port) // '/hdr', resp, &
-        headers='X-Test: hi' // achar(13) // achar(10))
-    call check(resp%code == 200 .and. resp%body == 'hi', 'blocking: request headers are sent')
-    call http_request('POST', 'http://127.0.0.1:' // itoa(port) // '/chunk', resp, body='wxyz')
-    call check(resp%code == 200 .and. resp%body == 'abcwxyz', 'blocking: chunked answer to a POST')
-    call http_request('POST', 'http://127.0.0.1:' // itoa(port) // '/created', resp, &
-        body='<x/>', content_type='text/xml')
-    call check(resp%code == 201 .and. resp%location == '/jobs/7' .and. &
-        resp%content_type == 'text/xml', 'blocking: status and headers of a created resource')
-    call http_request('GET', 'http://127.0.0.1:' // itoa(port) // '/continue', resp)
-    call check(resp%code == 200 .and. resp%body == 'go', 'an interim answer is skipped')
     ! A stream that closes connects again, also after others were cancelled.
     call net_use(system_transport(c_null_funptr, pause=0.02d0))
     call net_fetch(req, '/events')
@@ -348,12 +328,13 @@ program test_net
     end do
     call check(got == 'one;two;one;two;', 'socket: a closed stream connects again, got "' // got // '"')
     call net_stream_close(ev)
-    call http_request('GET', 'http://127.0.0.1:' // itoa(port) // '/quit', resp)
+    call net_fetch(req, '/continue')
+    call wait_for(req)
+    call check(req%status == NET_DONE .and. req%code == 200 .and. req%body == 'go', &
+        'socket: an interim answer is skipped')
+    call net_fetch(req, '/quit')
+    call wait_for(req)
     call wait_for_server()
-    call http_request('GET', 'http://127.0.0.1:1/', resp, timeout_ms=2000)
-    call check(resp%code == 0 .and. len(resp%error) > 0, 'blocking: refused connection fails')
-    call http_request('GET', 'https://example.org/', resp)
-    call check(resp%code == 0 .and. index(resp%error, 'TLS') > 0, 'blocking: https needs TLS')
     call net_fetch(req, 'http://127.0.0.1:1/')
     call wait_for(req)
     call check(req%status == NET_FAILED .and. len(req%message) > 0, 'socket: refused connection fails')

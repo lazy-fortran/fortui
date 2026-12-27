@@ -15,7 +15,10 @@ module fortui_net_system
         queue_write, queue_remove, queue_wait, queue_wake, EVENT_NONE, EVENT_DATA, EVENT_CLOSED
     use fortstd_status, only: status_t
     use fortui_net_transport
-    use fortui_http
+    use fortweb_events, only: event_reader_t
+    use fortweb_message, only: http_message_t, http_parser_t, request_text, PARSER_HAS_MESSAGE, &
+        PARSER_NEEDS_MORE, PARSER_REFUSES
+    use fortweb_url, only: url_t, url_host, url_parse
     implicit none
     private
 
@@ -32,7 +35,7 @@ module fortui_net_system
         character(:), allocatable :: host, url, request
         character(len=5) :: port_text = ""
         integer :: port = 0
-        logical :: is_stream = .false., connects_again = .false.
+        logical :: is_stream = .false., connects_again = .false., is_head = .false.
         integer(int64) :: pause = 0
         type(lock_t) :: lock
         integer :: status = NET_PENDING, code = 0
@@ -44,7 +47,7 @@ module fortui_net_system
     type :: conn_t
         integer :: id = 0       ! 0: cancelled or taken, until its thread has ended
         type(exchange_t), pointer :: x => null()
-        type(sse_reader_t) :: events
+        type(event_reader_t) :: events
     end type conn_t
 
     type, extends(net_transport_t), public :: system_transport_t
@@ -63,6 +66,7 @@ module fortui_net_system
 
     integer, parameter :: ANSWER = 1, REQUEST_SENT = 2
     integer(int64), parameter :: SECOND = 1000000000_int64
+    integer(int64), parameter :: LONGEST_ANSWER = 1073741824_int64  ! bytes
 
 contains
 
@@ -89,13 +93,15 @@ contains
         integer, intent(in) :: id
         character(*), intent(in) :: method, url, body, content_type, headers
         logical, intent(in) :: stream, again
-        type(http_url_t) :: u
+        type(url_t) :: u
         type(status_t) :: status
+        type(http_message_t) :: request
+        character(:), allocatable :: server
         type(exchange_t), pointer :: x
         integer :: k
         started = .false.
-        u = http_parse_url(url)
-        if (.not. u%ok) return
+        call url_parse(url, u, status)
+        if (.not. status%ok()) return
         if (u%scheme /= 'http') return
         allocate (x)
         call queue_open(x%queue, status)
@@ -107,7 +113,21 @@ contains
         x%port = u%port
         write (x%port_text, '(i0)') u%port
         x%url = url
-        call http_write_request(x%request, method, u, body, content_type, stream, headers)
+        request%method = method
+        request%target = u%target
+        request%body = body
+        request%is_last = .true.
+        if (stream) then
+            call request%set('Accept', 'text/event-stream')
+            call request%set('Cache-Control', 'no-cache')
+        else
+            call request%set('Accept', '*/*')
+        end if
+        if (method /= 'GET' .and. method /= 'HEAD') call request%set('Content-Type', content_type)
+        call add_lines(request, headers)
+        call url_host(u%host, u%port, server)
+        call request_text(request, server, x%request)
+        x%is_head = method == 'HEAD'
         x%is_stream = stream
         x%connects_again = stream .and. again
         x%pause = int(self%pause * SECOND, int64)
@@ -117,10 +137,25 @@ contains
         k = free_place(self)
         self%c(k)%id = id
         self%c(k)%x => x
-        self%c(k)%events%pending = ''
+        self%c(k)%events = event_reader_t()
         call background_start(x%background, attend, c_loc(x))
         started = .true.
     end function system_start
+
+    subroutine add_lines(request, lines)
+        !! Header lines "Name: value", each ended by CR LF.
+        type(http_message_t), intent(inout) :: request
+        character(*), intent(in) :: lines
+        integer :: first, last, colon
+        first = 1
+        do while (first <= len(lines))
+            last = first + index(lines(first:), achar(10)) - 2
+            if (last < first - 1) last = len(lines)
+            colon = index(lines(first:last), ':')
+            if (colon > 1) call request%set(lines(first:first + colon - 2), adjustl(lines(first + colon:last)))
+            first = last + 2
+        end do
+    end subroutine add_lines
 
     integer function free_place(self) result(place)
         !! Ended threads of cancelled requests are cleared away on the way.
@@ -200,13 +235,13 @@ contains
             call lock_take(x%lock)
             status = x%status
             if (len(x%body) > 0) then
-                call sse_feed(self%c(k)%events, x%body)
+                call self%c(k)%events%add(x%body)
                 x%body = ''
             end if
             if (status == NET_FAILED) data = x%message
             call lock_give(x%lock)
         end associate
-        if (status /= NET_FAILED) got = sse_next(self%c(k)%events, data)
+        if (status /= NET_FAILED) call self%c(k)%events%next(data, got)
         ! a stream has ended once every event is taken
         if (status == NET_DONE .and. got) status = NET_OPEN
         if (status == NET_FAILED .or. status == NET_DONE) call release(self%c(k))
@@ -278,38 +313,57 @@ contains
         type(exchange_t), intent(inout) :: x
         logical, intent(inout) :: was_open
         type(connection_t) :: connection
-        type(http_reader_t) :: r
+        type(http_parser_t) :: parser
+        type(http_message_t) :: reply
+        character(:), allocatable :: part, reason
+        integer :: state, code
         type(event_t) :: event
         type(status_t) :: status, ignored
-        logical :: has_ended
+        logical :: has_ended, has_data
         call network_connect(connection, x%host, x%port, status, 30 * SECOND)
         if (.not. status%ok()) then
             call fail('cannot connect to ' // x%host // ':' // trim(x%port_text))
             return
         end if
-        call http_reader_reset(r)
+        parser = http_parser_t(most_body=LONGEST_ANSWER, answers=.true., without_body=x%is_head)
+        state = PARSER_NEEDS_MORE
+        code = 0
+        has_data = .false.
+        reason = ''
+        part = ''
         call queue_read(x%queue, connection, ANSWER, status)
         if (status%ok()) call queue_write(x%queue, connection, x%request, REQUEST_SENT, status)
         has_ended = .not. status%ok()
-        do while (.not. (has_ended .or. r%complete .or. r%failed))
+        do while (state == PARSER_NEEDS_MORE .and. .not. has_ended)
             if (is_cancelled(x)) exit
             call queue_wait(x%queue, event, status)
             if (.not. status%ok()) exit
             ! an answer may come before the whole request was sent
             if (event%tag /= ANSWER) cycle
-            if (event%kind == EVENT_DATA) call http_feed(r, event%text)
-            if (event%kind == EVENT_CLOSED) then
+            if (event%kind == EVENT_DATA) then
+                has_data = .true.
+                call parser%add(event%text)
+                call parser%next(reply, state)
+            else if (event%kind == EVENT_CLOSED) then
                 has_ended = .true.
-                call http_finish(r)
+                call parser%finish(reply, state)
+            else
+                cycle
             end if
-            if (.not. (x%is_stream .and. r%head_done) .or. r%failed) cycle
-            if (r%code == 200) then
+            if (state == PARSER_HAS_MESSAGE) then
+                code = reply%status
+                call move_alloc(reply%body, part)
+            else if (x%is_stream .and. state == PARSER_NEEDS_MORE) then
+                call parser%take(code, part)
+            end if
+            if (.not. x%is_stream .or. code == 0 .or. state == PARSER_REFUSES) cycle
+            if (code == 200) then
                 was_open = .true.
                 call publish(NET_OPEN)
             else
                 was_open = .false.
-                ! the reason is in the body, which a stream that connects
-                ! again does not wait for
+                reason = reason // part
+                ! which a stream that connects again does not wait for
                 if (x%connects_again) exit
             end if
         end do
@@ -317,22 +371,25 @@ contains
         call queue_remove(x%queue, REQUEST_SENT)
         call network_close(connection, ignored)
 
-        if (x%is_stream .and. r%head_done .and. r%code /= 200) then
+        if (state == PARSER_HAS_MESSAGE .and. .not. x%is_stream) then
+            call publish(NET_DONE)
+            return
+        end if
+        part = ''
+        if (x%is_stream .and. code /= 0 .and. code /= 200) then
             block
-                character(len=12) :: code
-                write (code, '(i0)') r%code
-                call fail('event stream answered ' // trim(code) // ': ' // x%url // &
-                    trim(' ' // r%body(1:min(len(r%body), 300))))
+                character(len=12) :: number
+                write (number, '(i0)') code
+                call fail('event stream answered ' // trim(number) // ': ' // x%url // &
+                    trim(' ' // reason(1:min(len(reason), 300))))
             end block
         else if (x%is_stream .and. was_open .and. .not. x%connects_again) then
             call publish(NET_DONE)
         else if (x%is_stream) then
             call fail('event stream closed: ' // x%url)
-        else if (r%complete) then
-            call publish(NET_DONE)
-        else if (r%failed .and. .not. has_ended) then
+        else if (state == PARSER_REFUSES .and. .not. has_ended) then
             call fail('malformed answer from ' // x%url)
-        else if (r%head_done) then
+        else if (has_data) then
             call fail('incomplete answer from ' // x%url)
         else
             call fail('connection lost: ' // x%url)
@@ -344,14 +401,14 @@ contains
             integer, intent(in) :: status
             logical :: is_new
             call lock_take(x%lock)
-            is_new = status /= x%status .or. len(r%body) > 0
+            is_new = status /= x%status .or. len(part) > 0
             x%status = status
-            x%code = r%code
+            x%code = code
             if (x%is_stream) then
-                x%body = x%body // r%body
-                r%body = ''
+                x%body = x%body // part
+                part = ''
             else
-                call move_alloc(r%body, x%body)
+                call move_alloc(part, x%body)
             end if
             call lock_give(x%lock)
             if (is_new .and. associated(x%wake)) call x%wake()

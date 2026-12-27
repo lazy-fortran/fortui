@@ -200,10 +200,9 @@ and fluent-dark.
       pages only and clicks in page coordinates (`test_pages`). Open: the
       500-page timing, selection and find.
 
-Native sockets and HTTP (`fortui_net_system`, the native side of `fortui_http`)
-move to [fortweb](https://github.com/lazy-fortran/fortweb), which gains a
-client. FortUI keeps the asynchronous request interface and the browser's
-`fetch` and `EventSource` path.
+Native HTTP comes from [fortweb](https://github.com/lazy-fortran/fortweb).
+FortUI keeps the asynchronous request interface and the browser's `fetch` and
+`EventSource` path.
 
 ## G: C and Python interface, a Fortran git client (Chris, 2026-12-18)
 

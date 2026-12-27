@@ -4,9 +4,10 @@ module fortui_ipp
     !! resolutions and collections), encoded, posted to a printer or to the
     !! local CUPS server (a host starting with "/" is a local socket), and the
     !! response decoded the same way. Only plain HTTP: ipps and https fail.
-    use iso_fortran_env, only: int8
-    use fortui_http, only: http_url_t, http_write_request
-    use fortui_http_client, only: http_exchange, http_response_t
+    use iso_fortran_env, only: int8, int64
+    use fortstd_status, only: status_t
+    use fortweb_client, only: web_client_t, client_open, client_ask, client_close
+    use fortweb_message, only: http_message_t
     implicit none
     private
 
@@ -575,8 +576,9 @@ contains
         integer(int8), intent(in), optional, target :: document(:)
         integer, intent(in), optional :: timeout_ms
         integer(int8), allocatable :: body(:)
-        type(http_response_t) :: reply
-        character(len=:), allocatable :: content, auth
+        type(http_message_t) :: reply
+        character(len=:), allocatable :: content
+        logical :: with_name
         integer :: n, k, attempt, ms
         logical :: ok
 
@@ -588,16 +590,15 @@ contains
         allocate (character(len=n + k) :: content)
         call put_bytes(body(1:n), content(1:n))
         if (present(document)) call put_bytes(document, content(n + 1:))
-        auth = ""
+        with_name = .false.
         do attempt = 1, 2
-            call exchange(host, port, "POST", resource, content, auth, reply, ms)
-            error = reply%error
+            call exchange(host, port, "POST", resource, content, with_name, reply, error, ms)
             if (len(error) > 0) return
-            if (reply%code /= 401 .or. host(1:1) /= "/") exit
-            auth = "Authorization: PeerCred " // ipp_user() // achar(13) // achar(10)
+            if (reply%status /= 401 .or. host(1:1) /= "/") exit
+            with_name = .true.
         end do
-        if (reply%code /= 200) then
-            error = "HTTP status " // itoa(reply%code)
+        if (reply%status /= 200) then
+            error = "HTTP status " // itoa(reply%status)
             return
         end if
         call ipp_decode([(int(iachar(reply%body(k:k)), int8), k=1, len(reply%body))], response, ok)
@@ -610,37 +611,41 @@ contains
         integer, intent(in) :: port
         character(len=:), allocatable, intent(out) :: text, error
         integer, intent(in), optional :: timeout_ms
-        type(http_response_t) :: reply
+        type(http_message_t) :: reply
         integer :: ms
         ms = 30000
         if (present(timeout_ms)) ms = timeout_ms
         text = ""
-        call exchange(host, port, "GET", resource, "", "", reply, ms)
-        error = reply%error
+        call exchange(host, port, "GET", resource, "", .false., reply, error, ms)
         if (len(error) > 0) return
-        if (reply%code /= 200) then
-            error = "HTTP status " // itoa(reply%code)
+        if (reply%status /= 200) then
+            error = "HTTP status " // itoa(reply%status)
             return
         end if
         call move_alloc(reply%body, text)
     end subroutine ipp_get
 
-    subroutine exchange(host, port, method, resource, content, headers, reply, ms)
-        character(*), intent(in) :: host, method, resource, content, headers
+    subroutine exchange(host, port, method, resource, content, with_name, reply, error, ms)
+        !! `with_name` tells a program on this computer who asks.
+        character(*), intent(in) :: host, method, resource, content
         integer, intent(in) :: port, ms
-        type(http_response_t), intent(out) :: reply
-        type(http_url_t) :: u
-        character(len=:), allocatable :: request
-        u%scheme = "http"
-        u%host = host
-        u%port = port
-        if (host(1:1) == "/") then
-            u%host = "localhost"
-            u%port = 80
-        end if
-        u%target = resource
-        call http_write_request(request, method, u, content, "application/ipp", .false., headers)
-        call http_exchange(host, port, request, reply, ms)
+        logical, intent(in) :: with_name
+        type(http_message_t), intent(out) :: reply
+        character(len=:), allocatable, intent(out) :: error
+        type(web_client_t) :: client
+        type(http_message_t) :: request
+        type(status_t) :: status
+        request%method = method
+        request%target = resource
+        request%body = content
+        request%is_last = .true.
+        if (method == "POST") call request%set("Content-Type", "application/ipp")
+        if (with_name) call request%set("Authorization", "PeerCred " // ipp_user())
+        call client_open(client, host, port)
+        call client_ask(client, request, reply, status, ms * 1000000_int64)
+        call client_close(client)
+        error = ""
+        if (.not. status%ok()) error = status%message
     end subroutine exchange
 
     subroutine put_bytes(bytes, text)
