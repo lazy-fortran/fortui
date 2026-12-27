@@ -82,7 +82,7 @@ contains
         v%rows = rows
         v%cell_w = cw
         v%cell_h = ch
-        if (.not. v%started) then
+        if (.not. (v%started .or. t%attached)) then
             v%started = .true.
             wake = ui_waker()
             if (c_associated(wake)) then
@@ -112,10 +112,11 @@ contains
         end if
         if (present(changed)) changed = moved
         ! Output still waiting: draw this frame and continue at once. Without a
-        ! waker the program's output is fetched on a timer.
+        ! waker the program's output is fetched on a timer. Who feeds an attached
+        ! terminal requests the frame.
         if (behind) then
             call ui_request_frame()
-        else if (t%alive .and. .not. c_associated(ui_waker())) then
+        else if (t%alive .and. .not. (t%attached .or. c_associated(ui_waker()))) then
             call ui_wake_after(1.0 / 60.0)
         end if
         v%back = max(0, min(v%back, t%sb_count))

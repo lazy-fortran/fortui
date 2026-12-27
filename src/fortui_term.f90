@@ -23,6 +23,7 @@ module fortui_term
     public :: term_t, term_image_t, term_place_t
     public :: term_open, term_close, term_pump, term_key, term_paste, term_resize, term_write
     public :: term_available, term_set_colors, term_mouse, term_row
+    public :: term_attach, term_feed, term_take_typed
     integer, parameter, public :: CURSOR_BLOCK = 1, CURSOR_BAR = 2, CURSOR_UNDERLINE = 3
 
     integer, parameter :: MAX_IMAGES = 64, MAX_PLACES = 256
@@ -49,6 +50,10 @@ module fortui_term
         type(pty_t) :: program
         integer :: rows = 24, cols = 80, cell_px_w = 8, cell_px_h = 16
         logical :: alive = .false.
+        ! The host is the program: term_feed brings output, term_take_typed
+        ! gives what was typed.
+        logical :: attached = .false.
+        character(len=:), allocatable :: fed, typed
         integer :: exit_status = -1
         logical :: bell = .false.
         integer :: generation = 0
@@ -119,11 +124,6 @@ contains
         logical :: has_command
 
         ok = .false.
-        call term_close(t)
-        t%rows = max(1, rows)
-        t%cols = max(1, cols)
-        t%cell_px_w = max(1, cell_px_w)
-        t%cell_px_h = max(1, cell_px_h)
         has_command = present(command)
         if (has_command) has_command = size(command) > 0
 #ifdef _WIN32
@@ -135,6 +135,61 @@ contains
 #endif
         dir = ""
         if (present(cwd)) dir = cwd
+        call open_screen(t, rows, cols, cell_px_w, cell_px_h)
+        if (has_command) then
+            call pty_start(t%program, command, size_of(t), dir, status, wake)
+        else
+            call pty_start(t%program, shell, size_of(t), dir, status, wake)
+        end if
+        if (.not. status%ok()) then
+            call report_error("fortui_term", "term_open", status%message)
+            return
+        end if
+        t%alive = .true.
+        t%exit_status = -1
+        ok = .true.
+    end subroutine term_open
+
+    subroutine term_attach(t, rows, cols, cell_px_w, cell_px_h)
+        !! A terminal without a program of the system: the host brings the
+        !! output with term_feed and fetches what was typed with
+        !! term_take_typed, for a program elsewhere (a worker, a connection).
+        type(term_t), intent(inout) :: t
+        integer, intent(in) :: rows, cols, cell_px_w, cell_px_h
+        call open_screen(t, rows, cols, cell_px_w, cell_px_h)
+        t%attached = .true.
+        t%fed = ""
+        t%typed = ""
+        t%alive = .true.
+        t%exit_status = -1
+    end subroutine term_attach
+
+    subroutine term_feed(t, bytes)
+        !! Output for an attached terminal, shown by the next term_pump.
+        type(term_t), intent(inout) :: t
+        character(*), intent(in) :: bytes
+        if (t%attached) t%fed = t%fed // bytes
+    end subroutine term_feed
+
+    subroutine term_take_typed(t, bytes)
+        !! What keys, pastes, the pointer and answers of an attached terminal
+        !! are for the program. Each byte is given once.
+        type(term_t), intent(inout) :: t
+        character(len=:), allocatable, intent(out) :: bytes
+        bytes = ""
+        if (.not. t%attached) return
+        bytes = t%typed
+        t%typed = ""
+    end subroutine term_take_typed
+
+    subroutine open_screen(t, rows, cols, cell_px_w, cell_px_h)
+        type(term_t), intent(inout) :: t
+        integer, intent(in) :: rows, cols, cell_px_w, cell_px_h
+        call term_close(t)
+        t%rows = max(1, rows)
+        t%cols = max(1, cols)
+        t%cell_px_w = max(1, cell_px_w)
+        t%cell_px_h = max(1, cell_px_h)
         t%vt%bold_bright = t%bold_bright
         call vt_open(t%vt, t%rows, t%cols)
         t%vt%cell_px_w = t%cell_px_w
@@ -162,19 +217,7 @@ contains
         t%filled = 0
         t%used = 0
         call snapshot(t)
-        if (has_command) then
-            call pty_start(t%program, command, size_of(t), dir, status, wake)
-        else
-            call pty_start(t%program, shell, size_of(t), dir, status, wake)
-        end if
-        if (.not. status%ok()) then
-            call report_error("fortui_term", "term_open", status%message)
-            return
-        end if
-        t%alive = .true.
-        t%exit_status = -1
-        ok = .true.
-    end subroutine term_open
+    end subroutine open_screen
 
     pure type(terminal_size_t) function size_of(t)
         type(term_t), intent(in) :: t
@@ -186,6 +229,7 @@ contains
         !! End the program, as when a terminal window closes.
         type(term_t), intent(inout) :: t
         call pty_end(t%program)
+        t%attached = .false.
         t%alive = .false.
         t%nplaces = 0
     end subroutine term_close
@@ -225,13 +269,20 @@ contains
         changed = .false.
         waiting = .false.
         if (present(more)) more = .false.
-        if (.not. t%program%is_open()) return
+        if (.not. (t%attached .or. t%program%is_open())) return
         budget = 25.0
         if (present(budget_ms)) budget = budget_ms
         call system_clock(t0, rate)
         do while (t%alive)
             if (t%used == t%filled) then
-                call pty_take(t%program, t%buf, t%filled, has_ended, code)
+                if (t%attached) then
+                    call move_alloc(t%fed, t%buf)
+                    t%fed = ""
+                    t%filled = len(t%buf)
+                    has_ended = .false.
+                else
+                    call pty_take(t%program, t%buf, t%filled, has_ended, code)
+                end if
                 t%used = 0
                 if (t%filled == 0) then
                     if (has_ended) then
@@ -366,7 +417,11 @@ contains
         !! Bytes to the program as if typed.
         type(term_t), intent(inout) :: t
         character(*), intent(in) :: bytes
-        call pty_write(t%program, bytes)
+        if (t%attached) then
+            t%typed = t%typed // bytes
+        else
+            call pty_write(t%program, bytes)
+        end if
     end subroutine term_write
 
     subroutine term_resize(t, rows, cols, cell_px_w, cell_px_h)
@@ -386,7 +441,7 @@ contains
             call follow_scroll(t)
             call snapshot(t)
         end if
-        call pty_resize(t%program, size_of(t))
+        if (.not. t%attached) call pty_resize(t%program, size_of(t))
         t%dirty = .true.
     end subroutine term_resize
 
@@ -541,7 +596,7 @@ contains
     subroutine t_reply(t, s)
         type(term_t), intent(inout) :: t
         character(*), intent(in) :: s
-        call pty_write(t%program, s)
+        call term_write(t, s)
     end subroutine t_reply
 
     subroutine flush_output(t)
@@ -549,7 +604,7 @@ contains
         character(len=:), allocatable :: s
         if (t%vt%nout == 0) return
         call vt_take_output(t%vt, s)
-        call pty_write(t%program, s)
+        call term_write(t, s)
     end subroutine flush_output
 
     subroutine erase_images(t, from_row)
@@ -901,7 +956,7 @@ contains
             if (id > 0) head = head // ","
             head = head // "I=" // itoa(number)
         end if
-        call pty_write(t%program, head // ";" // message // achar(27) // "\")
+        call term_write(t, head // ";" // message // achar(27) // "\")
     end subroutine reply
 
     subroutine read_file(path, temporary, raw, n, ok)
