@@ -203,7 +203,7 @@ and fluent-dark.
       pages only and clicks in page coordinates (`test_pages`). Open: the
       500-page timing, selection and find.
 
-Native sockets and HTTP (`fortui_net_posix`, the native side of `fortui_http`)
+Native sockets and HTTP (`fortui_net_system`, the native side of `fortui_http`)
 move to [fortweb](https://github.com/lazy-fortran/fortweb), which gains a
 client. FortUI keeps the asynchronous request interface and the browser's
 `fetch` and `EventSource` path.

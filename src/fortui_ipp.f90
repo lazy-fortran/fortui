@@ -4,8 +4,9 @@ module fortui_ipp
     !! resolutions and collections), encoded, posted to a printer or to the
     !! local CUPS server (a host starting with "/" is a local socket), and the
     !! response decoded the same way. Only plain HTTP: ipps and https fail.
-    use iso_c_binding, only: c_int, c_long, c_char, c_null_char, c_loc, c_ptr
     use iso_fortran_env, only: int8
+    use fortui_http, only: http_url_t, http_write_request
+    use fortui_http_client, only: http_exchange, http_response_t
     implicit none
     private
 
@@ -54,35 +55,6 @@ module fortui_ipp
     public :: ipp_request, ipp_attr, ipp_add, ipp_value_str, ipp_value_int, &
         ipp_value_col, ipp_encode, ipp_decode, ipp_find, ipp_str, ipp_int, &
         ipp_post, ipp_get, ipp_split_uri, ipp_user, ipp_members
-
-    interface
-        integer(c_int) function net_open(host, port, timeout_ms) bind(C, name="fortui_net_open")
-            import :: c_int, c_char
-            character(kind=c_char), intent(in) :: host(*)
-            integer(c_int), value :: port, timeout_ms
-        end function net_open
-        integer(c_int) function net_send(fd, buf, n, timeout_ms) bind(C, name="fortui_net_send")
-            import :: c_int, c_long, c_ptr
-            integer(c_int), value :: fd, timeout_ms
-            type(c_ptr), value :: buf
-            integer(c_long), value :: n
-        end function net_send
-        integer(c_long) function net_recv(fd, buf, n, timeout_ms) bind(C, name="fortui_net_recv")
-            import :: c_int, c_long, c_ptr
-            integer(c_int), value :: fd, timeout_ms
-            type(c_ptr), value :: buf
-            integer(c_long), value :: n
-        end function net_recv
-        subroutine net_close(fd) bind(C, name="fortui_net_close")
-            import :: c_int
-            integer(c_int), value :: fd
-        end subroutine net_close
-        integer(c_int) function net_user(buf, n) bind(C, name="fortui_net_user")
-            import :: c_int, c_char
-            character(kind=c_char) :: buf(*)
-            integer(c_int), value :: n
-        end function net_user
-    end interface
 
 contains
 
@@ -580,17 +552,15 @@ contains
     function ipp_user() result(name)
         !! This process's user (requesting-user-name).
         character(len=:), allocatable :: name
-        character(kind=c_char) :: buf(256)
-        integer :: n, k
-        n = net_user(buf, 256_c_int)
-        if (n <= 0) then
-            name = "anonymous"
-            return
-        end if
-        allocate(character(len=n) :: name)
-        do k = 1, n
-            name(k:k) = buf(k)
+        character(len=8), parameter :: NAMES(3) = [character(len=8) :: "USER", "LOGNAME", "USERNAME"]
+        character(len=256) :: value
+        integer :: k
+        do k = 1, size(NAMES)
+            call get_environment_variable(trim(NAMES(k)), value)
+            name = trim(value)
+            if (len(name) > 0) return
         end do
+        name = "anonymous"
     end function ipp_user
 
     subroutine ipp_post(host, port, resource, msg, response, error, document, timeout_ms)
@@ -604,35 +574,33 @@ contains
         character(len=:), allocatable, intent(out) :: error
         integer(int8), intent(in), optional, target :: document(:)
         integer, intent(in), optional :: timeout_ms
-        integer(int8), allocatable, target :: body(:)
-        integer(int8), allocatable :: reply(:)
-        integer :: n, status, attempt, ms
-        integer(int8), allocatable :: empty_doc(:)
+        integer(int8), allocatable :: body(:)
+        type(http_response_t) :: reply
+        character(len=:), allocatable :: content, auth
+        integer :: n, k, attempt, ms
         logical :: ok
-        character(len=:), allocatable :: auth
 
         ms = 30000
         if (present(timeout_ms)) ms = timeout_ms
         call ipp_encode(msg, body, n)
+        k = 0
+        if (present(document)) k = size(document)
+        allocate (character(len=n + k) :: content)
+        call put_bytes(body(1:n), content(1:n))
+        if (present(document)) call put_bytes(document, content(n + 1:))
         auth = ""
-        allocate(empty_doc(0))
         do attempt = 1, 2
-            if (present(document)) then
-                call http_exchange(host, port, "POST", resource, auth, body(1:n), document, &
-                    status, reply, error, ms)
-            else
-                call http_exchange(host, port, "POST", resource, auth, body(1:n), empty_doc, &
-                    status, reply, error, ms)
-            end if
+            call exchange(host, port, "POST", resource, content, auth, reply, ms)
+            error = reply%error
             if (len(error) > 0) return
-            if (status /= 401 .or. host(1:1) /= "/" .or. attempt == 2) exit
+            if (reply%code /= 401 .or. host(1:1) /= "/") exit
             auth = "Authorization: PeerCred " // ipp_user() // achar(13) // achar(10)
         end do
-        if (status /= 200) then
-            error = "HTTP status " // itoa(status)
+        if (reply%code /= 200) then
+            error = "HTTP status " // itoa(reply%code)
             return
         end if
-        call ipp_decode(reply, response, ok)
+        call ipp_decode([(int(iachar(reply%body(k:k)), int8), k=1, len(reply%body))], response, ok)
         if (.not. ok) error = "malformed IPP response"
     end subroutine ipp_post
 
@@ -642,203 +610,47 @@ contains
         integer, intent(in) :: port
         character(len=:), allocatable, intent(out) :: text, error
         integer, intent(in), optional :: timeout_ms
-        integer(int8), allocatable :: reply(:), none(:)
-        integer :: status, k, ms
+        type(http_response_t) :: reply
+        integer :: ms
         ms = 30000
         if (present(timeout_ms)) ms = timeout_ms
-        allocate(none(0))
         text = ""
-        call http_exchange(host, port, "GET", resource, "", none, none, status, reply, &
-            error, ms)
+        call exchange(host, port, "GET", resource, "", "", reply, ms)
+        error = reply%error
         if (len(error) > 0) return
-        if (status /= 200) then
-            error = "HTTP status " // itoa(status)
+        if (reply%code /= 200) then
+            error = "HTTP status " // itoa(reply%code)
             return
         end if
-        text = repeat(" ", size(reply))
-        do k = 1, size(reply)
-            text(k:k) = achar(iand(int(reply(k)), 255))
-        end do
+        call move_alloc(reply%body, text)
     end subroutine ipp_get
 
-    subroutine http_exchange(host, port, method, resource, extra, body, document, &
-            status, reply, error, timeout_ms)
-        !! One request on its own connection (Connection: close); the reply body
-        !! with chunked transfer coding removed.
-        character(*), intent(in) :: host, method, resource, extra
-        integer, intent(in) :: port, timeout_ms
-        integer(int8), intent(in), target :: body(:), document(:)
-        integer, intent(out) :: status
-        integer(int8), allocatable, intent(out) :: reply(:)
-        character(len=:), allocatable, intent(out) :: error
-        character(len=:), allocatable, target :: head
-        character(kind=c_char), allocatable, target :: chead(:)
-        integer(int8), allocatable, target :: got(:)
-        integer(int8), allocatable :: grown(:)
-        integer(c_int) :: fd
-        integer(c_long) :: k
-        integer :: n, i, hend, need
-        logical :: chunked
-        character(len=:), allocatable :: hosthdr
-        character(len=2), parameter :: crlf = achar(13) // achar(10)
+    subroutine exchange(host, port, method, resource, content, headers, reply, ms)
+        character(*), intent(in) :: host, method, resource, content, headers
+        integer, intent(in) :: port, ms
+        type(http_response_t), intent(out) :: reply
+        type(http_url_t) :: u
+        character(len=:), allocatable :: request
+        u%scheme = "http"
+        u%host = host
+        u%port = port
+        if (host(1:1) == "/") then
+            u%host = "localhost"
+            u%port = 80
+        end if
+        u%target = resource
+        call http_write_request(request, method, u, content, "application/ipp", .false., headers)
+        call http_exchange(host, port, request, reply, ms)
+    end subroutine exchange
 
-        status = 0
-        error = ""
-        chunked = .false.
-        k = 0
-        allocate(reply(0))
-        fd = net_open(host // c_null_char, int(port, c_int), int(timeout_ms, c_int))
-        if (fd < 0) then
-            error = "cannot connect to " // host
-            if (host(1:1) /= "/") error = error // ":" // itoa(port)
-            return
-        end if
-        hosthdr = "localhost"
-        if (host(1:1) /= "/") then
-            hosthdr = host
-            if (index(host, ":") > 0) hosthdr = "[" // host // "]"
-            if (port /= 80 .or. method /= "GET") hosthdr = hosthdr // ":" // itoa(port)
-        end if
-        head = method // " " // resource // " HTTP/1.1" // crlf // "Host: " // hosthdr // crlf
-        if (method == "POST") head = head // "Content-Type: application/ipp" // crlf // &
-            "Content-Length: " // itoa(size(body) + size(document)) // crlf
-        head = head // extra // "Connection: close" // crlf // crlf
-        allocate(chead(len(head)))
-        do i = 1, len(head)
-            chead(i) = head(i:i)
-        end do
-        if (net_send(fd, c_loc(chead), int(len(head), c_long), int(timeout_ms, c_int)) /= 0) &
-            goto 9
-        if (size(body) > 0) then
-            if (net_send(fd, c_loc(body), int(size(body), c_long), int(timeout_ms, c_int)) /= 0) &
-                goto 9
-        end if
-        if (size(document) > 0) then
-            if (net_send(fd, c_loc(document), int(size(document), c_long), &
-                int(timeout_ms, c_int)) /= 0) goto 9
-        end if
-        ! Read until the reply is complete by its length or its last chunk, or
-        ! until the peer closes: not every printer honours Connection: close.
-        allocate(got(65536))
-        n = 0
-        hend = 0
-        need = -1
-        do
-            if (n + 65536 > size(got)) then
-                allocate(grown(2 * size(got)))
-                grown(1:n) = got(1:n)
-                call move_alloc(grown, got)
-            end if
-            k = net_recv(fd, c_loc(got(n + 1)), 65536_c_long, int(timeout_ms, c_int))
-            if (k <= 0) exit
-            n = n + int(k)
-            if (complete()) exit
-        end do
-        call net_close(fd)
-        if (k < 0 .and. .not. complete()) then
-            error = "the connection to " // host // " failed"
-            return
-        end if
-        if (hend == 0 .or. status == 0) then
-            error = "malformed HTTP response"
-            return
-        end if
-        if (chunked) then
-            call dechunk(got(hend + 4:n), reply)
-        else
-            reply = got(hend + 4:n)
-            if (need >= 0) reply = got(hend + 4:min(n, hend + 3 + need))
-        end if
-        return
-        9       call net_close(fd)
-        error = "the connection to " // host // " failed"
-    contains
-        logical function complete()
-            !! Whether got(1:n) holds the whole reply; finds the header end, the
-            !! status and the body length on the way (skipping 100 Continue).
-            integer :: i, j, ios
-            character(len=:), allocatable :: headers
-            complete = .false.
-            do while (hend == 0)
-                do i = 1, n - 3
-                    if (all(got(i:i + 3) == int([13, 10, 13, 10], int8))) then
-                        hend = i
-                        exit
-                    end if
-                end do
-                if (hend == 0) return
-                allocate(character(len=hend - 1) :: headers)
-                do i = 1, hend - 1
-                    headers(i:i) = achar(iand(int(got(i)), 255))
-                end do
-                if (index(headers, "HTTP/1.") /= 1 .or. len(headers) < 12) return
-                read (headers(10:12), *, iostat=ios) status
-                if (ios /= 0) status = 0
-                if (status == 100) then
-                    got(1:n - hend - 3) = got(hend + 4:n)
-                    n = n - hend - 3
-                    hend = 0
-                    status = 0
-                    deallocate(headers)
-                    cycle
-                end if
-                headers = lower(headers)
-                chunked = index(headers, "transfer-encoding: chunked") > 0
-                i = index(headers, "content-length:")
-                if (i > 0) then
-                    j = index(headers(i:), achar(13))
-                    if (j == 0) j = len(headers) - i + 2
-                    read (headers(i + 15:i + j - 2), *, iostat=ios) need
-                    if (ios /= 0) need = -1
-                end if
-            end do
-            if (chunked) then
-                complete = n - hend - 3 >= 5
-                if (complete) complete = all(got(n - 4:n) == int([48, 13, 10, 13, 10], int8))
-            else if (need >= 0) then
-                complete = n - hend - 3 >= need
-            end if
-        end function complete
-    end subroutine http_exchange
-
-    subroutine dechunk(raw, out)
-        integer(int8), intent(in) :: raw(:)
-        integer(int8), allocatable, intent(out) :: out(:)
-        integer :: p, e, size_, i, d, n
-        allocate(out(size(raw)))
-        n = 0
-        p = 1
-        do while (p <= size(raw))
-            e = p
-            do while (e < size(raw))
-                if (raw(e) == 13_int8 .and. raw(e + 1) == 10_int8) exit
-                e = e + 1
-            end do
-            size_ = 0
-            do i = p, e - 1
-                d = index("0123456789abcdef", achar(ior(iand(int(raw(i)), 255), 32))) - 1
-                if (d < 0) exit
-                size_ = 16 * size_ + d
-            end do
-            if (size_ == 0) exit
-            p = e + 2
-            if (p + size_ - 1 > size(raw)) exit
-            out(n + 1:n + size_) = raw(p:p + size_ - 1)
-            n = n + size_
-            p = p + size_ + 2
-        end do
-        out = out(1:n)
-    end subroutine dechunk
-
-    pure function lower(s) result(t)
-        character(*), intent(in) :: s
-        character(len=len(s)) :: t
+    subroutine put_bytes(bytes, text)
+        integer(int8), intent(in) :: bytes(:)
+        character(*), intent(out) :: text
         integer :: k
-        t = s
-        do k = 1, len(s)
-            if (s(k:k) >= "A" .and. s(k:k) <= "Z") t(k:k) = achar(iachar(s(k:k)) + 32)
+        do k = 1, size(bytes)
+            text(k:k) = achar(iand(int(bytes(k)), 255))
         end do
-    end function lower
+    end subroutine put_bytes
 
     pure function itoa(i) result(s)
         integer, intent(in) :: i
