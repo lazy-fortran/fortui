@@ -22,7 +22,8 @@ module fortui_shell
     implicit none
     private
 
-    public :: ui_instance_claim, ui_instance_pop, ui_instance_waker, ui_install_desktop_entry, &
+    public :: ui_instance_claim, ui_instance_send, ui_instance_listen, ui_instance_pop, &
+        ui_instance_waker, ui_install_desktop_entry, &
         ui_executable_path
 
     abstract interface
@@ -67,33 +68,40 @@ contains
             message = message // whole // achar(10)
         end do
         if (len(message) > 0) then
-            if (hand_over()) then
-                primary = .false.
-                return
-            end if
+            primary = .not. ui_instance_send(where, message)
+            if (.not. primary) return
         end if
-        call network_listen_local(listener, where, status)
-        if (status%ok()) then
-            arrived = ""
-            call background_start(background, attend, c_null_ptr)
-        else if (len(message) > 0) then
-            ! another start was faster
-            primary = .not. hand_over()
-        end if
-
-    contains
-
-        logical function hand_over()
-            type(connection_t) :: connection
-            type(status_t) :: ignored
-            hand_over = .false.
-            call network_connect_local(connection, where, status, PATIENCE)
-            if (.not. status%ok()) return
-            call network_send(connection, message, status, PATIENCE)
-            hand_over = status%ok()
-            call network_close(connection, ignored)
-        end function hand_over
+        if (ui_instance_listen(where) .or. len(message) == 0) return
+        ! another start may have been faster
+        primary = .not. ui_instance_send(where, message)
     end function ui_instance_claim
+
+    logical function ui_instance_send(socket, lines)
+        !! Hands `lines`, each ended by a line feed, to the instance that
+        !! listens at `socket`. False when none does.
+        character(*), intent(in) :: socket, lines
+        type(connection_t) :: connection
+        type(status_t) :: status, ignored
+        call network_connect_local(connection, socket, status, PATIENCE)
+        if (status%ok()) call network_send(connection, lines, status, PATIENCE)
+        ui_instance_send = status%ok()
+        call network_close(connection, ignored)
+    end function ui_instance_send
+
+    logical function ui_instance_listen(socket)
+        !! From now on `ui_instance_pop` gives the lines sent to `socket`, a
+        !! file name of at most 103 bytes. False when another instance listens
+        !! there or this one already does somewhere.
+        character(*), intent(in) :: socket
+        type(status_t) :: status
+        ui_instance_listen = .false.
+        if (allocated(arrived)) return
+        call network_listen_local(listener, socket, status)
+        if (.not. status%ok()) return
+        arrived = ""
+        call background_start(background, attend, c_null_ptr)
+        ui_instance_listen = .true.
+    end function ui_instance_listen
 
     recursive subroutine attend(context)
         !! Takes the lists of later starts for as long as the program runs.
@@ -125,7 +133,7 @@ contains
     end subroutine attend
 
     function ui_instance_pop() result(path)
-        !! The next file a later start handed over, else "".
+        !! The next file or line a later start handed over, else "".
         character(len=:), allocatable :: path
         integer :: n
         path = ""

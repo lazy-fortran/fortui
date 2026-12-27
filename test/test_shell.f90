@@ -3,8 +3,8 @@ program test_shell
     !! hands them over (made absolute) and is told to end, a start without
     !! files goes on beside it. The desktop entry lists the program for its
     !! documents.
-    use fortui_shell, only: ui_instance_claim, ui_instance_pop, ui_install_desktop_entry, &
-        ui_executable_path
+    use fortui_shell, only: ui_instance_claim, ui_instance_listen, ui_instance_send, &
+        ui_instance_pop, ui_install_desktop_entry, ui_executable_path
     use fortstd_status, only: status_t
     use fortstd_system, only: file_remove, folder_create_temporary, folder_remove_tree, name_resolve
     implicit none
@@ -38,6 +38,12 @@ program test_shell
     got = wait_pop()
     call check(got == dir // "/gone.docx", 'a missing file is handed over as given')
     call check(ui_instance_claim("app", none, socket=sock), 'a start without files goes on beside it')
+
+    call check(.not. ui_instance_listen(sock), 'nobody else can listen there')
+    call check(ui_instance_send(sock, "new" // achar(10)), 'any line can be sent')
+    got = wait_pop()
+    call check(got == "new", 'and arrives: ' // got)
+    call check(.not. ui_instance_send(sock // "2", "new" // achar(10)), 'nobody listens elsewhere')
 
     exe = ui_executable_path()
     call check(len(exe) > 0 .and. index(exe, "test_shell") > 0, 'the program knows its file')
