@@ -232,15 +232,15 @@ explicit colour, so the look does not depend on the terminal's own palette.
 
 ## Terminal emulator
 
-With `-DENABLE_TERM=1` (link `-lutil -lpthread`) the `terminal` widget runs a
-program on a pseudo-terminal and shows its screen. The terminal engine
-(`fortui_vt`) is Fortran: an xterm-compatible parser and a screen whose
-scrollback is a ring of lines, so scrolling copies no cells, with colours
-resolved when text is written; a reader thread drains the program's output into
-a ring buffer so the program never waits for drawing. It parses about 330 MB/s
-of coloured text on one core. Images are decoded in Fortran too (kitty graphics
-with raw, zlib and PNG data, and sixel). It draws the same character cells on every host: glyph by
-glyph on the desktop and one terminal cell per cell inside another terminal.
+The `terminal` widget runs a program in a terminal of its own and shows its
+screen, on Linux, macOS and Windows. The terminal engine (`fortui_vt`) is an
+xterm-compatible parser and a screen whose scrollback is a ring of lines, so
+scrolling copies no cells, with colours resolved when text is written. A thread
+takes the program's output, so the program never waits for drawing. The engine
+parses about 330 MB/s of coloured text on one core and decodes images (kitty
+graphics with raw, zlib and PNG data, and sixel). It draws the same character
+cells on every host: glyph by glyph on the desktop and one terminal cell per
+cell inside another terminal.
 
 ```fortran
 use fortui_term, only: term_t           ! native hosts only, not in `use fortui`
@@ -258,12 +258,6 @@ attributes query with sixel support, so tmux passes images through.
 `canvas_cells` draws such a grid of cells for any application.
 [fortterm](https://github.com/lazy-fortran/fortterm) is the terminal emulator
 built on it.
-
-```sh
-make build-term
-make test-term    # real programs on a pseudo-terminal: text, colours, images,
-                  # scrollback, keys and the widget on the headless host
-```
 
 ## Images and printing
 
@@ -298,10 +292,9 @@ dependency only when their build flag is given.
 
 | Part | Needs | Licence |
 |---|---|---|
-| Core, headless, terminal | a Fortran 2008 compiler and a C compiler for the POSIX terminal and socket helpers in `src/c` | MIT |
+| Core, headless, terminal | a Fortran 2008 compiler and a C compiler for the socket helpers in `src/c` | MIT |
 | Desktop | at run time: an X server with libxcb, a Vulkan 1.3 driver; on macOS the Vulkan loader and MoltenVK (Homebrew `vulkan-loader`, `molten-vk`), else the CPU | MIT; Apache-2.0 |
 | Printing | a CUPS server or an IPP printer on the network | (none linked) |
-| Terminal emulator (`-DENABLE_TERM=1`) | a POSIX pseudo-terminal (`forkpty`) and threads | (system) |
 | Browser | LFortran, emscripten | BSD-3-Clause; MIT/NCSA |
 
 Theme fonts are used from the system at run time, never shipped or linked:

@@ -447,8 +447,8 @@ bounded work for a large collection, and no unsupported performance claims.
       Vision), checked against screenshots.
 - [ ] Action bar with pull-down menus and pop-up windows with shadows (needs a
       menu widget on every host).
-- [x] Terminal emulator (`-DENABLE_TERM=1`): Fortran engine (fortui_vt, ring of
-      lines, reader thread with ring buffer), pseudo-terminal,
+- [x] Terminal emulator: Fortran engine (fortui_vt, ring of
+      lines), programs in new terminals on Linux, macOS and Windows,
       kitty graphics and sixel decoded in Fortran (inflate, PNG, sixel), images
       anchored to cells through scrolling and erasing, scrollback, selection and
       clipboard, mouse reports; `terminal` widget and `canvas_cells`; function
@@ -456,7 +456,7 @@ bounded work for a large collection, and no unsupported performance claims.
 - [ ] Terminal: kitty Unicode placeholders (images through tmux without
       sixel), bold and italic faces, the cell grid in the browser (the web host
       ignores cell layers today), images and braille for cell layers on the
-      terminal host, a waker for the terminal host (it polls at 60 Hz).
+      terminal host.
 - [ ] Platform-specific menus, services, text, and accessibility evidence per host.
 - [x] Printing service over IPP in Fortran (`fortui_print`, `fortui_ipp`; no
       libcups since 2026-11-15): printers,
@@ -525,7 +525,7 @@ bounded work for a large collection, and no unsupported performance claims.
       results are `integer(c_int)` functions and checked; `tb_attr_width` must
       report the 16-bit `uintattr_t` matching the Fortran binding.
 - [x] termbox2 replaced by FortUI's own terminal layer (`fortui_tb`, 2026-11-15):
-      raw mode and resize signal in `src/c/fortui_tty.c`, the cell grid sent
+      raw mode and the size from fortstd (`fortui_tty`), the cell grid sent
       as differences, keys and SGR/X10 mouse decoded in Fortran. `test_tb`
       checks output and input against FortUI's terminal emulator (`fortui_vt`);
       the scripted `tui_demo` session in tmux gives the same screens as the

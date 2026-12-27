@@ -876,7 +876,10 @@ contains
             return
         end if
         if (vt%private /= " ") return
-        if (vt%inter == " " .and. f /= "q") vt%wrap_next = .false.
+        ! Colours, modes and questions leave the cursor alone, and so the
+        ! deferred wrap: the Windows console changes colour between two lines
+        ! that it does not separate otherwise.
+        if (vt%inter == " " .and. index("mhlnctq", f) == 0) vt%wrap_next = .false.
         select case (f)
         case ("@")
             call insert_cells(vt, p(vt, 1, 1))

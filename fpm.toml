@@ -29,7 +29,7 @@ fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "b6d697a2
 fortfont = { git = "https://github.com/lazy-fortran/fortfont.git", rev = "20b69ba6701ea6f9039770fa342db70b02e26cd4" }
 fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "a3680f86477d099a279a016dbbad79db77c98ede" }
 fortgfx = { git = "https://github.com/lazy-fortran/fortgfx.git", rev = "f4f8ba5f7686375547327292c5ff25f9228ae724" }
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "22083b07080f76f6e5799c140a67d3f323c1af1e" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "fc3b0300154a9578c0a0469ee87b922649a658ba" }
 
 [features]
 platform.macos.preprocess.cpp.macros = ["__APPLE__"]

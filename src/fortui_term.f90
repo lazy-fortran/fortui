@@ -2,18 +2,18 @@ module fortui_term
     !! Terminal emulator: a program on a pseudo-terminal, its screen kept by
     !! the Fortran engine fortui_vt, with scrollback, the window title, and
     !! images from the kitty graphics protocol and from sixel strings anchored
-    !! to the cells they cover. A reader thread drains the program's output
-    !! into a ring buffer, so the program never waits while the host draws.
-    !! Built with -DENABLE_TERM=1 (POSIX pseudo-terminals); without it
-    !! term_open reports that terminals are unavailable.
-    use iso_c_binding
+    !! to the cells they cover. The program runs in fortui_pty.
+    use iso_c_binding, only: c_funptr
     use iso_fortran_env, only: int8, int32, int64
+    use fortstd_status, only: status_t
+    use fortstd_terminal, only: terminal_size_t
     use fortui_error, only: report_error
     use fortui_input, only: key_press_t, KEY_NONE, KEY_ENTER, KEY_ESCAPE, KEY_TAB, &
         KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, &
         KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_PAGE_UP, KEY_PAGE_DOWN, KEY_SPACE, KEY_INSERT, &
         KEY_F1, KEY_F12, MOD_CTRL, MOD_ALT, MOD_SHIFT
     use fortui_inflate, only: zlib_decompress, png_decode, base64_decode
+    use fortui_pty, only: pty_t, pty_available, pty_start, pty_end, pty_take, pty_write, pty_resize
     use fortui_sixel, only: sixel_decode
     use fortui_vt, only: vt_t, vt_open, vt_resize, vt_feed, vt_line, vt_key, vt_paste, &
         vt_mouse, vt_take_output, vt_set_colors, VT_EV_NONE, VT_EV_OSC, VT_EV_DCS, VT_EV_APC
@@ -46,8 +46,7 @@ module fortui_term
 
     type :: term_t
         type(vt_t) :: vt
-        type(c_ptr) :: watch = c_null_ptr
-        integer :: fd = -1, pid = -1
+        type(pty_t) :: program
         integer :: rows = 24, cols = 80, cell_px_w = 8, cell_px_h = 16
         logical :: alive = .false.
         integer :: exit_status = -1
@@ -84,7 +83,9 @@ module fortui_term
         character(len=:), allocatable :: chunk_keys, chunk_data
         logical :: chunking = .false.
         logical :: dirty = .true.
-        character(kind=c_char, len=:), allocatable :: buf
+        ! Output taken from the program, shown up to `used`.
+        character(len=:), allocatable :: buf
+        integer :: filled = 0, used = 0
         ! Text a program put on the clipboard (OSC 52; "c" clipboard, "p"
         ! primary) for the host to hand to the desktop.
         character(len=:), allocatable :: clipboard_out
@@ -94,99 +95,28 @@ module fortui_term
         integer(int64) :: sync_since = 0
     end type term_t
 
-#ifdef ENABLE_TERM
-    interface
-        integer(c_int) function fortui_pty_spawn(args, nargs, cwd, rows, cols, xpix, ypix, &
-                pid) bind(C, name="fortui_pty_spawn")
-            import :: c_int, c_char
-            character(kind=c_char), intent(in) :: args(*), cwd(*)
-            integer(c_int), value :: nargs, rows, cols, xpix, ypix
-            integer(c_int), intent(out) :: pid
-        end function
-        integer(c_int) function fortui_pty_resize(fd, rows, cols, xpix, ypix) &
-                bind(C, name="fortui_pty_resize")
-            import :: c_int
-            integer(c_int), value :: fd, rows, cols, xpix, ypix
-        end function
-        integer(c_int) function fortui_pty_exited(pid) bind(C, name="fortui_pty_exited")
-            import :: c_int
-            integer(c_int), value :: pid
-        end function
-        type(c_ptr) function fortui_pty_watch(fd, wake) bind(C, name="fortui_pty_watch")
-            import :: c_ptr, c_int, c_funptr
-            integer(c_int), value :: fd
-            type(c_funptr), value :: wake
-        end function
-        integer(c_long) function fortui_pty_take(w, dst, max) bind(C, name="fortui_pty_take")
-            import :: c_ptr, c_long, c_char
-            type(c_ptr), value :: w
-            character(kind=c_char), intent(out) :: dst(*)
-            integer(c_long), value :: max
-        end function
-        subroutine fortui_pty_rearm(w) bind(C, name="fortui_pty_rearm")
-            import :: c_ptr
-            type(c_ptr), value :: w
-        end subroutine
-        subroutine fortui_pty_unwatch(w) bind(C, name="fortui_pty_unwatch")
-            import :: c_ptr
-            type(c_ptr), value :: w
-        end subroutine
-        integer(c_long) function c_read(fd, buf, n) bind(C, name="read")
-            import :: c_int, c_long, c_size_t, c_char
-            integer(c_int), value :: fd
-            character(kind=c_char), intent(out) :: buf(*)
-            integer(c_size_t), value :: n
-        end function
-        integer(c_long) function c_write(fd, buf, n) bind(C, name="write")
-            import :: c_int, c_long, c_size_t, c_ptr
-            integer(c_int), value :: fd
-            type(c_ptr), value :: buf
-            integer(c_size_t), value :: n
-        end function
-        integer(c_int) function c_close(fd) bind(C, name="close")
-            import :: c_int
-            integer(c_int), value :: fd
-        end function
-        integer(c_int) function c_poll(fds, n, timeout) bind(C, name="poll")
-            import :: c_int, c_long
-            integer(c_int), intent(inout) :: fds(2)
-            integer(c_long), value :: n
-            integer(c_int), value :: timeout
-        end function
-        integer(c_int) function c_kill(pid, sig) bind(C, name="kill")
-            import :: c_int
-            integer(c_int), value :: pid, sig
-        end function
-    end interface
-#endif
-
 contains
 
     logical function term_available()
-        !! Whether this build has the terminal emulator.
-#ifdef ENABLE_TERM
-        term_available = .true.
-#else
-        term_available = .false.
-#endif
+        !! Whether the system has terminals for programs.
+        term_available = pty_available()
     end function term_available
 
     subroutine term_open(t, rows, cols, cell_px_w, cell_px_h, command, cwd, wake, ok)
         !! Start `command` (default: the user's shell) on a terminal of rows x
         !! cols cells, each cell_px_w x cell_px_h pixels (for programs that size
-        !! images). With `wake` a reader thread takes the program's output and
-        !! calls it (from that thread) when output arrives, so that a host
-        !! sleeping in its event loop wakes; without it term_pump reads.
+        !! images). `wake` is called from another thread when output arrives, so
+        !! that a host sleeping in its event loop wakes.
         type(term_t), intent(inout), target :: t
         integer, intent(in) :: rows, cols, cell_px_w, cell_px_h
         character(*), intent(in), optional :: command(:), cwd
         type(c_funptr), intent(in), optional :: wake
         logical, intent(out) :: ok
-#ifdef ENABLE_TERM
-        character(len=:), allocatable :: args, dir
-        character(len=512) :: shell
-        integer :: n, st, k
-        integer(c_int) :: pid
+        character(len=:), allocatable :: dir
+        character(len=512) :: shell(1)
+        type(status_t) :: status
+        integer :: st
+        logical :: has_command
 
         ok = .false.
         call term_close(t)
@@ -194,19 +124,15 @@ contains
         t%cols = max(1, cols)
         t%cell_px_w = max(1, cell_px_w)
         t%cell_px_h = max(1, cell_px_h)
-        n = 0
-        if (present(command)) n = size(command)
-        if (n > 0) then
-            args = ""
-            do k = 1, n
-                args = args // trim(command(k)) // c_null_char
-            end do
-        else
-            call get_environment_variable("SHELL", shell, status=st)
-            if (st /= 0 .or. len_trim(shell) == 0) shell = "/bin/sh"
-            args = trim(shell) // c_null_char
-            n = 1
-        end if
+        has_command = present(command)
+        if (has_command) has_command = size(command) > 0
+#ifdef _WIN32
+        call get_environment_variable("COMSPEC", shell(1), status=st)
+        if (st /= 0 .or. len_trim(shell(1)) == 0) shell = "cmd.exe"
+#else
+        call get_environment_variable("SHELL", shell(1), status=st)
+        if (st /= 0 .or. len_trim(shell(1)) == 0) shell = "/bin/sh"
+#endif
         dir = ""
         if (present(cwd)) dir = cwd
         t%vt%bold_bright = t%bold_bright
@@ -233,48 +159,33 @@ contains
         t%motion = ""
         t%chunk_keys = ""
         t%chunk_data = ""
-        if (.not. allocated(t%buf)) allocate(character(kind=c_char, len=262144) :: t%buf)
+        t%filled = 0
+        t%used = 0
         call snapshot(t)
-        t%fd = fortui_pty_spawn(args, int(n, c_int), dir // c_null_char, int(t%rows, c_int), &
-            int(t%cols, c_int), int(t%cols * t%cell_px_w, c_int), &
-            int(t%rows * t%cell_px_h, c_int), pid)
-        if (t%fd < 0) then
-            call report_error("fortui_term", "term_open", "cannot start '" // &
-                args(1:index(args, c_null_char) - 1) // "'")
+        if (has_command) then
+            call pty_start(t%program, command, size_of(t), dir, status, wake)
+        else
+            call pty_start(t%program, shell, size_of(t), dir, status, wake)
+        end if
+        if (.not. status%ok()) then
+            call report_error("fortui_term", "term_open", status%message)
             return
         end if
-        t%pid = pid
         t%alive = .true.
         t%exit_status = -1
-        if (present(wake)) then
-            if (c_associated(wake)) t%watch = fortui_pty_watch(int(t%fd, c_int), wake)
-        end if
         ok = .true.
-#else
-        ok = .false.
-        if (present(command) .or. present(cwd) .or. present(wake)) continue
-        t%rows = rows
-        t%cols = cols
-        t%cell_px_w = cell_px_w
-        t%cell_px_h = cell_px_h
-        call report_error("fortui_term", "term_open", &
-            "built without the terminal emulator (-DENABLE_TERM=1)")
-#endif
     end subroutine term_open
 
+    pure type(terminal_size_t) function size_of(t)
+        type(term_t), intent(in) :: t
+        size_of = terminal_size_t(columns=t%cols, rows=t%rows, width=t%cols * t%cell_px_w, &
+            height=t%rows * t%cell_px_h)
+    end function size_of
+
     subroutine term_close(t)
-        !! End the program (SIGHUP, as when a terminal window closes).
+        !! End the program, as when a terminal window closes.
         type(term_t), intent(inout) :: t
-#ifdef ENABLE_TERM
-        integer :: st
-        if (c_associated(t%watch)) call fortui_pty_unwatch(t%watch)
-        t%watch = c_null_ptr
-        if (t%pid > 0 .and. t%alive) st = c_kill(int(t%pid, c_int), 1_c_int)
-        if (t%fd >= 0) st = c_close(int(t%fd, c_int))
-        if (t%pid > 0 .and. t%exit_status < 0) st = fortui_pty_exited(int(t%pid, c_int))
-#endif
-        t%fd = -1
-        t%pid = -1
+        call pty_end(t%program)
         t%alive = .false.
         t%nplaces = 0
     end subroutine term_close
@@ -305,42 +216,35 @@ contains
         type(term_t), intent(inout), target :: t
         real, intent(in), optional :: budget_ms
         logical, intent(out), optional :: more
-#ifdef ENABLE_TERM
-        integer(c_int) :: fds(2)
-        integer(c_long) :: got
+        integer, parameter :: PART = 262144
         integer(int64) :: t0, now, rate
         real :: budget
-        integer :: st
-        logical :: waiting
+        integer :: n, code
+        logical :: waiting, has_ended
 
         changed = .false.
         waiting = .false.
         if (present(more)) more = .false.
-        if (t%fd < 0 .and. .not. c_associated(t%watch)) return
+        if (.not. t%program%is_open()) return
         budget = 25.0
         if (present(budget_ms)) budget = budget_ms
         call system_clock(t0, rate)
         do while (t%alive)
-            if (c_associated(t%watch)) then
-                got = fortui_pty_take(t%watch, t%buf, int(len(t%buf), c_long))
-                if (got == 0) then
-                    call fortui_pty_rearm(t%watch)
-                    got = fortui_pty_take(t%watch, t%buf, int(len(t%buf), c_long))
-                    if (got == 0) exit
+            if (t%used == t%filled) then
+                call pty_take(t%program, t%buf, t%filled, has_ended, code)
+                t%used = 0
+                if (t%filled == 0) then
+                    if (has_ended) then
+                        t%alive = .false.
+                        t%exit_status = code
+                        changed = .true.
+                    end if
+                    exit
                 end if
-            else
-                fds(1) = int(t%fd, c_int)
-                fds(2) = 1_c_int ! POLLIN in the low half of the events/revents pair
-                if (c_poll(fds, 1_c_long, 0_c_int) <= 0) exit
-                got = c_read(int(t%fd, c_int), t%buf, int(len(t%buf), c_size_t))
-                if (got == 0) got = -1
             end if
-            if (got < 0) then
-                ! The program and everything it started have ended.
-                t%alive = .false.
-                exit
-            end if
-            call feed(t, t%buf(1:int(got)))
+            n = min(PART, t%filled - t%used)
+            call feed(t, t%buf(t%used + 1:t%used + n))
+            t%used = t%used + n
             changed = .true.
             call system_clock(now)
             if (real(now - t0) * 1000.0 / real(rate) > budget) then
@@ -348,11 +252,6 @@ contains
                 exit
             end if
         end do
-        if (.not. t%alive .and. t%pid > 0 .and. t%exit_status < 0) then
-            st = fortui_pty_exited(int(t%pid, c_int))
-            if (st >= 0) t%exit_status = st
-            changed = .true.
-        end if
         ! During synchronized output the last complete frame stays (at most
         ! 150 ms, as other terminals do, in case the end never comes).
         if (t%vt%sync) then
@@ -371,11 +270,6 @@ contains
             t%dirty = .false.
         end if
         if (present(more)) more = waiting
-#else
-        changed = .false.
-        if (present(budget_ms) .and. present(more)) more = .false.
-        if (t%alive) continue
-#endif
     end function term_pump
 
     subroutine term_row(t, row, cp, fg, bg, attr)
@@ -471,20 +365,14 @@ contains
     subroutine term_write(t, bytes)
         !! Bytes to the program as if typed.
         type(term_t), intent(inout) :: t
-        character(*), intent(in), target :: bytes
-#ifdef ENABLE_TERM
-        call write_all(t%fd, bytes)
-#else
-        if (len(bytes) > 0 .or. t%alive) continue
-#endif
+        character(*), intent(in) :: bytes
+        call pty_write(t%program, bytes)
     end subroutine term_write
 
     subroutine term_resize(t, rows, cols, cell_px_w, cell_px_h)
         !! New size in cells (and pixels per cell); the program gets SIGWINCH.
         type(term_t), intent(inout) :: t
         integer, intent(in) :: rows, cols, cell_px_w, cell_px_h
-#ifdef ENABLE_TERM
-        integer :: st, before
         if (rows == t%rows .and. cols == t%cols .and. cell_px_w == t%cell_px_w .and. &
             cell_px_h == t%cell_px_h) return
         t%cell_px_w = max(1, cell_px_w)
@@ -494,22 +382,12 @@ contains
         if (rows /= t%rows .or. cols /= t%cols) then
             t%rows = max(1, rows)
             t%cols = max(1, cols)
-            before = t%vt%scrolled
             if (allocated(t%vt%cp)) call vt_resize(t%vt, t%rows, t%cols)
             call follow_scroll(t)
             call snapshot(t)
         end if
-        if (t%fd >= 0) st = fortui_pty_resize(int(t%fd, c_int), int(t%rows, c_int), &
-            int(t%cols, c_int), int(t%cols * t%cell_px_w, c_int), &
-            int(t%rows * t%cell_px_h, c_int))
+        call pty_resize(t%program, size_of(t))
         t%dirty = .true.
-        if (before < 0) continue
-#else
-        t%rows = rows
-        t%cols = cols
-        t%cell_px_w = cell_px_w
-        t%cell_px_h = cell_px_h
-#endif
     end subroutine term_resize
 
     ! --- screen ----------------------------------------------------------------
@@ -566,7 +444,6 @@ contains
 
     ! --- program output ---------------------------------------------------------
 
-#ifdef ENABLE_TERM
     subroutine feed(t, bytes)
         !! Program output through the engine; strings for the host (titles,
         !! colour queries, images) are handled in stream order.
@@ -664,7 +541,7 @@ contains
     subroutine t_reply(t, s)
         type(term_t), intent(inout) :: t
         character(*), intent(in) :: s
-        call write_all(t%fd, s)
+        call pty_write(t%program, s)
     end subroutine t_reply
 
     subroutine flush_output(t)
@@ -672,7 +549,7 @@ contains
         character(len=:), allocatable :: s
         if (t%vt%nout == 0) return
         call vt_take_output(t%vt, s)
-        call write_all(t%fd, s)
+        call pty_write(t%program, s)
     end subroutine flush_output
 
     subroutine erase_images(t, from_row)
@@ -703,21 +580,6 @@ contains
         end do
         call follow_scroll(t)
     end subroutine owed_motion
-
-    subroutine write_all(fd, bytes)
-        integer, intent(in) :: fd
-        character(*), intent(in), target :: bytes
-        integer(c_long) :: w
-        integer :: done
-        done = 0
-        if (fd < 0) return
-        do while (done < len(bytes))
-            w = c_write(int(fd, c_int), c_loc(bytes(done + 1:done + 1)), &
-                int(len(bytes) - done, c_size_t))
-            if (w <= 0) return
-            done = done + int(w)
-        end do
-    end subroutine write_all
 
     ! --- images --------------------------------------------------------------------
 
@@ -1039,7 +901,7 @@ contains
             if (id > 0) head = head // ","
             head = head // "I=" // itoa(number)
         end if
-        call write_all(t%fd, head // ";" // message // achar(27) // "\")
+        call pty_write(t%program, head // ";" // message // achar(27) // "\")
     end subroutine reply
 
     subroutine read_file(path, temporary, raw, n, ok)
@@ -1160,22 +1022,5 @@ contains
             cp = ior(ishft(cp, 6), iand(iachar(s(pos + k:pos + k)), 63))
         end do
     end subroutine decode_utf8
-#else
-    subroutine feed(t, bytes)
-        type(term_t), intent(inout) :: t
-        character(*), intent(in) :: bytes
-        if (len(bytes) > 0 .or. t%alive) continue
-    end subroutine feed
-
-    subroutine flush_output(t)
-        type(term_t), intent(inout) :: t
-        if (t%alive) continue
-    end subroutine flush_output
-
-    subroutine drop_old_places(t)
-        type(term_t), intent(inout) :: t
-        if (t%alive) continue
-    end subroutine drop_old_places
-#endif
 
 end module fortui_term

@@ -6,10 +6,13 @@ module fortui_tb
     !! The calls and constants are those of the termbox2 subset FortUI used
     !! before, so cells carry attributes as in termbox2 with 32-bit attributes:
     !! a colour in the low 24 bits (0 = the terminal's default, TB_HI_BLACK for
-    !! black) and style bits above. The device itself is in src/c/fortui_tty.c.
-    use iso_c_binding, only: c_int, c_long, c_char
+    !! black) and style bits above. The device itself is in fortui_tty.
+    use iso_c_binding, only: c_int
     use iso_fortran_env, only: int32
+    use fortstd_terminal, only: terminal_size_t
     use fortui_text, only: utf8_encode
+    use fortui_tty, only: tty_open, tty_close, tty_read, tty_write, tty_size, TTY_NOTHING, &
+        TTY_RESIZED, TTY_WOKEN, TTY_LOST
     use fortui_vt, only: char_width
     implicit none
     private
@@ -48,9 +51,6 @@ module fortui_tb
     integer, parameter :: COLOUR_BITS = int(z'FFFFFF')
     ! An escape sequence still incomplete after this long is taken as typed.
     integer, parameter :: ESC_WAIT_MS = 25
-    integer, parameter :: READ_CHUNK = 4096
-    !> fortui_tty_read: another thread called fortui_tty_wake.
-    integer(c_long), parameter :: TTY_WOKEN = -3
 
     type :: tb_event
         integer :: type = 0, mod = 0, key = 0, ch = 0
@@ -75,51 +75,24 @@ module fortui_tb
 
     type(tb_state_t), save :: tb
 
-    interface
-        integer(c_int) function fortui_tty_open() bind(C, name="fortui_tty_open")
-            import :: c_int
-        end function fortui_tty_open
-        integer(c_int) function fortui_tty_close() bind(C, name="fortui_tty_close")
-            import :: c_int
-        end function fortui_tty_close
-        integer(c_long) function fortui_tty_read(buf, cap, timeout_ms) &
-                bind(C, name="fortui_tty_read")
-            import :: c_long, c_int, c_char
-            character(kind=c_char), intent(out) :: buf(*)
-            integer(c_long), value :: cap
-            integer(c_int), value :: timeout_ms
-        end function fortui_tty_read
-        integer(c_int) function fortui_tty_write(buf, n) bind(C, name="fortui_tty_write")
-            import :: c_int, c_long, c_char
-            character(kind=c_char), intent(in) :: buf(*)
-            integer(c_long), value :: n
-        end function fortui_tty_write
-        integer(c_int) function fortui_tty_size(cols, rows, xpixel, ypixel) &
-                bind(C, name="fortui_tty_size")
-            import :: c_int
-            integer(c_int), intent(out) :: cols, rows, xpixel, ypixel
-        end function fortui_tty_size
-    end interface
-
 contains
 
     ! --- the device ----------------------------------------------------------------
 
     integer function tb_init() result(status)
         !! Raw mode, the alternate screen and application keypad, a cleared screen.
-        integer(c_int) :: cols, rows, xp, yp
+        type(terminal_size_t) :: size
         status = TB_ERR
         if (tb%active) return
-        if (fortui_tty_open() /= 0) return
-        if (fortui_tty_size(cols, rows, xp, yp) /= 0) then
-            status = fortui_tty_close()
-            status = TB_ERR
+        if (.not. tty_open()) return
+        if (.not. tty_size(size)) then
+            if (tty_close()) continue
             return
         end if
         tb%active = .true.
         tb%pending = ""
-        call tb_grid_resize(tb%back, int(cols), int(rows))
-        call tb_grid_resize(tb%front, int(cols), int(rows))
+        call tb_grid_resize(tb%back, size%columns, size%rows)
+        call tb_grid_resize(tb%front, size%columns, size%rows)
         call tb_grid_clear(tb%back, tb%clear_fg, tb%clear_bg)
         tb%front%ch = -1
         tb%clear_screen = .true.
@@ -137,7 +110,7 @@ contains
             ESC // "[?1l" // ESC // ">" // ESC // "[?1049l")
         status = TB_OK
         if (s /= TB_OK) status = TB_ERR
-        if (fortui_tty_close() /= 0) status = TB_ERR
+        if (.not. tty_close()) status = TB_ERR
         tb%active = .false.
     end function tb_shutdown
 
@@ -219,9 +192,8 @@ contains
         !! with an event, TB_ERR_NO_EVENT when none came.
         type(tb_event), intent(out) :: event
         integer(c_int), intent(in) :: timeout
-        character(kind=c_char) :: buf(READ_CHUNK)
-        integer(c_long) :: n
-        integer :: used, k
+        character(len=:), allocatable :: text
+        integer :: used, what
         logical :: partial
 
         status = TB_ERR
@@ -238,10 +210,9 @@ contains
                 cycle
             end if
             if (partial) then
-                n = fortui_tty_read(buf, int(READ_CHUNK, c_long), &
-                    int(min(ESC_WAIT_MS, merge(ESC_WAIT_MS, int(timeout), timeout < 0)), c_int))
-                if (n == TTY_WOKEN) cycle
-                if (n == 0) then
+                what = tty_read(text, min(ESC_WAIT_MS, merge(ESC_WAIT_MS, int(timeout), timeout < 0)))
+                if (what == TTY_WOKEN) cycle
+                if (what == TTY_NOTHING) then
                     call tb_decode(tb%pending, .true., event, used)
                     tb%pending = tb%pending(max(used, 1) + 1:)
                     if (event%type /= 0) then
@@ -251,47 +222,45 @@ contains
                     cycle
                 end if
             else
-                n = fortui_tty_read(buf, int(READ_CHUNK, c_long), timeout)
+                what = tty_read(text, int(timeout))
                 ! Woken from another thread: no event, the caller draws a frame.
-                if (n == 0 .or. n == TTY_WOKEN) then
+                if (what == TTY_NOTHING .or. what == TTY_WOKEN) then
                     status = TB_ERR_NO_EVENT
                     return
                 end if
             end if
-            if (n == -2) then
+            if (what == TTY_RESIZED) then
                 call resized(event)
                 status = TB_OK
                 return
             end if
-            if (n < 0) return
-            do k = 1, int(n)
-                tb%pending = tb%pending // buf(k)
-            end do
+            if (what == TTY_LOST) return
+            tb%pending = tb%pending // text
         end do
     end function tb_peek_event
 
     subroutine resized(event)
         type(tb_event), intent(out) :: event
-        integer(c_int) :: cols, rows, xp, yp
-        if (fortui_tty_size(cols, rows, xp, yp) /= 0) then
-            cols = int(tb%back%w, c_int)
-            rows = int(tb%back%h, c_int)
+        type(terminal_size_t) :: size
+        if (.not. tty_size(size)) then
+            size%columns = tb%back%w
+            size%rows = tb%back%h
         end if
-        call tb_grid_resize(tb%back, int(cols), int(rows))
-        call tb_grid_resize(tb%front, int(cols), int(rows))
+        call tb_grid_resize(tb%back, size%columns, size%rows)
+        call tb_grid_resize(tb%front, size%columns, size%rows)
         call tb_grid_clear(tb%back, tb%clear_fg, tb%clear_bg)
         tb%front%ch = -1
         tb%clear_screen = .true.
         event%type = TB_EVENT_RESIZE
-        event%w = int(cols)
-        event%h = int(rows)
+        event%w = size%columns
+        event%h = size%rows
     end subroutine resized
 
     integer function send(s) result(status)
         character(*), intent(in) :: s
         status = TB_OK
         if (len(s) == 0) return
-        if (fortui_tty_write(s, int(len(s), c_long)) /= 0) status = TB_ERR
+        if (.not. tty_write(s)) status = TB_ERR
     end function send
 
     ! --- the grid and its output ---------------------------------------------------

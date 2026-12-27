@@ -37,6 +37,11 @@ program test_vt
     call check(row(4) == "0123456789" .and. row(0) == "top" .and. vt%sb_count == 0, &
         "no wrap without a following character")
 
+    ! A new colour between two lines keeps the wrap (the Windows console
+    ! separates lines so).
+    call feed(E // "[2J" // E // "[H" // "0123456789" // E // "[31m" // "A" // E // "[m")
+    call check(row(0) == "0123456789" .and. row(1) == "A", "a colour keeps the deferred wrap")
+
     ! Scroll region: line feed at its bottom scrolls only the region.
     call feed(E // "[2J" // E // "[H" // "1" // achar(13) // achar(10) // "2" // achar(13) // &
         achar(10) // "3" // achar(13) // achar(10) // "4" // achar(13) // achar(10) // "5")

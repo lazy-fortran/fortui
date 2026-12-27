@@ -175,7 +175,7 @@ antialiasing in Fluent. Only Linux/X11 has executed evidence; Wayland, Windows
 (Win32 and Vulkan) and macOS (Cocoa and Metal) are planned in fortwin and fortgfx.
 
 Terminal canvas realization (`fortui_tui`, `fortui_raster`, `fortui_kitty`,
-`src/c/fortui_tty.c`): at init the backend asks the terminal in-band (kitty
+`fortui_tty`): at init the backend asks the terminal in-band (kitty
 graphics query, cell size `CSI 16 t`, SGR-pixel mouse `DECRQM 1016`, truecolor
 by `DECRQSS` and `XTGETTCAP RGB`, terminated by device attributes), so detection
 works over ssh where environment variables do not cross. `FORTUI_TUI_GRAPHICS`
