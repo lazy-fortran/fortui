@@ -31,7 +31,7 @@ module fortui_http
         character(:), allocatable :: pending
     end type sse_reader_t
 
-    public :: http_parse_url, http_request_text, http_reader_reset, http_feed, http_finish
+    public :: http_parse_url, http_write_request, http_reader_reset, http_feed, http_finish
     public :: sse_feed, sse_next
 
 contains
@@ -76,18 +76,23 @@ contains
         u%ok = len(u%host) > 0
     end function http_parse_url
 
-    function http_request_text(method, u, body, content_type, stream, headers) result(req)
+    subroutine http_write_request(req, method, u, body, content_type, stream, headers)
         !! The request: method and target, Host, the caller's header lines
-        !! (each ended by CR LF), then the body.
+        !! (each ended by CR LF), then the body. Not a function: gfortran keeps
+        !! the length of such a result in one place for all threads.
+        character(:), allocatable, intent(out) :: req
         character(*), intent(in) :: method, body, content_type
         type(http_url_t), intent(in) :: u
         logical, intent(in) :: stream
         character(*), intent(in), optional :: headers
-        character(:), allocatable :: req, host
+        character(:), allocatable :: host
+        character(len=12) :: number
         host = u%host
         if (index(host, ':') > 0) host = '[' // host // ']'
-        if ((u%scheme == 'http' .and. u%port /= 80) .or. (u%scheme == 'https' .and. u%port /= 443)) &
-            host = host // ':' // itoa(u%port)
+        if ((u%scheme == 'http' .and. u%port /= 80) .or. (u%scheme == 'https' .and. u%port /= 443)) then
+            write (number, '(i0)') u%port
+            host = host // ':' // trim(number)
+        end if
         req = method // ' ' // u%target // ' HTTP/1.1' // CRLF // 'Host: ' // host // CRLF // &
             'Connection: close' // CRLF
         if (stream) then
@@ -96,8 +101,9 @@ contains
             req = req // 'Accept: */*' // CRLF
         end if
         if (method /= 'GET' .and. method /= 'HEAD') then
+            write (number, '(i0)') len(body)
             req = req // 'Content-Type: ' // content_type // CRLF // 'Content-Length: ' // &
-                itoa(len(body)) // CRLF
+                trim(number) // CRLF
         end if
         if (present(headers)) then
             if (len(headers) > 0) then
@@ -110,7 +116,7 @@ contains
             end if
         end if
         req = req // CRLF // body
-    end function http_request_text
+    end subroutine http_write_request
 
     subroutine http_reader_reset(r)
         type(http_reader_t), intent(out) :: r
@@ -120,7 +126,7 @@ contains
         r%content_type = ''
     end subroutine http_reader_reset
 
-    subroutine http_feed(r, bytes)
+    recursive subroutine http_feed(r, bytes)
         !! Bytes as they arrive.
         type(http_reader_t), intent(inout) :: r
         character(*), intent(in) :: bytes
@@ -136,6 +142,12 @@ contains
             call read_head(r, r%pending(1:e + 1))
             r%pending = r%pending(e + 4:)
             if (r%failed) return
+            if (r%code / 100 == 1) then
+                ! "go on" comes before the answer
+                r%head_done = .false.
+                call http_feed(r, '')
+                return
+            end if
         end if
         if (.not. r%chunked) then
             r%body = r%body // r%pending
@@ -317,13 +329,5 @@ contains
             if (c >= 65 .and. c <= 90) t(i:i) = achar(c + 32)
         end do
     end function lower
-
-    function itoa(n) result(s)
-        integer, intent(in) :: n
-        character(:), allocatable :: s
-        character(len=12) :: b
-        write (b, '(i0)') n
-        s = trim(b)
-    end function itoa
 
 end module fortui_http

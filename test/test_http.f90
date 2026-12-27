@@ -25,11 +25,11 @@ program test_http
     call check(.not. u%ok, 'a foreign scheme is refused')
 
     u = http_parse_url('http://h:81/p')
-    req = http_request_text('POST', u, 'a=1', 'text/plain', .false.)
+    call http_write_request(req, 'POST', u, 'a=1', 'text/plain', .false.)
     call check(index(req, 'POST /p HTTP/1.1' // CRLF) == 1 .and. index(req, 'Host: h:81' // CRLF) > 0 .and. &
         index(req, 'Content-Length: 3' // CRLF) > 0 .and. req(len(req) - 6:) == CRLF // CRLF // 'a=1', &
         'request text')
-    req = http_request_text('POST', u, 'a=1', 'text/plain', .true., 'Authorization: Bearer x')
+    call http_write_request(req, 'POST', u, 'a=1', 'text/plain', .true., 'Authorization: Bearer x')
     call check(index(req, 'Authorization: Bearer x' // CRLF) > 0 .and. req(len(req) - 6:) == CRLF // CRLF // 'a=1', &
         'header lines before the body, each ended')
 

@@ -2,8 +2,11 @@ module fortui_http_client
     !! Blocking HTTP/1.1 requests for command-line tools and worker code that
     !! may wait: one connection per request, plain HTTP only (https fails
     !! without TLS). Bytes travel in character strings unchanged.
-    use iso_c_binding, only: c_int, c_long, c_char, c_null_char
-    use fortui_http, only: http_url_t, http_reader_t, http_parse_url, http_request_text, &
+    use, intrinsic :: iso_fortran_env, only: int64
+    use fortstd_network, only: connection_t, network_connect, network_connect_local, &
+        network_send, network_receive, network_close
+    use fortstd_status, only: status_t
+    use fortui_http, only: http_url_t, http_reader_t, http_parse_url, http_write_request, &
         http_reader_reset, http_feed, http_finish
     implicit none
     private
@@ -15,31 +18,7 @@ module fortui_http_client
         character(:), allocatable :: body, location, content_type, error
     end type http_response_t
 
-    public :: http_request
-
-    interface
-        integer(c_int) function net_open(host, port, timeout_ms) bind(C, name="fortui_net_open")
-            import :: c_int, c_char
-            character(kind=c_char), intent(in) :: host(*)
-            integer(c_int), value :: port, timeout_ms
-        end function net_open
-        integer(c_int) function net_send(fd, buf, n, timeout_ms) bind(C, name="fortui_net_send")
-            import :: c_int, c_long, c_char
-            integer(c_int), value :: fd, timeout_ms
-            character(kind=c_char), intent(in) :: buf(*)
-            integer(c_long), value :: n
-        end function net_send
-        integer(c_long) function net_recv(fd, buf, n, timeout_ms) bind(C, name="fortui_net_recv")
-            import :: c_int, c_long, c_char
-            integer(c_int), value :: fd, timeout_ms
-            character(kind=c_char), intent(out) :: buf(*)
-            integer(c_long), value :: n
-        end function net_recv
-        subroutine net_close(fd) bind(C, name="fortui_net_close")
-            import :: c_int
-            integer(c_int), value :: fd
-        end subroutine net_close
-    end interface
+    public :: http_request, http_exchange
 
 contains
 
@@ -52,18 +31,14 @@ contains
         character(*), intent(in), optional :: body, content_type, headers
         integer, intent(in), optional :: timeout_ms
         type(http_url_t) :: u
-        type(http_reader_t) :: r
-        character(:), allocatable :: req
-        character(len=65536) :: buf
-        integer(c_int) :: fd, ms
-        integer(c_long) :: k
+        character(:), allocatable :: content, kind, further, request
+        integer :: ms
 
         response%body = ''
         response%location = ''
         response%content_type = ''
-        response%error = ''
         ms = 30000
-        if (present(timeout_ms)) ms = int(timeout_ms, c_int)
+        if (present(timeout_ms)) ms = timeout_ms
         u = http_parse_url(url)
         if (.not. u%ok) then
             response%error = 'invalid URL ' // url
@@ -73,62 +48,73 @@ contains
             response%error = u%scheme // ' needs TLS, which this client lacks: ' // url
             return
         end if
-        if (present(body)) then
-            if (present(content_type)) then
-                req = http_request_text(method, u, body, content_type, .false., hdr())
-            else
-                req = http_request_text(method, u, body, 'application/octet-stream', .false., hdr())
-            end if
+        content = ''
+        if (present(body)) content = body
+        kind = 'application/octet-stream'
+        if (present(body) .and. present(content_type)) kind = content_type
+        further = ''
+        if (present(headers)) further = headers
+        call http_write_request(request, method, u, content, kind, .false., further)
+        call http_exchange(u%host, u%port, request, response, ms)
+    end subroutine http_request
+
+    subroutine http_exchange(host, port, request, response, timeout_ms)
+        !! Sends the finished `request` on a connection of its own and waits for
+        !! the answer. A host that starts with "/" is the file of a program on
+        !! this computer.
+        character(*), intent(in) :: host, request
+        integer, intent(in) :: port, timeout_ms
+        type(http_response_t), intent(out) :: response
+        type(http_reader_t) :: r
+        type(connection_t) :: connection
+        type(status_t) :: status, ignored
+        character(:), allocatable :: text
+        character(len=12) :: number
+        integer(int64) :: limit
+
+        response%body = ''
+        response%location = ''
+        response%content_type = ''
+        response%error = ''
+        limit = timeout_ms * 1000000_int64
+        if (index(host, '/') == 1) then
+            call network_connect_local(connection, host, status, limit)
+            if (.not. status%ok()) response%error = 'cannot connect to ' // host
         else
-            req = http_request_text(method, u, '', 'application/octet-stream', .false., hdr())
+            call network_connect(connection, host, port, status, limit)
+            write (number, '(i0)') port
+            if (.not. status%ok()) &
+                response%error = 'cannot connect to ' // host // ':' // trim(number)
         end if
-        fd = net_open(u%host // c_null_char, int(u%port, c_int), ms)
-        if (fd < 0) then
-            response%error = 'cannot connect to ' // u%host // ':' // itoa(u%port)
-            return
-        end if
-        if (net_send(fd, req, int(len(req), c_long), ms) /= 0) then
-            call net_close(fd)
-            response%error = 'sending to ' // u%host // ' failed'
-            return
-        end if
+        if (.not. status%ok()) return
         call http_reader_reset(r)
-        do
-            k = net_recv(fd, buf, int(len(buf), c_long), ms)
-            if (k < 0) then
-                call net_close(fd)
-                response%error = 'receiving from ' // u%host // ' failed or timed out'
-                return
-            end if
-            if (k == 0) then
-                call http_finish(r)
-                exit
-            end if
-            call http_feed(r, buf(1:k))
-            if (r%complete .or. r%failed) exit
-        end do
-        call net_close(fd)
-        if (r%failed .or. .not. r%complete) then
-            response%error = 'malformed HTTP answer from ' // u%host
+        call network_send(connection, request, status, limit)
+        if (.not. status%ok()) then
+            response%error = 'sending to ' // host // ' failed'
+        else
+            do while (.not. (r%complete .or. r%failed))
+                call network_receive(connection, text, status, limit)
+                if (.not. status%ok()) then
+                    response%error = 'receiving from ' // host // ' failed or timed out'
+                    exit
+                end if
+                if (len(text) > 0) then
+                    call http_feed(r, text)
+                else
+                    call http_finish(r)
+                end if
+            end do
+        end if
+        call network_close(connection, ignored)
+        if (len(response%error) > 0) return
+        if (r%failed) then
+            response%error = 'malformed HTTP answer from ' // host
             return
         end if
         response%code = r%code
         call move_alloc(r%body, response%body)
         response%location = r%location
         response%content_type = r%content_type
-    contains
-        function hdr() result(h)
-            character(:), allocatable :: h
-            h = ''
-            if (present(headers)) h = headers
-        end function hdr
-    end subroutine http_request
+    end subroutine http_exchange
 
-    function itoa(n) result(s)
-        integer, intent(in) :: n
-        character(:), allocatable :: s
-        character(len=16) :: b
-        write (b, '(i0)') n
-        s = trim(b)
-    end function itoa
 end module fortui_http_client

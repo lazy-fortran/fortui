@@ -10,7 +10,14 @@ module fortui_shell
     !!
     !! A start without files opens its own window and leaves the running
     !! instance alone.
-    use iso_c_binding, only: c_char, c_int, c_null_char, c_funptr
+    use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr, c_funptr, c_associated, &
+        c_f_procpointer
+    use, intrinsic :: iso_fortran_env, only: int64
+    use fortstd_network, only: connection_t, listener_t, network_accept, network_close, &
+        network_connect_local, network_listen_local, network_receive, network_send
+    use fortstd_parallel, only: background_t, background_start, lock_t, lock_take, lock_give
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_temporary, name_resolve, program_own
     use fortui_files, only: file_make_dirs
     implicit none
     private
@@ -18,38 +25,21 @@ module fortui_shell
     public :: ui_instance_claim, ui_instance_pop, ui_instance_waker, ui_install_desktop_entry, &
         ui_executable_path
 
-    interface
-        integer(c_int) function fui_instance_send(path, message) bind(C)
-            import :: c_char, c_int
-            character(kind=c_char), intent(in) :: path(*), message(*)
-        end function fui_instance_send
-        integer(c_int) function fui_instance_listen(path) bind(C)
-            import :: c_char, c_int
-            character(kind=c_char), intent(in) :: path(*)
-        end function fui_instance_listen
-        subroutine fui_instance_set_waker(fn) bind(C)
-            import :: c_funptr
-            type(c_funptr), value :: fn
-        end subroutine fui_instance_set_waker
-        integer(c_int) function fui_instance_pop(out, capacity) bind(C)
-            import :: c_char, c_int
-            character(kind=c_char), intent(out) :: out(*)
-            integer(c_int), value :: capacity
-        end function fui_instance_pop
-        integer(c_int) function fui_absolute_path(path, out, capacity) bind(C)
-            import :: c_char, c_int
-            character(kind=c_char), intent(in) :: path(*)
-            character(kind=c_char), intent(out) :: out(*)
-            integer(c_int), value :: capacity
-        end function fui_absolute_path
-        integer(c_int) function fui_executable_path(out, capacity) bind(C)
-            import :: c_char, c_int
-            character(kind=c_char), intent(out) :: out(*)
-            integer(c_int), value :: capacity
-        end function fui_executable_path
+    abstract interface
+        subroutine wake_t() bind(c)
+        end subroutine wake_t
     end interface
 
-    integer, parameter :: CAP = 4096
+    !! The thread `attend` alone uses the listener. What stands below the lock
+    !! it shares with the event loop.
+    type(background_t), save :: background
+    type(listener_t), save :: listener
+    type(lock_t), save, target :: lock
+    character(len=:), allocatable, save :: arrived      ! one name in each line
+    procedure(wake_t), pointer, save :: wake => null()
+
+    integer(int64), parameter :: PATIENCE = 5000000000_int64
+    integer, parameter :: LONGEST_LIST = 1048576
 
 contains
 
@@ -60,9 +50,9 @@ contains
         !! meeting point in place of the one of the user and display (tests).
         character(*), intent(in) :: app_id, files(:)
         character(*), intent(in), optional :: socket
-        character(len=:), allocatable :: where, message
-        character(kind=c_char) :: buf(CAP)
-        integer :: k, n
+        character(len=:), allocatable :: where, message, whole
+        type(status_t) :: status
+        integer :: k
         primary = .true.
         if (present(socket)) then
             where = socket
@@ -72,48 +62,98 @@ contains
         message = ""
         do k = 1, size(files)
             if (len_trim(files(k)) == 0) cycle
-            n = fui_absolute_path(trim(files(k)) // c_null_char, buf, int(CAP, c_int))
-            if (n > 0 .and. n < CAP) then
-                message = message // from_c(buf, n) // achar(10)
-            else
-                message = message // trim(files(k)) // achar(10)
-            end if
+            call name_resolve(trim(files(k)), whole, status)
+            if (.not. status%ok()) whole = trim(files(k))
+            message = message // whole // achar(10)
         end do
         if (len(message) > 0) then
-            if (fui_instance_send(where // c_null_char, message // c_null_char) == 0) then
+            if (hand_over()) then
                 primary = .false.
                 return
             end if
         end if
-        ! the first start, or one beside a running instance without files
-        if (len(message) > 0 .or. fui_instance_send(where // c_null_char, c_null_char) == 1) &
-            k = fui_instance_listen(where // c_null_char)
+        call network_listen_local(listener, where, status)
+        if (status%ok()) then
+            arrived = ""
+            call background_start(background, attend, c_null_ptr)
+        else if (len(message) > 0) then
+            ! another start was faster
+            primary = .not. hand_over()
+        end if
+
+    contains
+
+        logical function hand_over()
+            type(connection_t) :: connection
+            type(status_t) :: ignored
+            hand_over = .false.
+            call network_connect_local(connection, where, status, PATIENCE)
+            if (.not. status%ok()) return
+            call network_send(connection, message, status, PATIENCE)
+            hand_over = status%ok()
+            call network_close(connection, ignored)
+        end function hand_over
     end function ui_instance_claim
+
+    recursive subroutine attend(context)
+        !! Takes the lists of later starts for as long as the program runs.
+        type(c_ptr), intent(in) :: context
+        type(connection_t) :: connection
+        type(status_t) :: status
+        character(len=:), allocatable :: list, part
+        procedure(wake_t), pointer :: waker
+        if (c_associated(context)) return
+        do
+            call network_accept(connection, listener, status)
+            if (.not. status%ok()) return
+            list = ""
+            do while (len(list) < LONGEST_LIST)
+                call network_receive(connection, part, status, PATIENCE)
+                if (.not. status%ok() .or. len(part) == 0) exit
+                list = list // part
+            end do
+            call network_close(connection, status)
+            ! what a program that ended in between has sent is not complete
+            list = list(:index(list, achar(10), back=.true.))
+            if (len(list) == 0) cycle
+            call lock_take(lock)
+            arrived = arrived // list
+            waker => wake
+            call lock_give(lock)
+            if (associated(waker)) call waker()
+        end do
+    end subroutine attend
 
     function ui_instance_pop() result(path)
         !! The next file a later start handed over, else "".
         character(len=:), allocatable :: path
-        character(kind=c_char) :: buf(CAP)
         integer :: n
-        n = fui_instance_pop(buf, int(CAP, c_int))
         path = ""
-        if (n > 0) path = from_c(buf, min(n, CAP - 1))
+        if (.not. allocated(arrived)) return
+        call lock_take(lock)
+        n = index(arrived, achar(10))
+        if (n > 0) then
+            path = arrived(:n - 1)
+            arrived = arrived(n + 1:)
+        end if
+        call lock_give(lock)
     end function ui_instance_pop
 
     subroutine ui_instance_waker(fn)
         !! The function that wakes the event loop when files arrive (ui_waker).
         type(c_funptr), intent(in) :: fn
-        call fui_instance_set_waker(fn)
+        call lock_take(lock)
+        wake => null()
+        if (c_associated(fn)) call c_f_procpointer(fn, wake)
+        call lock_give(lock)
     end subroutine ui_instance_waker
 
     function ui_executable_path() result(path)
         !! The running program's file, "" where it cannot be found.
         character(len=:), allocatable :: path
-        character(kind=c_char) :: buf(CAP)
-        integer :: n
-        n = fui_executable_path(buf, int(CAP, c_int))
-        path = ""
-        if (n > 0 .and. n < CAP) path = from_c(buf, n)
+        type(status_t) :: status
+        call program_own(path, status)
+        if (.not. status%ok()) path = ""
     end function ui_executable_path
 
     logical function ui_install_desktop_entry(app_id, name, comment, mime_types, extensions, &
@@ -207,11 +247,12 @@ contains
     function socket_path(app_id) result(path)
         !! One meeting point per user and display.
         character(*), intent(in) :: app_id
-        character(len=:), allocatable :: path, dir, display
+        character(len=:), allocatable :: path, dir, display, user
         integer :: k
         dir = env("XDG_RUNTIME_DIR")
-        if (len(dir) == 0) dir = env("TMPDIR")
-        if (len(dir) == 0) dir = "/tmp"
+        if (len(dir) == 0) call folder_temporary(dir)
+        user = env("USER")
+        if (len(user) == 0) user = env("USERNAME")
         if (dir(len(dir):len(dir)) == "/") dir = dir(1:len(dir) - 1)
         display = env("WAYLAND_DISPLAY")
         if (len(display) == 0) display = env("DISPLAY")
@@ -219,9 +260,9 @@ contains
         do k = 1, len(display)
             if (display(k:k) == "/" .or. display(k:k) == ":") display(k:k) = "_"
         end do
-        path = dir // "/" // app_id // "-" // env("USER") // "-" // display // ".sock"
-        ! a Unix socket's path holds at most 107 bytes
-        if (len(path) > 100) path = "/tmp/" // app_id // "-" // env("USER") // "-" // display // ".sock"
+        path = dir // "/" // app_id // "-" // user // "-" // display // ".sock"
+        ! the longest name of a listener is 103 bytes
+        if (len(path) > 100) path = "/tmp/" // app_id // "-" // user // "-" // display // ".sock"
     end function socket_path
 
     function env(name) result(v)
@@ -257,16 +298,5 @@ contains
         ok = ios == 0
         close (u)
     end function write_text
-
-    function from_c(buf, n) result(s)
-        character(kind=c_char), intent(in) :: buf(*)
-        integer, intent(in) :: n
-        character(len=:), allocatable :: s
-        integer :: k
-        allocate (character(len=n) :: s)
-        do k = 1, n
-            s(k:k) = buf(k)
-        end do
-    end function from_c
 
 end module fortui_shell

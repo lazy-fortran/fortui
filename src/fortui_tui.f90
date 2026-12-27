@@ -33,7 +33,7 @@ module fortui_tui
     use fortui_layout, only: KIND_DIALOG, KIND_TOASTS
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t
     use fortui_net_transport, only: net_transport_t
-    use fortui_net_posix, only: posix_transport
+    use fortui_net_system, only: system_transport
     use iso_c_binding, only: c_null_funptr, c_funptr, c_funloc
     use fortui_canvas, only: canvas_store_t, canvas_layer_t
     use fortui_raster, only: raster_t, raster_map_t, raster_resize, raster_canvas, &
@@ -1767,7 +1767,7 @@ contains
         !! Plain HTTP over sockets that never block the frame.
         class(tui_backend_t), intent(inout) :: self
         class(net_transport_t), allocatable, intent(out) :: transport
-        allocate (transport, source=posix_transport(c_null_funptr))
+        allocate (transport, source=system_transport(self%waker()))
     end subroutine tui_network
 
 end module fortui_tui

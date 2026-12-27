@@ -16,7 +16,7 @@ module fortui_gui
     use fortui_files, only: FILE_PENDING, FILE_ACCEPTED, FILE_CANCELLED, FILE_FAILED
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t
     use fortui_net_transport, only: net_transport_t
-    use fortui_net_posix, only: posix_transport
+    use fortui_net_system, only: system_transport
     use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, LAYER_POINTS, LAYER_IMAGE, LAYER_CELLS, LAYER_MESH, LAYER_SPRITES, &
         CELL_UNDERLINE, CELL_STRIKE, CELL_CONT, CELL_WIDE, CELL_CURSOR, CELL_BAR, &
         UI_TEXT_INPUT, UI_TEXT_AREA, UI_LINK
@@ -2646,7 +2646,7 @@ contains
         !! Plain HTTP over sockets that never block the frame.
         class(gui_backend_t), intent(inout) :: self
         class(net_transport_t), allocatable, intent(out) :: transport
-        allocate (transport, source=posix_transport(self%waker()))
+        allocate (transport, source=system_transport(self%waker()))
     end subroutine gb_network
 
 end module fortui_gui
