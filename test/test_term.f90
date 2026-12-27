@@ -2,12 +2,12 @@ program test_term
     !! The terminal emulator against programs on a pseudo-terminal: text and
     !! colours, the device attributes reply (sixel advertised), a sixel image
     !! and the cursor below it, a kitty image with its reply, images scrolling
-    !! into the scrollback, keys reaching the program, and the shown cursor
-    !! during synchronized output.
+    !! into the scrollback, keys reaching the program, the shown cursor
+    !! during synchronized output, and a terminal without a program.
     use iso_fortran_env, only: int32, int64
     use fortui_term, only: term_t, term_open, term_close, term_pump, term_key, &
-        term_available
-    use fortui_input, only: key_press_t, KEY_NONE, KEY_ENTER
+        term_available, term_attach, term_feed, term_take_typed, term_resize
+    use fortui_input, only: key_press_t, KEY_NONE, KEY_ENTER, KEY_ARROW_UP, MOD_CTRL
     use fortui_frame, only: CELL_DIM
     implicit none
 
@@ -28,6 +28,7 @@ program test_term
     call test_scroll()
     call test_keys()
     call test_sync_cursor()
+    call test_attached()
     if (failures > 0) error stop "terminal emulator tests failed"
     print *, "fortui terminal emulator tests passed"
 
@@ -240,6 +241,36 @@ contains
         call check(len(row_text(19)) == 0, "text of the last frame")
         call term_close(t)
     end subroutine test_sync_cursor
+
+    subroutine test_attached()
+        ! No process: the host brings output and fetches what was typed.
+        type(key_press_t) :: p
+        character(len=:), allocatable :: typed
+        logical :: changed
+        call term_attach(t, 24, 80, 8, 16)
+        call term_feed(t, "first" // achar(13) // achar(10))
+        call term_feed(t, achar(27) // "[31msecond")
+        changed = term_pump(t)
+        call check(changed .and. row_text(0) == "first" .and. row_text(1) == "second", &
+            "output of the host: " // row_text(0) // "," // row_text(1))
+        call check(.not. term_pump(t), "output is shown once")
+        p%key = KEY_NONE
+        p%code = iachar("c")
+        p%mods = MOD_CTRL
+        call term_key(t, p)
+        p%key = KEY_ARROW_UP
+        p%code = 0
+        p%mods = 0
+        call term_key(t, p)
+        call term_take_typed(t, typed)
+        call check(typed == achar(3) // achar(27) // "[A", "typed keys reach the host")
+        call term_take_typed(t, typed)
+        call check(len(typed) == 0, "each key is given once")
+        call term_resize(t, 10, 40, 8, 16)
+        call check(t%alive .and. t%vt%cols == 40, "a new size without a program")
+        call term_close(t)
+        call check(.not. (t%alive .or. t%attached), "closed")
+    end subroutine test_attached
 
     function itoa(i) result(s)
         integer, intent(in) :: i

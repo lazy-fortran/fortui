@@ -128,6 +128,7 @@ contains
         vt%mouse = 0
         vt%mouse_sgr = .false.
         vt%line_drawing = .false.
+        vt%sync = .false.
         vt%state = GROUND
         call sgr_reset(vt)
         vt%cp = 32
