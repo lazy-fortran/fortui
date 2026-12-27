@@ -14,7 +14,7 @@ module fortui_tui
     !! An explicit choice the backend cannot honour fails `init` with a reason; an
     !! automatic choice is reported by `describe` (e.g. "256 colours: no truecolor
     !! reply"), never silently assumed.
-    use iso_c_binding, only: c_int, c_int8_t, c_int16_t, c_int32_t
+    use iso_c_binding, only: c_int, c_int8_t, c_int32_t
     use iso_fortran_env, only: int32, int64
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, UI_MENU_ITEM, UI_SEPARATOR, &
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, UI_CAPTION, UI_GROUP, &
@@ -55,7 +55,7 @@ module fortui_tui
         TB_KEY_MOUSE_WHEEL_UP, TB_KEY_MOUSE_WHEEL_DOWN, TB_MOD_MOTION, TB_MOD_ALT, TB_MOD_CTRL, &
         TB_MOD_SHIFT, TB_EVENT_KEY, &
         TB_EVENT_RESIZE, TB_EVENT_MOUSE, TB_INPUT_ESC, TB_INPUT_MOUSE, TB_OUTPUT_256, &
-        TB_OUTPUT_TRUECOLOR, TB_BOLD, TB_REVERSE, TB_HI_BLACK, TB_UNDERLINE, TB_ITALIC
+        TB_OUTPUT_TRUECOLOR, TB_BOLD, TB_HI_BLACK, TB_UNDERLINE, TB_ITALIC
     implicit none
     private
 
@@ -760,13 +760,13 @@ contains
                     stop = .true.
                 end if
             case (TB_KEY_MOUSE_WHEEL_UP)
-                call input_update_pointer(input, px, py, input%pointer_down)
+                call input_update_pointer(input, px, py, (input%pointer_down))
                 call input_scroll(input, 1)
             case (TB_KEY_MOUSE_WHEEL_DOWN)
-                call input_update_pointer(input, px, py, input%pointer_down)
+                call input_update_pointer(input, px, py, (input%pointer_down))
                 call input_scroll(input, -1)
             case (TB_KEY_MOUSE_RIGHT, TB_KEY_MOUSE_MIDDLE)
-                call input_update_pointer(input, px, py, input%pointer_down)
+                call input_update_pointer(input, px, py, (input%pointer_down))
             end select
         end select
     end subroutine process_event

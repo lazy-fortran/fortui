@@ -8,7 +8,6 @@ module fortui_measure
     !! and Times New Roman), else by the default
     !! sans-serif, serif or monospace family.
     use fortfont, only: font_t, font_open_file, font_advance26, font_kerning_units
-    use fortui_fonts, only: font_lookup
     use fortfont_find, only: font_substitutes, font_find_office
     implicit none
     private

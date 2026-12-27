@@ -124,7 +124,7 @@ program test_file_dialog
     use fortui_backend_headless, only: headless_backend_t
     use fortui_testing, only: ui_inject_key, ui_inject_host, ui_focused_id, &
         ui_node_rect, ui_inject_pointer, ui_inject_wheel, ui_node_scroll
-    use fortui_input, only: HOST_ACTIVATE, HOST_VALUE
+    use fortui_input, only: HOST_ACTIVATE
     implicit none
     interface
         integer(c_int) function mkdir(path, mode) bind(C, name="mkdir")

@@ -295,7 +295,7 @@ contains
                 if (count == 0) call open_line()
                 call put(v(1), v(2))
             case ('Z')
-                if (count > 0 .and. n >= first) call put(xy(1, first), xy(2, first))
+                if (count > 0 .and. n >= first) call put((xy(1, first)), (xy(2, first)))
             case ('O')
                 call open_line()
                 do k = 0, 24

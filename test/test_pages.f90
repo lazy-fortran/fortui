@@ -11,7 +11,7 @@ program test_pages
     !! - the CPU renderer and Vulkan (where there is a GPU) draw the same page;
     !! - a frame that uses more font sizes than there are font slots leaves the
     !!   next frame's glyphs as they were.
-    use iso_fortran_env, only: int8, int32
+    use iso_fortran_env, only: int8
     use fortui
     use fortui_measure, only: ui_font_substitute
     use fortui_gui, only: gui_backend_t, gui_read_pixels

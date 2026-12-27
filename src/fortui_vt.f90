@@ -5,7 +5,7 @@ module fortui_vt
     !! text are written straight into cells with colours resolved once, so
     !! drawing needs no conversion. Strings for the host (OSC, DCS, APC) end
     !! vt_feed so that the host handles them in stream order.
-    use iso_fortran_env, only: int8, int32
+    use iso_fortran_env, only: int32
     implicit none
     private
 

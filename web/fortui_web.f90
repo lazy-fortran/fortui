@@ -11,9 +11,9 @@ module fortui_web
     use, intrinsic :: iso_c_binding, only: c_int, c_float, c_double, c_char, c_null_char, &
         c_ptr, c_loc, c_null_ptr
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t
-    use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, UI_CANVAS, LAYER_IMAGE, &
+    use fortui_frame, only: ui_frame_t, ui_layer_ref_t, UI_CANVAS, LAYER_IMAGE, &
         LAYER_LINES, LAYER_POINTS, LAYER_MESH, LAYER_CELLS, LAYER_SPRITES
-    use fortui_input, only: input_state_t, input_update_pointer, input_pointer_event, input_scroll, &
+    use fortui_input, only: input_state_t, input_pointer_event, input_scroll, &
         input_set_time, input_host_event, input_widget_key, input_host_key, &
         input_claims, KEY_ESCAPE
     use fortui_context, only: fortui_context_t, get_default_context
@@ -23,7 +23,6 @@ module fortui_web
     use fortui_core, only: ui_run_step, ui_appearance_changed
     use fortui_net_transport, only: net_transport_t
     use fortui_web_net, only: web_transport_t
-    use fortui_layout, only: layout_box_t
     use fortui_records, only: frame_records, append, clean, RS, US
     implicit none
     private
