@@ -31,13 +31,19 @@ module fortui_shell
         end subroutine wake_t
     end interface
 
+    ! gfortran gives a procedure pointer of a module its bare name for the
+    ! linker, a component has none.
+    type :: waker_t
+        procedure(wake_t), pointer, nopass :: wake => null()
+    end type waker_t
+
     !! The thread `attend` alone uses the listener. What stands below the lock
     !! it shares with the event loop.
     type(background_t), save :: background
     type(listener_t), save :: listener
     type(lock_t), save, target :: lock
     character(len=:), allocatable, save :: arrived      ! one name in each line
-    procedure(wake_t), pointer, save :: wake => null()
+    type(waker_t), save :: waker
 
     integer(int64), parameter :: PATIENCE = 5000000000_int64
     integer, parameter :: LONGEST_LIST = 1048576
@@ -109,7 +115,7 @@ contains
         type(connection_t) :: connection
         type(status_t) :: status
         character(len=:), allocatable :: list, part
-        procedure(wake_t), pointer :: waker
+        type(waker_t) :: now
         if (c_associated(context)) return
         do
             call network_accept(connection, listener, status)
@@ -126,9 +132,9 @@ contains
             if (len(list) == 0) cycle
             call lock_take(lock)
             arrived = arrived // list
-            waker => wake
+            now = waker
             call lock_give(lock)
-            if (associated(waker)) call waker()
+            if (associated(now%wake)) call now%wake()
         end do
     end subroutine attend
 
@@ -151,8 +157,8 @@ contains
         !! The function that wakes the event loop when files arrive (ui_waker).
         type(c_funptr), intent(in) :: fn
         call lock_take(lock)
-        wake => null()
-        if (c_associated(fn)) call c_f_procpointer(fn, wake)
+        waker%wake => null()
+        if (c_associated(fn)) call c_f_procpointer(fn, waker%wake)
         call lock_give(lock)
     end subroutine ui_instance_waker
 

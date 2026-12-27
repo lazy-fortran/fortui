@@ -329,6 +329,14 @@ try {
   await send('Input.insertText', { text: ' Lovelace' });
   await until(`[...document.querySelectorAll('.fui-k1')].some((e) => e.textContent === 'Hello, Ada Lovelace!')`, 'pasted text');
   check(true, 'inserted text reaches the runtime');
+  // Many keys before one frame: the page's own thread types without a pause.
+  const many = 'the quick brown fox jumps over the lazy dog';
+  await evaluate(`(() => { const e = document.querySelector('[data-id="notes"]'); let t = '';
+    for (const c of ${JSON.stringify(many)}) { t += c; e.value = t; e.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
+  await sleep(300);
+  check(await evaluate(`document.querySelector('[data-id="notes"]').value`) === many, 'fast typing loses no letter');
+  await evaluate(`(() => { const e = document.querySelector('[data-id="notes"]'); e.value = '';
+    e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await click('[data-id$="#3"]');
   await until(`!!document.querySelector('[data-style="5"]')`, 'code lines');
   check(await evaluate(`getComputedStyle(document.querySelector('[data-style="5"]')).fontFamily.includes('mono')`) &&

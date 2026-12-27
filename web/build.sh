@@ -40,7 +40,7 @@ n=0
 while read -r f; do
     n=$((n + 1))
     gfortran -E -cpp -P -D__EMSCRIPTEN__ -DFORTSTD_POSIX -DFORTSTD_WEB "$f" > pre.f90
-    "$lf" -c $flags pre.f90 -o "$n-$(basename "$f" | sed 's/\.[fF]90$//').o"
+    "$lf" -c $flags -I "$(dirname "$f")" pre.f90 -o "$n-$(basename "$f" | sed 's/\.[fF]90$//').o"
 done < sources.txt
 rm -f pre.f90
 # The C of FortUI and of the libraries taken; what Emscripten cannot build is left out.

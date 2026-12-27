@@ -127,6 +127,10 @@ addToLibrary({
       if (!id) return;
       FUI.push([5, kind, id + (value === undefined ? '' : '\x1f' + value)]);
     },
+    isReporting: function (el) {
+      var start = el.dataset.id + '\x1f';
+      return FUI.events.some(function (e) { return e[0] === 5 && e[1] === FUI.HOST.value && e[2].startsWith(start); });
+    },
     resize: function () {
       var vv = window.visualViewport, h = vv ? vv.height : window.innerHeight;
       // The keyboard covers the bottom of the page: the root shrinks to what
@@ -789,8 +793,9 @@ addToLibrary({
         case 8:
         case 10:
           // The field edits natively; the runtime's value is shown only when
-          // the application changed it (it differs from what the field said).
-          if (body !== el._reported && el.value !== body) { el.value = body; el._reported = body; }
+          // the application changed it (it differs from what the field said),
+          // and never over a newer text that the next frame takes.
+          if (body !== el._reported && el.value !== body && !FUI.isReporting(el)) { el.value = body; el._reported = body; }
           if (el.placeholder !== text) el.placeholder = text;
           break;
         default:

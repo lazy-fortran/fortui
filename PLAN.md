@@ -72,10 +72,7 @@ ours and move with the change.
       pages; Fluent in the browser has the semantic tones (positive, negative,
       muted, accent, diff and code colours, attention) for light and dark and
       colours the whole page. Evidence: Chromium run of the demo switching
-      from light to dark without delay. Open: `web_browser_test.mjs` still
-      fails its automatic dark theme step after the file picker steps, while
-      the same sequence passes when driven through Playwright; the click
-      there does not activate the button.
+      from light to dark without delay.
 - [x] B6 Filled 3D surfaces with depth (`canvas_mesh`, `fortui_mesh`):
       triangles with vertex colours seen through a camera (`camera_orbit`,
       `camera_project` for picking), smooth shading from vertex normals or

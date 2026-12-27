@@ -791,7 +791,7 @@ contains
         call row_begin(0.0, look="fui-grid-head")
         do j = 1, nc
             sym = 'remove'
-            if (state%sort_column == j) sym = merge('arrow-down', 'arrow-up  ', state%descending)
+            if (state%sort_column == j) sym = merge('go-down', 'go-up  ', state%descending)
             if (state%sort_column /= j) then
                 if (button("head", trim(columns(j)), key=j, emphasis=UI_EMPHASIS_QUIET, width=w(j), &
                     look="fui-grid-head")) then
