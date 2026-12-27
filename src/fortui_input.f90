@@ -1128,12 +1128,22 @@ contains
 
 
     subroutine input_host_event(input, kind, id, value)
-        !! Record a semantic host event (HOST_*); extra events in one frame are dropped.
+        !! Record a semantic host event (HOST_*); extra events in one frame are
+        !! dropped. A newer value takes the place of an older one: keys that
+        !! arrive faster than frames must leave the latest text.
         type(input_state_t), intent(inout) :: input
         integer, intent(in) :: kind
         character(*), intent(in) :: id
         character(*), intent(in), optional :: value
+        integer :: i
 
+        if (kind == HOST_VALUE .and. present(value)) then
+            do i = 1, input%host_count
+                if (input%host(i)%kind /= HOST_VALUE .or. trim(input%host(i)%id) /= trim(id)) cycle
+                input%host(i)%value = value
+                return
+            end do
+        end if
         if (input%host_count >= MAX_HOST_EVENTS) return
         input%host_count = input%host_count + 1
         input%host(input%host_count)%kind = kind

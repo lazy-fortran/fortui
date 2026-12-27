@@ -5,7 +5,8 @@ program test_host_driven
     use fortui
     use fortui_backend_headless, only: headless_backend_t
     use fortui_testing, only: ui_inject_host, ui_frame_boxes
-    use fortui_input, only: HOST_ACTIVATE, HOST_VALUE, HOST_SUBMIT
+    use fortui_input, only: HOST_ACTIVATE, HOST_VALUE, HOST_SUBMIT, input_state_t, input_host_event, &
+        input_host_value, input_host_submitted
     use fortui_layout, only: layout_box_t, KIND_COLUMN, KIND_ROW
     implicit none
 
@@ -14,6 +15,8 @@ program test_host_driven
     character(len=:), allocatable :: name
     real :: gain
     type(layout_box_t), allocatable :: boxes(:)
+
+    call check_fast_typing()
 
     ! Native mode: ui_run loops until the application quits.
     frames = 0
@@ -79,6 +82,23 @@ contains
         if (slider("gain", 0.0, 100.0, gain)) continue
         call column_end()
     end subroutine compose
+
+    subroutine check_fast_typing()
+        !! More keys than events fit into a frame: the last text counts.
+        type(input_state_t) :: input
+        character(len=:), allocatable :: typed
+        integer :: k
+        call input_host_event(input, HOST_VALUE, "other", "kept")
+        do k = 1, 100
+            call input_host_event(input, HOST_VALUE, "name", repeat("x", k))
+        end do
+        call input_host_event(input, HOST_SUBMIT, "name")
+        call check(input_host_value(input, "name", typed), "the field has a value")
+        call check(len(typed) == 100, "the last one of many")
+        call check(input_host_submitted(input, "name"), "and a later event still fits")
+        call check(input_host_value(input, "other", typed), "another field")
+        call check(typed == "kept", "keeps its own")
+    end subroutine check_fast_typing
 
     subroutine check(ok, what)
         logical, intent(in) :: ok
