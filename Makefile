@@ -2,11 +2,8 @@ FPM ?= fpm
 FC = gfortran
 SHELL := /bin/bash
 PREFIX ?= $(HOME)/.local
-TERM_ENV = FPM_FFLAGS="$${FPM_FFLAGS:-} -cpp -DENABLE_TERM=1" \
-	FPM_CFLAGS="$${FPM_CFLAGS:-} -DENABLE_TERM=1" \
-	FPM_LDFLAGS="$${FPM_LDFLAGS:-} -lutil -lpthread"
 
-.PHONY: all build test build-term test-term shared test-bindings install clean help
+.PHONY: all build test shared test-bindings install clean help
 
 all: build
 
@@ -15,14 +12,6 @@ build:
 
 test:
 	FORTUI_HEADLESS=1 $(FPM) test
-
-build-term:
-	$(TERM_ENV) $(FPM) build
-
-# Headless tests plus the terminal emulator against real programs on a
-# pseudo-terminal (libvterm).
-test-term:
-	FORTUI_HEADLESS=1 $(TERM_ENV) $(FPM) test
 
 # One shared library for C and other languages (include/fortui.h): the
 # position-independent release archive, exporting only the header's functions;

@@ -14,7 +14,7 @@ module fortui_tui
     !! An explicit choice the backend cannot honour fails `init` with a reason; an
     !! automatic choice is reported by `describe` (e.g. "256 colours: no truecolor
     !! reply"), never silently assumed.
-    use iso_c_binding, only: c_int, c_int8_t, c_int16_t, c_int32_t, c_long, c_char
+    use iso_c_binding, only: c_int, c_int8_t, c_int16_t, c_int32_t
     use iso_fortran_env, only: int32, int64
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, UI_MENU_ITEM, UI_SEPARATOR, &
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, UI_CAPTION, UI_GROUP, &
@@ -42,6 +42,9 @@ module fortui_tui
         KITTY_QUERY
     use fortui_theme, only: tui_theme_requested
     use fortui_sixel, only: sixel_encode
+    use fortstd_system, only: system_is_terminal
+    use fortstd_terminal, only: terminal_size_t
+    use fortui_tty, only: tty_write, tty_query, tty_size, tty_wake
     use fortui_tb, only: tb_event, tb_init, tb_shutdown, tb_width, tb_height, tb_clear, &
         tb_present, tb_hide_cursor, tb_set_cell, tb_peek_event, tb_poll_event, &
         tb_set_clear_attrs, tb_set_input_mode, tb_set_output_mode, TB_OK, TB_KEY_CTRL_C, &
@@ -104,35 +107,6 @@ module fortui_tui
 
     character(len=*), parameter :: ESC = achar(27)
 
-
-    interface
-        subroutine fortui_tty_wake() bind(C, name="fortui_tty_wake")
-        end subroutine fortui_tty_wake
-#ifdef _WIN32
-        integer(c_int) function fortui_tty_available() bind(C, name="fortui_tty_available")
-            import :: c_int
-        end function
-#endif
-        integer(c_int) function fortui_tty_write(buf, n) bind(C, name="fortui_tty_write")
-            import :: c_int, c_long, c_char
-            character(kind=c_char), intent(in) :: buf(*)
-            integer(c_long), value :: n
-        end function fortui_tty_write
-        integer(c_long) function fortui_tty_query(query, nquery, reply, cap, timeout_ms) &
-                bind(C, name="fortui_tty_query")
-            import :: c_int, c_long, c_char
-            character(kind=c_char), intent(in) :: query(*)
-            integer(c_long), value :: nquery
-            character(kind=c_char), intent(inout) :: reply(*)
-            integer(c_long), value :: cap
-            integer(c_int), value :: timeout_ms
-        end function fortui_tty_query
-        integer(c_int) function fortui_tty_size(cols, rows, xpixel, ypixel) &
-                bind(C, name="fortui_tty_size")
-            import :: c_int
-            integer(c_int), intent(out) :: cols, rows, xpixel, ypixel
-        end function fortui_tty_size
-    end interface
 
     type, public :: tui_replies_t
         !! Capabilities a terminal reported in reply to the init queries.
@@ -571,13 +545,7 @@ contains
     function query_terminal(query) result(replies)
         character(*), intent(in) :: query
         type(tui_replies_t) :: replies
-        character(kind=c_char, len=4096) :: buf
-        integer(c_long) :: n
-
-        n = fortui_tty_query(query, int(len(query), c_long), buf, &
-            int(len(buf), c_long), int(QUERY_TIMEOUT_MS, c_int))
-        if (n <= 0) return
-        replies = tui_parse_replies(buf(1:int(n)))
+        replies = tui_parse_replies(tty_query(query, QUERY_TIMEOUT_MS))
     end function query_terminal
 
     subroutine update_cell_pixels(self, replies)
@@ -585,22 +553,23 @@ contains
         !! reply, else the previous value (resize without pixel information).
         type(tui_backend_t), intent(inout) :: self
         type(tui_replies_t), intent(in) :: replies
-        integer(c_int) :: c, r, xp, yp
+        type(terminal_size_t) :: size
 
         if (replies%cell_px_w > 0 .and. replies%cell_px_h > 0) then
             self%cell_px_w = replies%cell_px_w
             self%cell_px_h = replies%cell_px_h
         end if
-        if (fortui_tty_size(c, r, xp, yp) /= 0) return
-        if (c > 0 .and. r > 0 .and. xp >= c .and. yp >= r) then
-            self%cell_px_w = int(xp) / int(c)
-            self%cell_px_h = int(yp) / int(r)
+        if (.not. tty_size(size)) return
+        if (min(size%columns, size%rows) > 0 .and. size%width >= size%columns .and. &
+            size%height >= size%rows) then
+            self%cell_px_w = size%width / size%columns
+            self%cell_px_h = size%height / size%rows
         end if
     end subroutine update_cell_pixels
 
     subroutine tty_send(s)
         character(*), intent(in) :: s
-        if (fortui_tty_write(s, int(len(s), c_long)) /= 0) &
+        if (.not. tty_write(s)) &
             call report_error("fortui_tui", "tty", "writing to the terminal failed")
     end subroutine tty_send
 
@@ -643,11 +612,11 @@ contains
     end subroutine tui_shutdown
 
     function tui_waker(self) result(fn)
-        !! Any thread wakes the terminal's wait through a pipe.
+        !! Any thread wakes the terminal's wait.
         class(tui_backend_t), intent(in) :: self
         type(c_funptr) :: fn
         fn = c_null_funptr
-        if (self%active) fn = c_funloc(fortui_tty_wake)
+        if (self%active) fn = c_funloc(tty_wake)
     end function tui_waker
 
     subroutine tui_suspend(self)
@@ -1787,7 +1756,7 @@ contains
             return
         end if
 #ifdef _WIN32
-        tui_is_available = fortui_tty_available() /= 0
+        tui_is_available = system_is_terminal(0)
 #else
         call get_environment_variable("TERM", value, status=status)
         tui_is_available = status == 0 .and. len_trim(value) > 0

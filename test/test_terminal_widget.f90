@@ -20,7 +20,7 @@ program test_terminal_widget
 
     failures = 0
     if (.not. term_available()) then
-        print *, "terminal widget tests skipped (built without -DENABLE_TERM=1)"
+        print *, "terminal widget tests skipped (no terminals on this system)"
         stop
     end if
     call ui_init(headless_backend_t(), 640, 400, "terminal", stat=stat)

@@ -15,7 +15,7 @@ program test_term
     integer :: failures = 0
 
     if (.not. term_available()) then
-        print *, "terminal emulator tests skipped (built without -DENABLE_TERM=1)"
+        print *, "terminal emulator tests skipped (no terminals on this system)"
         stop
     end if
     call test_text()
