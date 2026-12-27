@@ -11,8 +11,8 @@ module fortui_controls
     use fortui_context, only: fortui_context_t, get_default_context
     use fortui_frame, only: ui_node_t, UI_MENU_ITEM, UI_SEPARATOR, UI_CHIP, UI_ICON, UI_SELECT, UI_SCROLL_TEXT, UI_LIST_BOX, &
         UI_TEXT_AREA, UI_CANVAS, UI_CAPTION, UI_HEADING, &
-        UI_BODY, UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
-        UI_TONE_ACCENT, UI_TONE_ATTENTION, UI_EMPHASIS_QUIET, label_size, style_size, &
+        UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
+        UI_TONE_ATTENTION, UI_EMPHASIS_QUIET, label_size, style_size, &
         style_weight, ui_control_height, ui_control_padding, ui_control_min_width, UI_GROUP, &
         ui_scroll_padding
     use fortui_layout, only: layout_get_cursor, layout_available, layout_fill_width, &

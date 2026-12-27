@@ -26,7 +26,7 @@ module fortui_widgets
         input_host_value, input_host_submitted, key_press_t
     use fortui_canvas, only: canvas_events_t, canvas_to_world
     use fortui_text, only: text_width, text_line_height, text_wrap, text_caret_from_x, &
-        utf8_boundary, utf8_prev, utf8_next, ui_str, TEXT_DEFAULT_SIZE, text_cell_size
+        utf8_boundary, utf8_prev, utf8_next, ui_str, text_cell_size
     use fortui_error, only: report_error
     use fortui_theme, only: cell_font_family, theme
     use fortui_icons, only: icon_known, icon_glyph

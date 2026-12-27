@@ -4,7 +4,6 @@ program test_collab
     !! page, and people's avatars (initials, a stable colour).
     use fortui
     use fortui_backend_headless, only: headless_backend_t
-    use fortui_testing, only: ui_node_text
     implicit none
     integer :: fails = 0, stat, k, u
     type(command_history_t) :: h

@@ -24,7 +24,7 @@ module fortui_print
     use fortui_ipp, only: ipp_msg_t, ipp_attr_t, ipp_request, ipp_attr, ipp_add, &
         ipp_value_str, ipp_value_int, ipp_value_col, ipp_find, ipp_str, ipp_int, &
         ipp_members, ipp_post, ipp_get, ipp_split_uri, ipp_user, IPP_OPERATION, IPP_JOB, &
-        IPP_PRINTER, IPP_INTEGER, IPP_ENUM, IPP_RANGE, IPP_RESOLUTION, &
+        IPP_PRINTER, IPP_INTEGER, IPP_ENUM, IPP_RANGE, &
         IPP_BEGIN_COLLECTION, IPP_KEYWORD, IPP_NAME, IPP_MIME, IPP_PRINT_JOB, &
         IPP_CANCEL_JOB, IPP_GET_PRINTER_ATTRIBUTES, IPP_CUPS_GET_DEFAULT, &
         IPP_CUPS_GET_PRINTERS

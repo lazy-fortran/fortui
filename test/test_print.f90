@@ -751,7 +751,7 @@ contains
         call check(res%status == PRINT_OK .and. res%job_id > 0, &
             "held job accepted: " // res%message)
         if (res%job_id > 0) then
-            call print_cancel(trim(queue), res%job_id, res)
+            call print_cancel(trim(queue), (res%job_id), res)
             call check(res%status == PRINT_OK, "held job cancelled: " // res%message)
         end if
     end subroutine test_held_job

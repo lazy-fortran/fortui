@@ -20,7 +20,7 @@ module fortui_process
     use fortstd_program, only: job_t, program_t, program_result_t, queue_t, event_t, &
         program_start, program_stop, program_close, program_result, program_run, pipe_close, &
         queue_open, queue_close, queue_read, queue_write, queue_program, queue_wait, queue_wake, &
-        STREAM_NOTHING, STREAM_SAME, STREAM_PIPE, EVENT_DATA, EVENT_CLOSED, EVENT_WRITTEN, &
+        STREAM_SAME, STREAM_PIPE, EVENT_DATA, EVENT_CLOSED, EVENT_WRITTEN, &
         EVENT_ENDED, EVENT_WOKEN
     use fortstd_status, only: status_t
     use fortstd_string, only: builder_t

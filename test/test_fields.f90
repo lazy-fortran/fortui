@@ -4,9 +4,7 @@ program test_fields
     !! selecting by the label).
     use fortui
     use fortui_backend_headless, only: headless_backend_t
-    use fortui_testing, only: ui_inject_pointer, ui_inject_key, ui_inject_text, ui_node_rect, &
-        ui_inject_press
-    use fortui_input, only: KEY_NONE
+    use fortui_testing, only: ui_inject_pointer, ui_inject_key, ui_inject_text, ui_node_rect
     implicit none
     integer :: fails = 0, stat, selected = 0, k
     real :: size_pt = 11.0, x, y, w, h

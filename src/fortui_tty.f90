@@ -4,7 +4,7 @@ module fortui_tty
     use, intrinsic :: iso_fortran_env, only: int64
     use fortstd_program, only: queue_t, event_t, queue_open, queue_read, queue_remove, &
         queue_wait, queue_wake, EVENT_DATA, EVENT_CLOSED, EVENT_WOKEN, EVENT_RESIZED
-    use fortstd_status, only: status_t, STD_ERR_BUSY
+    use fortstd_status, only: status_t
     use fortstd_system, only: time_steady
     use fortstd_terminal, only: terminal_t, terminal_size_t, terminal_open, terminal_close, &
         terminal_size, terminal_write, terminal_read
