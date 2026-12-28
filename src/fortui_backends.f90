@@ -109,6 +109,7 @@ contains
         choice = lower(trim(requested))
         call get_environment_variable("FORTUI_BACKEND", env_value, status=status)
         if (status == 0 .and. len_trim(env_value) > 0) choice = lower(trim(env_value))
+        if (present(chosen)) chosen = choice
 
         select case (trim(choice))
         case ("headless")
