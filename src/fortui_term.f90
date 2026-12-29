@@ -6,7 +6,7 @@ module fortui_term
     use iso_c_binding, only: c_funptr
     use iso_fortran_env, only: int8, int32, int64
     use fortstd_status, only: status_t
-    use fortstd_terminal, only: terminal_size_t
+    use fortstd_terminal, only: terminal_default_shell, terminal_size_t
     use fortui_error, only: report_error
     use fortui_input, only: key_press_t, KEY_NONE, KEY_ENTER, KEY_ESCAPE, KEY_TAB, &
         KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, &
@@ -118,28 +118,19 @@ contains
         type(c_funptr), intent(in), optional :: wake
         logical, intent(out) :: ok
         character(len=:), allocatable :: dir
-        character(len=512) :: shell(1)
         type(status_t) :: status
-        integer :: st
         logical :: has_command
 
         ok = .false.
         has_command = present(command)
         if (has_command) has_command = size(command) > 0
-#ifdef _WIN32
-        call get_environment_variable("COMSPEC", shell(1), status=st)
-        if (st /= 0 .or. len_trim(shell(1)) == 0) shell = "cmd.exe"
-#else
-        call get_environment_variable("SHELL", shell(1), status=st)
-        if (st /= 0 .or. len_trim(shell(1)) == 0) shell = "/bin/sh"
-#endif
         dir = ""
         if (present(cwd)) dir = cwd
         call open_screen(t, rows, cols, cell_px_w, cell_px_h)
         if (has_command) then
             call pty_start(t%program, command, size_of(t), dir, status, wake)
         else
-            call pty_start(t%program, shell, size_of(t), dir, status, wake)
+            call pty_start(t%program, [terminal_default_shell()], size_of(t), dir, status, wake)
         end if
         if (.not. status%ok()) then
             call report_error("fortui_term", "term_open", status%message)
