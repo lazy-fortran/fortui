@@ -129,6 +129,7 @@ module fortui_gui
     type :: gpu_layer_t
         integer :: serial = 0, version = -1, index_version = -1, vertex_version = -1
         integer :: count = 0, width = 0, height = 0, texture = 0
+        logical :: is_old = .true. ! the texture has not got the present image
         ! An image drawn much smaller than it is uses mip(k), the image halved
         ! k times by averaging, so thin lines grey out instead of flickering
         ! away. Levels are made on a thread when first drawn, each from the one
@@ -1753,7 +1754,8 @@ contains
                 end if
             else
                 call cpu_render(self%cpu, self%list)
-                if (.not. self%offscreen) call win_present_pixels(self%win, self%cpu%rgba)
+                if (.not. self%offscreen) call win_present_pixels(self%win, self%cpu%rgba, &
+                    self%cpu%areas(:, :self%cpu%nareas))
             end if
         end if
         if (.not. self%offscreen) then
@@ -2104,8 +2106,10 @@ contains
         associate (g => self%layers(slot))
             if (g%texture == 0) then
                 g%texture = texture_create(self, g%width, g%height)
-                call upload_pixels(self, g%texture, store%layers(slot)%rgba, g%width, g%height)
+                g%is_old = .true.
             end if
+            if (g%is_old) call upload_pixels(self, g%texture, store%layers(slot)%rgba, g%width, g%height)
+            g%is_old = .false.
             tex = g%texture
         end associate
     end function full_texture
@@ -2433,8 +2437,12 @@ contains
             g%vertex_version = ref%vertex_version
             if (ref%kind == LAYER_IMAGE) then
                 ! uploaded when first drawn, and then only at the sizes drawn
-                if (g%texture /= 0) call texture_release(self, g%texture)
-                g%texture = 0
+                ! into the same texture if it fits, where it differs from the last one
+                if (g%texture /= 0 .and. (g%width /= l%image_width .or. g%height /= l%image_height)) then
+                    call texture_release(self, g%texture)
+                    g%texture = 0
+                end if
+                g%is_old = .true.
                 call release_mips(self, ref%slot)
                 g%width = l%image_width
                 g%height = l%image_height
