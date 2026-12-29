@@ -402,7 +402,8 @@ contains
         character(*), intent(in) :: owner, items(:)
         type(ui_node_t), intent(in) :: anchor
         type(ui_node_t) :: item
-        real :: w, bounds(4)
+        real, parameter :: SEPARATOR_HEIGHT = 5.0
+        real :: w, h, y, item_h, window_w, window_h, bounds(4)
         integer :: k
         logical :: outside
         chosen = 0
@@ -421,15 +422,23 @@ contains
             ctx%followup = .true.
             return
         end if
-        call float_begin(id_tail(owner) // ".list", anchor%x, anchor%y + anchor%height + 2.0, w, &
-            KIND_POPUP)
+        item_h = max(text_line_height(label_size()) + 6.0, 0.8 * ui_control_height())
+        h = 0.0
+        do k = 1, size(items)
+            h = h + merge(SEPARATOR_HEIGHT, item_h, trim(items(k)) == '-')
+        end do
+        ! Above the anchor where the list does not fit below it but does above.
+        y = anchor%y + anchor%height + 2.0
+        call ui_window_size(window_w, window_h)
+        if (y + h > window_h .and. anchor%y - 2.0 - h >= 0.0) y = anchor%y - 2.0 - h
+        call float_begin(id_tail(owner) // ".list", anchor%x, y, w, KIND_POPUP)
         do k = 1, size(items)
             item = ui_node_t()
             if (trim(items(k)) == '-') then
                 item%kind = UI_SEPARATOR
                 item%id = scoped_id("sep", k)
                 item%width = w
-                item%height = 5.0
+                item%height = SEPARATOR_HEIGHT
                 call place_and_emit(ctx, item)
                 cycle
             end if
@@ -440,7 +449,7 @@ contains
             item%body = ''
             item%text_size = label_size()
             item%width = w
-            item%height = max(text_line_height(label_size()) + 6.0, 0.8 * ui_control_height())
+            item%height = item_h
             if (current > 0) then
                 item%toggle = .true.
                 item%checked = k == current

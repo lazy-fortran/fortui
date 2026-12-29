@@ -15,6 +15,7 @@ program test_controls
     logical :: stick, show_modal = .false.
     real :: page_height = 400.0
     real :: x, y, w, h, y_before, vx, vy, vw, vh, gx, gy, gw, gh
+    real :: above = 0.0, ax, ay, aw, ah
     character(len=12) :: options(3), cols(2), cells(2, 5)
     type(grid_state_t) :: grid
     real, allocatable :: xy(:, :)
@@ -108,6 +109,15 @@ program test_controls
     call ui_inject_host(HOST_DISMISS, 'actions.list')
     call choice_frames(2)
     call check(.not. ui_node_rect('actions.list/item#1', x, y, w, h), 'a press outside dismisses the menu')
+    above = 500.0
+    call choice_frames(2)
+    call click('actions')
+    call check(ui_node_rect('actions', x, y, w, h) .and. ui_node_rect('actions.list/item#3', ax, ay, aw, ah), &
+        'the menu opens at the bottom of the window')
+    call check(ay + ah <= y .and. ay + ah > y - 4.0, 'and stands above its button there')
+    call click('actions')
+    above = 0.0
+    call choice_frames(2)
     call click('tool/option#2')
     call check(seg == 2, 'a segment selects its option')
 
@@ -312,11 +322,16 @@ contains
     subroutine choice_frames(count)
         integer, intent(in) :: count
         integer :: f, c
+        type(canvas_view_t) :: space
         character(len=12) :: items(3), tools(2)
         items = [character(len=12) :: 'Open', 'Rename', 'Delete']
         tools = [character(len=12) :: 'Pen', 'Eraser']
         do f = 1, count
             call ui_frame_begin()
+            if (above > 0.0) then
+                call canvas_begin('above', space, height=above)
+                call canvas_end(space)
+            end if
             call row_begin(8.0)
             if (dropdown('pick', options, pick)) continue
             c = menu('actions', 'Actions', items)
