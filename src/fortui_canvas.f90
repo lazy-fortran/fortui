@@ -26,6 +26,8 @@ module fortui_canvas
         integer :: mods = 0
         ! The middle button went down / up over the canvas in this frame.
         logical :: middle_pressed = .false., middle_released = .false.
+        ! The secondary (right) button went down over the canvas in this frame.
+        logical :: secondary_pressed = .false.
         logical :: pressed = .false.
         logical :: released = .false.
         logical :: clicked = .false.

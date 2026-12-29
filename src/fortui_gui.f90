@@ -378,18 +378,22 @@ contains
     end function gb_caps
 
     logical function gui_is_available()
-        !! An X display is named (unless headless tests ask for none with
-        !! FORTUI_HEADLESS=1). Opening it and the GPU is left to init.
+        !! An X display or a desktop (FORTDESK) is named, or the whole screen
+        !! asked for (FORTWIN=screen), unless headless tests ask for none with
+        !! FORTUI_HEADLESS=1. Opening it and the GPU is left to init.
         character(len=256) :: v
-        integer :: n, st
+        character(len=8), parameter :: PLACES(3) = [character(8) :: "DISPLAY", "FORTDESK", "FORTWIN"]
+        integer :: n, st, k
         gui_is_available = .false.
         call get_environment_variable("FORTUI_HEADLESS", v, n, st)
         if (st == 0 .and. trim(v) == "1") return
 #if defined(_WIN32) || defined(__APPLE__)
         gui_is_available = .true.
 #else
-        call get_environment_variable("DISPLAY", v, n, st)
-        gui_is_available = st == 0 .and. n > 0
+        do k = 1, size(PLACES)
+            call get_environment_variable(trim(PLACES(k)), v, n, st)
+            if (st == 0 .and. n > 0) gui_is_available = .true.
+        end do
 #endif
     end function gui_is_available
 
@@ -417,7 +421,7 @@ contains
         else
             if (.not. win_open(self%win, trim(self%config%title), self%config%width, &
                 self%config%height, visible=.false., class=program_name())) then
-                call report_error("fortui_gui", "init", "cannot open a window on the X display")
+                call report_error("fortui_gui", "init", "cannot open a window on the display")
                 deallocate(self%dev)
                 return
             end if
@@ -426,15 +430,8 @@ contains
             self%ph = self%win%height
             self%scale = self%win%scale
 #if !defined(_WIN32) && !defined(__APPLE__)
-            if (self%win%depth == 24) self%gpu_start = gpu_start_window(self%dev, &
-                self%win%conn, self%win%id, self%pw, self%ph)
-            if (.not. c_associated(self%gpu_start)) &
-                self%gpu = gpu_open_window(self%dev, self%win%conn, self%win%id, self%pw, self%ph)
-            if (.not. self%gpu .and. .not. c_associated(self%gpu_start)) then
-                call report_error("fortui_gui", "init", &
-                    "no Vulkan device can draw the window, drawing on the CPU")
-                call gpu_close(self%dev)
-            end if
+            ! Without an X server the CPU draws, for Vulkan has no window there.
+            if (c_associated(self%win%conn)) call open_gpu(self)
 #elif defined(__APPLE__)
             ! Vulkan through MoltenVK onto a CAMetalLayer under the system's
             ! controls; without a loader or device the CPU draws.
@@ -450,6 +447,19 @@ contains
         active_backends = active_backends + 1
         gb_init = .true.
     end function gb_init
+
+#if !defined(_WIN32) && !defined(__APPLE__)
+    subroutine open_gpu(self)
+        class(gui_backend_t), intent(inout) :: self
+        if (self%win%depth == 24) self%gpu_start = gpu_start_window(self%dev, &
+            self%win%conn, self%win%id, self%pw, self%ph)
+        if (c_associated(self%gpu_start)) return
+        self%gpu = gpu_open_window(self%dev, self%win%conn, self%win%id, self%pw, self%ph)
+        if (self%gpu) return
+        call report_error("fortui_gui", "init", "no Vulkan device can draw the window, drawing on the CPU")
+        call gpu_close(self%dev)
+    end subroutine open_gpu
+#endif
 
     function program_name() result(name)
         character(len=:), allocatable :: name

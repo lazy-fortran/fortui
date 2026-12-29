@@ -880,6 +880,7 @@ contains
             ev%mods = inp%mods_down
             ev%middle_pressed = inp%middle_pressed .and. node%hovered
             ev%middle_released = inp%middle_released .and. node%hovered
+            ev%secondary_pressed = inp%secondary_pressed .and. node%hovered
             ev%focused = node%focused
             ev%kind = inp%pointer_kind
             ev%pressure = inp%pressure
