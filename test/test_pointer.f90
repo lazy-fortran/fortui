@@ -4,7 +4,7 @@ program test_pointer
     !! than a frame.
     use fortui
     use fortui_backend_headless, only: headless_backend_t
-    use fortui_testing, only: ui_inject_pointer_event
+    use fortui_testing, only: ui_inject_pointer_event, ui_inject_secondary
     implicit none
     integer :: fails = 0, stat
     type(canvas_view_t) :: view
@@ -57,6 +57,14 @@ program test_pointer
     call frame()
     call check(ev%pressed .and. ev%released .and. ev%clicked, &
         'a press and release within one frame press, release and click')
+    call frame()
+
+    call ui_inject_secondary(160.0, 150.0)
+    call frame()
+    call check(ev%secondary_pressed .and. .not. ev%pressed .and. abs(ev%local_x - 150.0) < 1e-3, &
+        'the right button is reported at its place')
+    call frame()
+    call check(.not. ev%secondary_pressed, 'and only once')
 
     if (fails > 0) error stop 1
     print '(a)', 'test_pointer: all passed'
