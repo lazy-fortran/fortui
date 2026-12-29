@@ -29,7 +29,7 @@ fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "b6d697a2
 fortfont = { git = "https://github.com/lazy-fortran/fortfont.git", rev = "20b69ba6701ea6f9039770fa342db70b02e26cd4" }
 fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "ed926624d2206ad4edd4bbfc52eb79c14e000cbf" }
 fortgfx = { git = "https://github.com/lazy-fortran/fortgfx.git", rev = "147ef6535fe0048e69764a0ea214f2350b1f1da6" }
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "5815657090b5c03c7c0ae5805435f6c8dba92eb2" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "3b6cf814f1329b4dd018ff0771aefa868ecb59e2" }
 fortweb = { git = "https://github.com/lazy-fortran/fortweb.git", rev = "d9f3d2d5fdd4c3a39fdb1c5f9aa692be1016a12d" }
 
 [features]
