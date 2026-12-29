@@ -48,7 +48,7 @@ module fortui_tui
     use fortui_tb, only: tb_event, tb_init, tb_shutdown, tb_width, tb_height, tb_clear, &
         tb_present, tb_hide_cursor, tb_set_cell, tb_peek_event, tb_poll_event, &
         tb_set_clear_attrs, tb_set_input_mode, tb_set_output_mode, TB_OK, TB_KEY_CTRL_C, &
-        TB_KEY_BACKSPACE, TB_KEY_TAB, TB_KEY_ENTER, TB_KEY_ESC, TB_KEY_BACKSPACE2, &
+        TB_KEY_BACKSPACE, TB_KEY_TAB, TB_KEY_SPACE, TB_KEY_ENTER, TB_KEY_ESC, TB_KEY_BACKSPACE2, &
         TB_KEY_INSERT, TB_KEY_DELETE, TB_KEY_HOME, TB_KEY_END, TB_KEY_PGUP, TB_KEY_PGDN, &
         TB_KEY_ARROW_UP, TB_KEY_ARROW_DOWN, TB_KEY_ARROW_LEFT, TB_KEY_ARROW_RIGHT, &
         TB_KEY_MOUSE_LEFT, TB_KEY_MOUSE_RIGHT, TB_KEY_MOUSE_MIDDLE, TB_KEY_MOUSE_RELEASE, &
@@ -796,6 +796,7 @@ contains
         integer, intent(in) :: tb_key
         select case (tb_key)
         case (TB_KEY_ENTER); key = KEY_ENTER
+        case (TB_KEY_SPACE); key = KEY_SPACE
         case (TB_KEY_ESC); key = KEY_ESCAPE
         case (TB_KEY_TAB); key = KEY_TAB
         case (TB_KEY_BACKSPACE, TB_KEY_BACKSPACE2); key = KEY_BACKSPACE

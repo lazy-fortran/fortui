@@ -9,8 +9,8 @@ program test_keys_focus
     use fortui_input, only: KEY_NONE, MOD_CTRL, MOD_SHIFT, MOD_META, MOD_ALT, FOCUS_CONTROL, &
         FOCUS_FIELD, FOCUS_EDITOR, CLAIM_DELIVER, CLAIM_PREVENT
     use fortui_html, only: ui_frame_html
-    use fortui_tui, only: tui_ctrl_letter, tui_mods
-    use fortui_tb, only: TB_MOD_ALT, TB_MOD_CTRL, TB_MOD_SHIFT
+    use fortui_tui, only: tui_ctrl_letter, tui_mods, tui_map_key
+    use fortui_tb, only: TB_MOD_ALT, TB_MOD_CTRL, TB_MOD_SHIFT, TB_KEY_SPACE
     implicit none
 
     integer, parameter :: BOTH = CLAIM_DELIVER + CLAIM_PREVENT
@@ -268,6 +268,7 @@ program test_keys_focus
     call check(tui_ctrl_letter(8) == 0 .and. tui_ctrl_letter(9) == 0 .and. &
         tui_ctrl_letter(13) == 0 .and. tui_ctrl_letter(27) == 0 .and. tui_ctrl_letter(0) == 0, &
         "but not what terminals send for Backspace, Tab, Enter and Escape")
+    call check(tui_map_key(TB_KEY_SPACE) == KEY_SPACE, "Ctrl+Space is the key Space")
 
     ! --- a browser asks about keys for a canvas that takes the keyboard -------
     call ui_init(headless_backend_t(), 600, 400, "canvas keys", stat=stat)
