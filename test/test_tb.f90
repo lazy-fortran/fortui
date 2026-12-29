@@ -321,6 +321,11 @@ contains
         call check(used == 24 .and. ev%type == 0, "OSC reply is dropped")
         call tb_decode(E // "x", .false., ev, used)
         call check(used == 1 .and. ev%key == TB_KEY_ESC, "Alt+x is Escape, then x")
+        call tb_decode(achar(0) // " ", .false., ev, used)
+        call check(used == 1 .and. ev%key == TB_KEY_SPACE .and. ev%mod == TB_MOD_CTRL .and. &
+            ev%ch == 0, "Ctrl+Space")
+        call tb_decode(" ", .false., ev, used)
+        call check(ev%key == 0 .and. ev%mod == 0 .and. ev%ch == 32, "Space is a character")
         call tb_decode(E // "[C", .false., ev, used)
         call check(ev%key == TB_KEY_ARROW_RIGHT .and. ev%mod == 0, "Right without modifiers")
         call tb_decode(E // "[1;2C", .false., ev, used)

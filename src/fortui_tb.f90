@@ -26,6 +26,8 @@ module fortui_tb
     integer, parameter, public :: TB_OK = 0, TB_ERR = -1, TB_ERR_NO_EVENT = -6
     integer, parameter, public :: TB_KEY_CTRL_C = 3
     integer, parameter, public :: TB_KEY_BACKSPACE = 8, TB_KEY_TAB = 9, TB_KEY_ENTER = 13
+    ! Never without Ctrl: Space alone is a character.
+    integer, parameter, public :: TB_KEY_SPACE = 32
     integer, parameter, public :: TB_KEY_ESC = 27, TB_KEY_BACKSPACE2 = 127
     integer, parameter, public :: TB_KEY_F1 = 65535, TB_KEY_F12 = 65535 - 11
     integer, parameter, public :: TB_KEY_INSERT = 65535 - 12, TB_KEY_DELETE = 65535 - 13
@@ -425,6 +427,11 @@ contains
         if (b < 32 .or. b == 127) then
             event%type = TB_EVENT_KEY
             event%key = b
+            if (b == 0) then
+                ! Terminals send Ctrl+Space as NUL.
+                event%key = TB_KEY_SPACE
+                event%mod = TB_MOD_CTRL
+            end if
             used = 1
             return
         end if
