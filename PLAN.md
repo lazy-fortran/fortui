@@ -98,6 +98,22 @@ ours and move with the change.
       Who is present is the application's (its server); stellim shows it
       with these primitives. M1's dispatcher and transaction items stay open.
 
+## L: data of a picture (Chris, 2026-12-29)
+
+Goal: building a picture costs less than painting it. The [rules for data in memory](https://github.com/lazy-fortran/.github/blob/main/DATA.md)
+apply. A node has 51 fields today, 7 of them allocated, and is copied when it is added.
+
+- [ ] L1 `test_speed`: time and allocations for building, layout and list of three headless pictures: 60 controls, a table of 10,000 rows of which
+      50 are visible, a page of fortoffice. The first numbers stand here before L2 begins.
+- [ ] L2 Texts of a picture in one buffer that is used again, nodes with position and length. Identifiers as numbers from a table of names.
+- [ ] L3 A short node for all kinds with kind, box, flags and the position of its special data. These stand in one array for each kind.
+- [ ] L4 A picture equal to the last one ends after building: no list, no painting. Moving the pointer repaints only the nodes that change their look.
+- [ ] L5 The list goes to the window itself where the desktop paints ([D5 of FortOS](https://github.com/lazy-fortran/fortos/blob/main/ROADMAP.md#d5-messages-of-the-windows-fortwin-fortdesk-fortui)). `cpu_render` remains for others.
+- [ ] L6 Runs of letters with quarter positions between pixels for documents, whole pixels for terminals.
+
+Done when a picture of 60 controls is built and laid out in less than 0.1 ms on one core of a Ryzen 9 5950X with gfortran, twice that with ffc,
+without an allocation after the first picture. The interface for applications stays.
+
 ## U: icons, commands and page views (Chris, 2026-12-15)
 
 Goal: applications that look finished in both first-class looks, classic
