@@ -29,3 +29,6 @@ fi
 if [ $# -gt 0 ]; then since=; fi
 # shellcheck disable=SC2086
 fo test $since "$@"
+if [ -n "${FFC_DIR:-}" ]; then
+    PATH="$FFC_DIR/bin:$PATH" fpm test --compiler "$FFC_DIR/bin/gfortran"
+fi
