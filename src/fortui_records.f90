@@ -4,7 +4,7 @@ module fortui_records
     !! box_record) and per node (node_record), fields separated by US,
     !! records by RS.
     use fortui_frame, only: ui_node_t, ui_frame_t
-    use fortui_layout, only: layout_box_t
+    use fortui_layout, only: layout_box_t, KIND_ROW, KIND_COLUMN
     use fortui_text, only: ui_str
     use fortui_icons, only: icon_svg, icon_path
     implicit none
@@ -53,6 +53,11 @@ contains
         !! stick, 2 reports scrolling), accessible label, x and y.
         type(layout_box_t), intent(in) :: b
         character(len=:), allocatable :: r
+        real :: at(4)
+        ! Hosts place rows and columns themselves: the record changes only with
+        ! what they need.
+        at = 0.0
+        if (b%kind /= KIND_ROW .and. b%kind /= KIND_COLUMN) at = b%bounds
         r = 'B'//US//ui_str(b%kind)//US//ui_str(b%parent)//US//ui_str(b%after)// &
             US//ui_str(nint(b%gap))//US//ui_str(nint(b%cross))//US// &
             ui_str(nint(b%width))//US//clean(trim(b%id))//US//clean(trim(b%look))// &
@@ -60,8 +65,8 @@ contains
             ui_str(nint(b%viewport))//US//ui_str(nint(b%pad_before))//US// &
             ui_str(nint(b%pad_after))//US//ui_str(merge(1, 0, b%stick) + &
             merge(2, 0, b%reports))//US//label_of(b)//US// &
-            ui_str(b%bounds(1), 1)//US//ui_str(b%bounds(2), 1)//US// &
-            ui_str(b%bounds(3), 1)//US//ui_str(b%bounds(4), 1)
+            ui_str(at(1), 1)//US//ui_str(at(2), 1)//US// &
+            ui_str(at(3), 1)//US//ui_str(at(4), 1)
     end function box_record
 
     function node_record(n) result(r)
