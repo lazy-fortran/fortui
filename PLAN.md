@@ -574,7 +574,7 @@ This milestone must not delay application correctness or essential platform qual
 
 Existing [CI](.github/workflows/ci.yml) and fpm registered tests remain authoritative
 for the current semantic core. Code changes preserve strict warnings and backend
-import boundaries. Use the Fortran skill and pinned resident `fo gremlin` workflow
+import boundaries. Use the Fortran skill and `fo test`
 when developing Fortran; keep fpm/CMake registered checks authoritative.
 
 Each implementation records exact commits/toolchains, its independent behavioral
