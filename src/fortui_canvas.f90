@@ -28,6 +28,10 @@ module fortui_canvas
         logical :: middle_pressed = .false., middle_released = .false.
         ! The secondary (right) button went down over the canvas in this frame.
         logical :: secondary_pressed = .false.
+        ! What is carried above the canvas (UI_DRAG_*, see ui_drag), and what
+        ! was let go over it in this frame, with its text or paths, one per line.
+        integer :: drag_over = 0, dropped = 0
+        character(len=:), allocatable :: drop_text
         logical :: pressed = .false.
         logical :: released = .false.
         logical :: clicked = .false.

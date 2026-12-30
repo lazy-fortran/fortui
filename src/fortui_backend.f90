@@ -107,6 +107,7 @@ module fortui_backend
         procedure :: pop_open_file => backend_pop_open_file
         procedure :: offer_file => backend_offer_file
         procedure :: primary_set => backend_primary_set
+        procedure :: drag => backend_drag
         procedure :: primary_get => backend_primary_get
         procedure :: file_open => backend_file_open
         procedure :: file_poll => backend_file_poll
@@ -390,6 +391,16 @@ contains
         character(*), intent(in) :: url
         if (len(url) < 0 .or. self%presents < 0) continue
     end subroutine backend_open_url
+
+    logical function backend_drag(self, kind, text) result(is_carried)
+        !! Whether the host carries this to other windows, and brings it back
+        !! as input_drop where this one gets it.
+        class(ui_backend_t), intent(inout) :: self
+        integer, intent(in) :: kind
+        character(*), intent(in) :: text
+        is_carried = .false.
+        if (kind < 0 .or. len(text) < 0 .or. self%presents < 0) continue
+    end function backend_drag
 
     function backend_pop_open_file(self) result(path)
         !! Next file path handed to the app by the OS (Finder/Dock open), or "".

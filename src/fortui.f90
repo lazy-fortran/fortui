@@ -14,7 +14,7 @@ module fortui
         ui_time, ui_wake_after, ui_shortcut, ui_clipboard_set, ui_clipboard_text, ui_clipboard_html, ui_set_title, &
         ui_waker, ui_set_window_margin, ui_set_window_size, ui_set_window_visible, &
         ui_maximize_window, ui_set_fullscreen, ui_set_window_background, ui_open_url, ui_offer_file, ui_pop_open_file, ui_primary_set, &
-        ui_primary_text, ui_text_width, ui_backend_capabilities, ui_backend_caps_t, ui_backend_description, &
+        ui_primary_text, ui_drag, ui_text_width, ui_backend_capabilities, ui_backend_caps_t, ui_backend_description, &
         ui_run, ui_run_step, ui_frame_proc, ui_set_theme, ui_theme_name, ui_locale, ui_url_param, &
         ui_width_class, UI_COMPACT, UI_MEDIUM, UI_EXPANDED, UI_LARGE, ui_set_url_param, ui_location, &
         ui_store_get, ui_store_set, ui_store_use
@@ -64,7 +64,7 @@ module fortui
         UI_CURSOR_DEFAULT, UI_CURSOR_TEXT, UI_CURSOR_POINTER, UI_CURSOR_CROSSHAIR, &
         UI_CURSOR_MOVE, UI_CURSOR_RESIZE_EW, UI_CURSOR_RESIZE_NS
     use fortui_text, only: ui_str
-    use fortui_input, only: POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH
+    use fortui_input, only: POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH, UI_DRAG_NOTHING, UI_DRAG_TEXT, UI_DRAG_FILES
     use fortui_input, only: KEY_ENTER, KEY_ESCAPE, KEY_TAB, KEY_BACKSPACE, KEY_DELETE, &
         KEY_HOME, KEY_END, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN, &
         KEY_PAGE_UP, KEY_PAGE_DOWN, KEY_SPACE, KEY_INSERT, KEY_F1, KEY_F12, key_press_t, &
@@ -83,6 +83,7 @@ module fortui
     public :: ui_locale, ui_url_param, ui_width_class, UI_COMPACT, UI_MEDIUM, UI_EXPANDED, UI_LARGE
     public :: ui_set_url_param, ui_location, ui_store_get, ui_store_set, ui_store_use
     public :: POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH
+    public :: ui_drag, UI_DRAG_NOTHING, UI_DRAG_TEXT, UI_DRAG_FILES
     public :: job_t, job_start, job_running, job_done, job_wait
     public :: process_t, process_start, process_poll, process_cancel, process_wait, &
         process_run, ui_run_external, PROCESS_IDLE, PROCESS_RUNNING, PROCESS_DONE, &

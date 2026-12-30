@@ -6,7 +6,7 @@ module fortui_core
         get_default_context, set_default_context
     use fortui_input, only: input_begin_frame, input_route, input_update_pointer, input_pointer_event, &
         input_scroll, input_set_key, input_type_text, input_set_time, input_key_arrived, &
-        input_has_events, KEY_ESCAPE, input_apply_host, input_host_event, input_key_press, &
+        input_has_events, KEY_ESCAPE, input_apply_host, input_carry, input_drop, input_host_event, input_key_press, &
         input_sort_presses, input_shortcut, input_commit_chords, input_presses_wait, FOCUS_PLAIN, &
         FOCUS_CONTROL, FOCUS_RANGE, FOCUS_FIELD, FOCUS_EDITOR, FOCUS_TERMINAL, FOCUS_LIST
     use fortui_layout, only: layout_reset, layout_check_balance, layout_boxes, layout_unsettled
@@ -47,7 +47,7 @@ module fortui_core
     public :: ui_set_window_size, ui_set_window_visible, ui_maximize_window, ui_set_fullscreen, ui_open_url, ui_offer_file
     public :: ui_pop_open_file
     public :: ui_set_window_background
-    public :: ui_primary_set, ui_primary_text
+    public :: ui_primary_set, ui_primary_text, ui_drag
     public :: ui_key_pressed, ui_text_width, ui_backend_capabilities, ui_backend_caps_t, ui_native_menus
     public :: ui_shortcut, ui_set_theme, ui_theme_name
     public :: ui_backend_description, ui_run, ui_run_step, ui_frame_proc
@@ -313,6 +313,7 @@ contains
         ! Synthetic events (automation/tests) are normalized input for any backend.
         call apply_injected(ctx)
 
+        call input_carry(ctx%input)
         call input_apply_host(ctx%input)
         call input_route(ctx%input, ctx%previous_frame)
         ctx%text_focused = focused_kind(ctx) == UI_TEXT_INPUT .or. &
@@ -657,6 +658,8 @@ contains
         if (ctx%inject_menu_tag > 0) ctx%input%menu_tag = ctx%inject_menu_tag
         if (ctx%inject_secondary) ctx%input%secondary_pressed = .true.
         ctx%inject_secondary = .false.
+        if (ctx%inject_drop > 0) call input_drop(ctx%input, ctx%inject_x, ctx%inject_y, ctx%inject_drop, ctx%inject_load)
+        ctx%inject_drop = 0
         ctx%inject_menu_tag = 0
         ctx%inject_pointer = .false.
         ctx%inject_wheel = 0.0
@@ -758,6 +761,23 @@ contains
         if (.not. associated(ctx)) return
         if (ctx%initialized) call ctx%backend%primary_set(text)
     end subroutine ui_primary_set
+
+    subroutine ui_drag(kind, text)
+        !! The pressed pointer pulls this out of the window: a text (UI_DRAG_TEXT)
+        !! or the paths of files, one per line (UI_DRAG_FILES). The canvas where the
+        !! button comes up gets it as `dropped` of its canvas_events_t. That can be
+        !! one of another window where the desktop carries it (fortdesk), elsewhere
+        !! only one of this window.
+        integer, intent(in) :: kind
+        character(*), intent(in) :: text
+        type(fortui_context_t), pointer :: ctx
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        if (.not. (ctx%initialized .and. ctx%input%pointer_down)) return
+        if (ctx%backend%drag(kind, text)) return
+        ctx%input%load_kind = kind
+        ctx%input%load = text
+    end subroutine ui_drag
 
     function ui_primary_text() result(text)
         !! The primary selection ("" when empty or the host has none).

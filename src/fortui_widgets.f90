@@ -881,6 +881,11 @@ contains
             ev%middle_pressed = inp%middle_pressed .and. node%hovered
             ev%middle_released = inp%middle_released .and. node%hovered
             ev%secondary_pressed = inp%secondary_pressed .and. node%hovered
+            if (node%hovered) then
+                ev%drag_over = inp%drag_over
+                ev%dropped = inp%dropped
+                if (ev%dropped > 0) ev%drop_text = inp%drop_text
+            end if
             ev%focused = node%focused
             ev%kind = inp%pointer_kind
             ev%pressure = inp%pressure
