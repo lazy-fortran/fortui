@@ -110,7 +110,8 @@ module fortui_theme
     public :: theme_plain, theme_classic, theme_fluent, theme_macos, theme_named
     public :: theme_current, theme_set, theme_select, theme_requested
     logical, save :: follow_desktop = .false.
-    public :: theme_refresh, theme_follows_desktop
+    logical, save :: told = .false.         ! the desktop has said its look, no need to ask
+    public :: theme_refresh, theme_follows_desktop, theme_told
     public :: theme_rgb, theme_names, tui_theme_requested
 
 contains
@@ -399,6 +400,7 @@ contains
         type(ui_theme_t), intent(in) :: t
         theme = t
         follow_desktop = .false.
+        told = .false.
     end subroutine theme_set
 
     function theme_requested(fallback) result(name)
@@ -481,7 +483,7 @@ contains
         integer, intent(in), optional :: preference
         integer :: p
         changed = .false.
-        if (.not. follow_desktop) return
+        if (.not. follow_desktop .or. told) return
         p = 0
         if (present(preference)) then
             p = preference
@@ -495,6 +497,21 @@ contains
             theme = theme_fluent(p == 1)
         end if
     end function
+
+    logical function theme_told(name) result(changed)
+        !! The desktop shows this window in the look `name`, which a theme that
+        !! follows the desktop then has as well, until the next one.
+        character(*), intent(in) :: name
+        type(ui_theme_t) :: t
+        logical :: ok
+        changed = .false.
+        if (.not. follow_desktop) return
+        call theme_named(name, t, ok)
+        if (.not. ok) return
+        told = .true.
+        changed = theme%name /= t%name
+        if (changed) theme = t
+    end function theme_told
 
     pure function lower(s) result(t)
         character(*), intent(in) :: s
