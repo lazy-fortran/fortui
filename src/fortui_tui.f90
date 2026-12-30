@@ -1481,6 +1481,7 @@ contains
             if (row >= 0 .and. last >= first) call draw_from(self, x + 1, y + row, &
                 node%body(first:last), merge(shift, 0, row + top == caret_line), fg, bg, &
                 max(0, w - 2))
+            if (row >= 0 .and. node%focused) call draw_selected(first, last, merge(shift, 0, row + top == caret_line))
             if (last >= len(node%body)) exit
             first = last + 2
             row = row + 1
@@ -1489,6 +1490,18 @@ contains
         if (node%focused .and. caret_line - top < h) call put_cell(self, &
             x + 1 + caret_col - shift, y + caret_line - top, caret_char(node%body, node%caret), &
             bg, fg)
+    contains
+        subroutine draw_selected(first, last, skip)
+            !! What is selected of a line, in the colours of a chosen row.
+            integer, intent(in) :: first, last, skip
+            integer :: a, b, column
+            a = max(first, min(node%mark, node%caret) + 1)
+            b = min(last, max(node%mark, node%caret))
+            if (b < a) return
+            column = utf8_length(node%body(first:a - 1)) - skip
+            call draw_from(self, x + 1 + max(0, column), y + row, node%body(a:b), max(0, -column), &
+                colour(self, self%pal%on_cursor), colour(self, self%pal%cursor), max(0, w - 2 - max(0, column)))
+        end subroutine draw_selected
     end subroutine draw_field
 
     integer function caret_char(body, caret) result(cp)

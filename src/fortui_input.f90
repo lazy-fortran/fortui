@@ -82,6 +82,8 @@ module fortui_input
         ! Where the character's text starts in the frame's text (bytes before
         ! it), or -1 for a key that types none.
         integer :: text_at = -1
+        ! Named keys for the widgets that came before it in its frame.
+        integer :: keys_before = 0
         logical :: wanted = .false.
         logical :: final = .false.
         integer :: first_key = KEY_NONE
@@ -531,6 +533,9 @@ contains
         if (key == KEY_NONE) p%code = code
         p%mods = iand(mods, MOD_CTRL + MOD_ALT + MOD_SHIFT + MOD_META)
         call canonical(p%code, p%mods, .false.)
+        ! where among the typed text a field's own command came
+        if (edits_text(p%code, p%mods)) p%text_at = input%text_len
+        p%keys_before = input%key_count
         if (present(repeat)) p%repeat = repeat
         if (present(mac)) p%mac = mac
         if (present(focus)) p%focus = focus
@@ -716,10 +721,18 @@ contains
         same = c%key(step) == key .and. c%code(step) == code .and. want == mods
     end function step_is
 
-    pure logical function focus_uses(focus, key, mods) result(uses)
+    pure logical function edits_text(code, mods) result(yes)
+        !! Select all, copy, cut and paste, which a text field does itself.
+        integer, intent(in) :: code, mods
+        yes = .false.
+        if (mods /= MOD_CTRL .and. mods /= MOD_META) return
+        yes = any(code == iachar(['a', 'c', 'x', 'v']))
+    end function edits_text
+
+    pure logical function focus_uses(focus, key, code, mods) result(uses)
         !! Whether the control with the focus acts on the press itself. A press
-        !! with Ctrl or Meta is never its own.
-        integer, intent(in) :: focus, key, mods
+        !! with Ctrl or Meta is its own only where it edits a text field.
+        integer, intent(in) :: focus, key, code, mods
 
         uses = .false.
         ! A terminal takes everything but Ctrl+Shift and Meta chords, which
@@ -729,6 +742,7 @@ contains
                 iand(mods, MOD_CTRL + MOD_SHIFT) /= MOD_CTRL + MOD_SHIFT
             return
         end if
+        if ((focus == FOCUS_FIELD .or. focus == FOCUS_EDITOR) .and. edits_text(code, mods)) uses = .true.
         if (iand(mods, MOD_CTRL + MOD_META) /= 0) return
         select case (focus)
         case (FOCUS_CONTROL)
@@ -765,7 +779,7 @@ contains
         p%sorted = .true.
         at = p%focus
         if (at == FOCUS_UNKNOWN) at = focus
-        p%consumed = focus_uses(at, p%key, p%mods)
+        p%consumed = focus_uses(at, p%key, p%code, p%mods)
         if (p%consumed) then
             track%armed = .false.
             return
@@ -849,6 +863,7 @@ contains
             end do
             input%press_shown = i
         end do shown
+        if (input%press_shown < input%press_count) input%presses(input%press_shown + 1:input%press_count)%keys_before = 0
         ! So does the text of the keys that wait.
         do i = input%press_shown + 1, input%press_count
             k = input%presses(i)%text_at

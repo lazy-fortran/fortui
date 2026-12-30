@@ -15,7 +15,8 @@ program test_text_area
     character(len=:), allocatable :: note, one, html
     logical :: changed, submitted, one_submitted, found
     real :: x, y, w, h, single_h
-    integer :: stat
+    character(len=4) :: focus = ""
+    integer :: stat, n_copy = 0
 
     note = ""
     one = ""
@@ -83,15 +84,86 @@ program test_text_area
     call frame()
     call check(one == "q" .and. one_submitted, "a field of one line submits on Enter")
 
+    call selections()
     call ui_shutdown()
     print *, "fortui text area tests passed"
 
 contains
 
+    subroutine selections()
+        !! Selecting, replacing, copying, cutting and pasting with keys, the
+        !! drag of the pointer, and what of it is drawn in the selection's colour.
+        use fortui_input, only: KEY_NONE, MOD_CTRL, MOD_SHIFT
+        use fortui_testing, only: ui_inject_press
+        integer, parameter :: A = iachar('a'), C = iachar('c'), CUT = iachar('x'), V = iachar('v')
+        one = "old name.docx"
+        note = "first" // NL // "second"
+        focus = "note"
+        call frame()
+        focus = "one"
+        call frame()
+        focus = ""
+        call ui_inject_text("new")
+        call frame()
+        call check(one == "new", "typing replaces a field that got the focus without a click: " // one)
+        focus = "note"
+        call frame()
+        focus = ""
+        call press(KEY_NONE, A, MOD_CTRL)
+        call press(KEY_NONE, C, MOD_CTRL)
+        call check(ui_clipboard_text() == "first" // NL // "second", "all of a text of two lines is copied")
+        call check(n_copy == 0, "and the application does not see the key of the copy")
+        call ui_inject_text("x")
+        call frame()
+        call check(note == "x", "typing replaces what is selected: " // note)
+        focus = "one"
+        call frame()
+        focus = ""
+        call press(KEY_NONE, V, MOD_CTRL)
+        call check(one == "first second", "a field of one line takes lines as words: " // one)
+        call ui_inject_key(KEY_HOME)
+        call frame()
+        call ui_inject_key(KEY_ARROW_RIGHT)
+        call frame()
+        ! as a host reports Shift with a key: to the shortcuts and to the widgets
+        call ui_inject_press(KEY_END, 0, MOD_SHIFT)
+        call ui_inject_key(KEY_END)
+        call press(KEY_NONE, CUT, MOD_CTRL)
+        call check(one == "f" .and. ui_clipboard_text() == "irst second", "Shift with End selects, and it is cut: " // one)
+        call ui_inject_key(KEY_END)
+        call press(KEY_NONE, V, MOD_CTRL)
+        call check(one == "first second", "and pasted at the caret: " // one)
+        call ui_inject_key(KEY_ESCAPE)
+        call frame()
+        call press(KEY_NONE, C, MOD_CTRL)
+        call check(n_copy == 1, "without the focus in a field the application has the key")
+        found = ui_node_rect("one", x, y, w, h)
+        call ui_inject_pointer(x + 3.0, y + 0.5 * h, .true.)
+        call frame()
+        call ui_inject_pointer(x + 30.0, y + 0.5 * h, .true.)
+        call frame()
+        call ui_inject_pointer(x + w - 3.0, y + 0.5 * h, .true.)
+        call frame()
+        call ui_inject_pointer(x + w - 3.0, y + 0.5 * h, .false.)
+        call frame()
+        call ui_inject_key(KEY_BACKSPACE)
+        call frame()
+        call check(one == "", "a drag across the field selects all of it: " // one)
+    end subroutine selections
+
+    subroutine press(key, code, mods)
+        use fortui_testing, only: ui_inject_press
+        integer, intent(in) :: key, code, mods
+        call ui_inject_press(key, code, mods)
+        call frame()
+    end subroutine press
+
     subroutine frame()
         call ui_frame_begin()
         changed = text_input("note", note, placeholder="Note", submitted=submitted, lines=3)
         if (text_input("one", one, submitted=one_submitted)) continue
+        if (len_trim(focus) > 0) call ui_focus(trim(focus))
+        if (ui_shortcut("mod+c")) n_copy = n_copy + 1
         call ui_present()
     end subroutine frame
 

@@ -1014,6 +1014,7 @@ contains
                 call placeholder(list, node, x + pad, ty, lh)
             else
                 call text_run(list, node%body, tx, ty, lh, FACE_REGULAR, node%text_size * s, ink)
+                call selected(list, node, 1, len(node%body), tx, ty, lh)
             end if
             if (node%focused) call caret(list, tx + caret_x, ty, lh)
         else
@@ -1036,6 +1037,7 @@ contains
                     end if
                     if (last >= first) call text_run(list, node%body(first:last), x + pad, &
                         ty + row * lh, lh, FACE_REGULAR, node%text_size * s, ink)
+                    call selected(list, node, first, last, x + pad, ty + row * lh, lh)
                     if (node%caret >= first - 1 .and. node%caret <= last) then
                         caret_row = row
                         caret_x = 0.0
@@ -1058,6 +1060,24 @@ contains
         end if
         call unclip(list)
     end subroutine paint_field
+
+    subroutine selected(list, node, first, last, x, y, lh)
+        !! What is selected of the bytes `first` to `last`, a line of the field
+        !! that starts at x.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        integer, intent(in) :: first, last
+        real, intent(in) :: x, y, lh
+        integer :: a, b
+        real :: left, right
+        a = max(first, min(node%mark, node%caret) + 1)
+        b = min(last, max(node%mark, node%caret))
+        if (.not. node%focused .or. b < a) return
+        left = real(nint(text_width(node%body(first:a - 1), node%text_size) * s))
+        right = real(nint(text_width(node%body(first:b), node%text_size) * s))
+        call rect(list, x + left, y, right - left, lh, theme%selection)
+        call text_run(list, node%body(a:b), x + left, y, lh, FACE_REGULAR, node%text_size * s, theme%on_selection)
+    end subroutine selected
 
     subroutine placeholder(list, node, x, y, lh)
         type(paint_list_t), intent(inout) :: list

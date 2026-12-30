@@ -491,7 +491,8 @@ contains
         !! field keeps everything typed into it and gives up only ArrowUp,
         !! ArrowDown, Enter and Escape, a field of several lines only Escape; a
         !! button keeps Enter and Space, a slider also the navigation keys. A
-        !! chord with ctrl, meta or mod is pressed wherever the focus is.
+        !! chord with ctrl, meta or mod is pressed wherever the focus is, but
+        !! mod+a, mod+c, mod+x and mod+v in a text field are the field's.
         !!
         !! A chord pressed several times before a frame is pressed in as many
         !! frames, one after the other, so no press is lost.
