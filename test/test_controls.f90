@@ -99,20 +99,38 @@ program test_controls
     call check(.not. ui_node_rect('pick.list/item#1', x, y, w, h), 'Escape closes the list')
 
     call click('actions')
-    call check(ui_node_rect('actions.list/item#2', x, y, w, h), 'a click opens the menu')
+    call check(ui_node_rect('actions.list/item#3', x, y, w, h), 'a click opens the menu')
     ! The menu floats over the page button beneath it and takes the click.
     call check(ui_node_rect('under-b', vx, vy, vw, vh) .and. vy < y + h .and. vy + vh > y, &
         'the page button lies under the open menu')
-    call click('actions.list/item#2')
-    call check(chosen == 2 .and. page_clicks == 0, 'the menu item, not the page beneath, takes the click')
+    call click('actions.list/item#3')
+    call check(chosen == 3 .and. page_clicks == 0, 'the menu item, not the page beneath, takes the click')
     call click('actions')
     call ui_inject_host(HOST_DISMISS, 'actions.list')
     call choice_frames(2)
     call check(.not. ui_node_rect('actions.list/item#1', x, y, w, h), 'a press outside dismisses the menu')
+    chosen = 0
+    call press(KEY_ENTER)
+    call check(ui_node_rect('actions.list/item#1', x, y, w, h), 'Enter opens the menu of the button with the focus')
+    call press(KEY_ARROW_DOWN)
+    call press(KEY_ENTER)
+    call check(chosen == 3, 'Down goes past the separator and Enter chooses the command')
+    call check(.not. ui_node_rect('actions.list/item#1', x, y, w, h), 'and closes the menu')
+    chosen = 0
+    call press(KEY_ENTER)
+    call press(KEY_ARROW_UP)
+    call press(KEY_SPACE)
+    call check(chosen == 4, 'Up goes from the first command to the last, Space chooses it')
+    pick = 2
+    call click('pick')
+    call press(KEY_ARROW_DOWN)
+    call check(pick == 2 .and. ui_node_rect('pick.list/item#1', x, y, w, h), 'Down in the open list only marks an option')
+    call press(KEY_ENTER)
+    call check(pick == 3 .and. .not. ui_node_rect('pick.list/item#1', x, y, w, h), 'Enter selects it and closes the list')
     above = 500.0
     call choice_frames(2)
     call click('actions')
-    call check(ui_node_rect('actions', x, y, w, h) .and. ui_node_rect('actions.list/item#3', ax, ay, aw, ah), &
+    call check(ui_node_rect('actions', x, y, w, h) .and. ui_node_rect('actions.list/item#4', ax, ay, aw, ah), &
         'the menu opens at the bottom of the window')
     call check(ay + ah <= y .and. ay + ah > y - 4.0, 'and stands above its button there')
     call click('actions')
@@ -319,12 +337,18 @@ contains
         call ui_present()
     end subroutine virtual_frame
 
+    subroutine press(key)
+        integer, intent(in) :: key
+        call ui_inject_key(key)
+        call choice_frames(2)
+    end subroutine press
+
     subroutine choice_frames(count)
         integer, intent(in) :: count
         integer :: f, c
         type(canvas_view_t) :: space
-        character(len=12) :: items(3), tools(2)
-        items = [character(len=12) :: 'Open', 'Rename', 'Delete']
+        character(len=12) :: items(4), tools(2)
+        items = [character(len=12) :: 'Open', '-', 'Rename', 'Delete']
         tools = [character(len=12) :: 'Pen', 'Eraser']
         do f = 1, count
             call ui_frame_begin()
