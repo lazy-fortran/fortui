@@ -34,8 +34,8 @@ module fortui
         ui_set_cell_font, ui_focus, ui_has_focus, &
         ui_reveal
     use fortui_controls, only: icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour, toast, &
-        modal_begin, modal_end, group_begin, group_end, scroll_begin, scroll_end, virtual_list_begin, virtual_list_end, &
-        grid_state_t, data_grid
+        modal_begin, modal_end, group_begin, group_end, scroll_begin, scroll_end, virtual_list_begin, virtual_list_end
+    use fortui_grid, only: grid_state_t, data_grid
     use fortui_icons, only: icon_names
     use fortui_fields, only: number_input, tree_view
     use fortui_shell, only: ui_instance_claim, ui_instance_send, ui_instance_listen, ui_instance_pop, &

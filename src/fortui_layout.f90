@@ -73,6 +73,7 @@ module fortui_layout
 
     type, public :: layout_box_t
         !! A container as hosts that lay out themselves (the browser) need it.
+        !! Place, the width it may take and its height.
         real :: bounds(4) = 0.0
         integer :: kind = KIND_COLUMN
         integer :: parent = 0
@@ -591,6 +592,9 @@ contains
             height = layout_stack(stack_depth)%fixed_h
         end if
 
+        associate (e => layout_stack(stack_depth))
+            if (all(boxes(e%box)%bounds <= 0.0)) boxes(e%box)%bounds = [e%origin_x, e%origin_y, e%region_w, height]
+        end associate
         if (layout_stack(stack_depth - 1)%wrap .and. layout_stack(stack_depth - 1)%direction == DIR_ROW &
             .and. len(layout_stack(stack_depth)%scope) > 0) call note_width(layout_stack(stack_depth)%scope, width)
         stack_depth = stack_depth - 1

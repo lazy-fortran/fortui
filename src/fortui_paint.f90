@@ -270,6 +270,9 @@ contains
         ! with the containers that give it a surface first.
         do layer = 0, 2
             do i = 1, frame%box_count
+                if (theme%kind /= STYLE_NATIVE .and. index(frame%boxes(i)%look, 'fui-grid-') == 1) then
+                    if (box_layer(frame, i) == layer) call paint_grid_box(list, frame, i)
+                end if
                 associate(b => frame%boxes(i)%bounds, kind => frame%boxes(i)%kind)
                     if (layer == 1 .and. (kind == KIND_POPUP .or. kind == KIND_TOASTS) .and. &
                         theme%kind /= STYLE_NATIVE) then
@@ -418,6 +421,10 @@ contains
         integer, intent(in) :: index
         type(paint_cmd_t) :: cmd
 
+        if (grid_cell(node)) then
+            call paint_grid_cell(list, frame, node)
+            return
+        end if
         select case (node%kind)
         case (UI_TEXT, UI_LINK)
             call paint_text_node(list, node)
@@ -495,8 +502,6 @@ contains
         character(len=:), allocatable :: str
 
         call node_box(node, x, y, w, h)
-        ! Cells of a data grid start where their heading's label does.
-        if (node%look == 'fui-grid-cell') x = x + real(nint(ui_pad() * s))
         weight = style_weight(node%style)
         c = tone_colour(node%tone)
         if (node%style == UI_CAPTION .and. node%tone == UI_TONE_NORMAL) &
@@ -1243,8 +1248,73 @@ contains
     logical function aligned_start(node)
         !! Buttons whose label starts at their left edge (data grid headings and cells).
         type(ui_node_t), intent(in) :: node
-        aligned_start = node%look == 'fui-grid-head' .or. node%look == 'fui-grid-cell'
+        aligned_start = node%look == 'fui-grid-head' .or. node%look == 'fui-grid-head-number' .or. &
+            grid_cell(node)
     end function aligned_start
+
+    logical function grid_cell(node)
+        !! A cell of a data grid, `fui-grid-number` in a column of numbers.
+        type(ui_node_t), intent(in) :: node
+        grid_cell = node%look == 'fui-grid-cell' .or. node%look == 'fui-grid-number'
+    end function grid_cell
+
+    subroutine paint_grid_box(list, frame, box)
+        !! The line under the headings of a data grid and the fill of the row
+        !! that is selected or under the pointer.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_frame_t), intent(in) :: frame
+        integer, intent(in) :: box
+        integer(int32) :: fill
+        real :: x, y, w, h, view(4)
+        associate (b => frame%boxes(box))
+            x = px(b%bounds(1))
+            w = px(b%bounds(1) + b%bounds(3)) - x
+            if (b%look == 'fui-grid-head') then
+                if (theme%kind /= STYLE_CLASSIC) call rect(list, x, px(b%bounds(2) + b%bounds(4) + 1.0), &
+                    w, max(1.0, real(nint(s))), theme%outline_variant)
+                return
+            end if
+            fill = 0
+            if (b%look == 'fui-grid-row-hovered' .and. theme%kind /= STYLE_CLASSIC) fill = theme%hilight
+            if (b%look == 'fui-grid-row-selected') fill = merge(theme%selection, theme%chosen, theme%kind == STYLE_CLASSIC)
+            if (fill == 0) return
+            y = px(b%bounds(2))
+            h = px(b%bounds(2) + b%bounds(4)) - y
+            view = frame%boxes(b%parent)%bounds
+            call clip(list, px(view(1)), px(view(2)), px(view(1) + view(3)) - px(view(1)), &
+                px(view(2) + view(4)) - px(view(2)))
+            call rect(list, x, y, w, h, fill, radius=theme%control_radius * s)
+            call unclip(list)
+        end associate
+    end subroutine paint_grid_box
+
+    subroutine paint_grid_cell(list, frame, node)
+        !! The text of a cell, numbers at the right. The first cell of a row
+        !! carries the focus, whose ring surrounds the whole row.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_frame_t), intent(in) :: frame
+        type(ui_node_t), intent(in) :: node
+        real :: x, y, w, h, pad, tx
+        integer(int32) :: ink
+        character(len=:), allocatable :: str
+        call node_box(node, x, y, w, h)
+        pad = real(nint(ui_pad() * s))
+        ink = theme%on_surface
+        if (theme%kind == STYLE_CLASSIC .and. frame%boxes(node%box)%look == 'fui-grid-row-selected') &
+            ink = theme%on_selection
+        str = text_fit(trim(node%text), node%text_size, (w - 2.0 * pad) / s, TEXT_STYLE_REGULAR)
+        tx = x + pad
+        if (node%look == 'fui-grid-number') tx = x + w - pad - &
+            real(nint(text_width(str, node%text_size, TEXT_STYLE_REGULAR) * s))
+        call label(list, str, tx, y, h, node%text_size, TEXT_STYLE_REGULAR, ink)
+        if (.not. node%focused) return
+        w = px(frame%boxes(node%box)%bounds(1) + frame%boxes(node%box)%bounds(3)) - x
+        if (theme%kind == STYLE_CLASSIC) then
+            call dotted_box(list, x, y, w, h, ink)
+        else
+            call fluent_focus(list, x, y, w, h, theme%control_radius * s)
+        end if
+    end subroutine paint_grid_cell
 
     subroutine icon_at(list, name, x, y, size_px, c)
         !! Icon `name` in the square at (x, y) of `size_px` pixels: from the
@@ -1385,14 +1455,14 @@ contains
         end if
         call node_box(node, x, y, w, h)
         weight = style_weight(ROLE_LABEL)
-        ! Grid cells read as text, not as labels of buttons.
-        if (node%look == 'fui-grid-cell' .or. node%kind == UI_SELECT) weight = style_weight(1)
+        if (node%kind == UI_SELECT) weight = style_weight(1)
         ink = button_ink(plain)
         pad = real(nint(ui_pad() * s))
         is = 0.0
         ! an icon no taller than its button (a number field's step arrows)
         if (allocated(node%icon)) is = min(icon_px(node%text_size), max(real(nint(8.0 * s)), h - 4.0 * u))
         gap = real(nint(6.0 * s))
+        if (is <= 0.0 .and. node%kind /= UI_SELECT) gap = 0.0
         str = trim(node%text)
         if (node%kind == UI_SELECT) then
             is = real(nint(1.25 * node%text_size * s))
@@ -1406,6 +1476,12 @@ contains
         if (len(str) > 0) tw = text_width(str, node%text_size, weight) * s
         if (aligned_start(node)) then
             sx = x + pad
+            if (node%look == 'fui-grid-head-number') then
+                ! Over the numbers, its arrow before it.
+                sx = x + w - pad - real(nint(tw))
+                if (is > 0.0) call icon_at(list, node%icon, sx - gap - is, y + real(floor(0.5 * (h - is))), is, ink)
+                is = 0.0
+            end if
             if (len(str) > 0) call label(list, str, sx, y, h, node%text_size, weight, ink)
             if (is > 0.0) call icon_at(list, node%icon, sx + tw + gap, &
                 y + real(floor(0.5 * (h - is))), is, ink)
