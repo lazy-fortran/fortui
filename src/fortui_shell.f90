@@ -102,6 +102,9 @@ contains
         type(status_t) :: status
         ui_instance_listen = .false.
         if (allocated(arrived)) return
+#ifdef FORTUI_FORTOS
+        return ! nothing takes the lists beside the program, as there are no threads
+#endif
         call network_listen_local(listener, socket, status)
         if (.not. status%ok()) return
         arrived = ""
