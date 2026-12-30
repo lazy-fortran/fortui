@@ -6,7 +6,7 @@ program test_hidden
     use fortstd_network
     use fortstd_parallel, only: background_t, background_start, background_wait
     use fortstd_status, only: status_t
-    use fortstd_system, only: folder_create_temporary, folder_remove_tree
+    use fortstd_system, only: folder_create_temporary, folder_remove_tree, time_sleep
     use fortui
     use fortui_gui, only: gui_backend_t
     use fortwin_wire
@@ -23,7 +23,8 @@ program test_hidden
     type(status_t) :: status
     character(len=:), allocatable :: folder
     character(len=8) :: line
-    integer, save :: before = 0, hidden = 0, after = 0
+    integer, save, volatile :: before = 0, hidden = 0, after = 0   ! counted by the desktop
+    logical :: is_leaving = .false.
     integer :: stat, j, k
     type(canvas_view_t) :: view
     real :: now, last = 0.0, passed = 0.0, seen_time = 0.0, hidden_time = 0.0
@@ -56,7 +57,11 @@ program test_hidden
         end if
         if (k == 30) call ui_set_title("hide me")
         if (k == 60) call ui_set_title("show me")
-        if (k == 90) call ui_set_title("close me")
+        if (k <= 60) cycle
+        call time_sleep(10000000_8)             ! until the desktop has shown the window again
+        if (is_leaving .or. k < 90 .or. (after == 0 .and. k < 950)) cycle
+        call ui_set_title("close me")
+        is_leaving = .true.
     end do
     call ui_shutdown()
     call background_wait(desktop)
