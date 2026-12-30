@@ -4,7 +4,7 @@ module fortui_frame
     use fortui_layout, only: layout_box_t
     use fortui_theme, only: theme, FACE_STRONG, FACE_MONO, ROLE_LABEL, ROLE_COUNT
     use fortui_text, only: text_line_t, text_cell, TEXT_DEFAULT_SIZE, TEXT_STYLE_REGULAR, &
-        TEXT_STYLE_BOLD, TEXT_STYLE_MONO, text_hash
+        TEXT_STYLE_BOLD, TEXT_STYLE_MONO, text_hash, text_masked
     implicit none
     private
 
@@ -222,10 +222,14 @@ module fortui_frame
         character(len=:), allocatable :: file_accept
         ! Name of a control shown as a symbol: its tooltip and accessible name.
         character(len=:), allocatable :: tooltip
+        ! Name of a control for assistive technology, where its text is no label.
+        character(len=:), allocatable :: name
+        ! A field whose text nobody sees (a key, a password): hosts show ui_node_shown.
+        logical :: secret = .false.
         character(len=:), allocatable :: body
         type(text_line_t), allocatable :: lines(:)
         integer :: line_count = 0
-        real :: scroll = 0.0
+        real :: scroll = 0.0, scroll_x = 0.0
         real :: content_height = 0.0
         integer :: caret = 0
         ! Where a text field's selection begins, equal to the caret without one.
@@ -294,7 +298,7 @@ module fortui_frame
     public :: style_size, style_weight, label_size
     public :: ui_scroll_padding, ui_scrollbar_width, ui_input_padding, ui_control_padding
     public :: ui_control_height, ui_control_min_width, ui_check_size, ui_check_gap
-    public :: ui_tab_height
+    public :: ui_tab_height, ui_node_shown
 
 contains
 
@@ -341,6 +345,18 @@ contains
     real function ui_tab_height()
         ui_tab_height = theme%tab_height
     end function ui_tab_height
+
+    function ui_node_shown(node) result(shown)
+        !! A field as it is drawn: of a secret one the bullets, with the caret
+        !! and the selection at their places among them.
+        type(ui_node_t), intent(in) :: node
+        type(ui_node_t) :: shown
+        shown = node
+        if (.not. node%secret .or. .not. allocated(node%body)) return
+        shown%body = text_masked(node%body)
+        shown%caret = len(text_masked(node%body(1:node%caret)))
+        shown%mark = len(text_masked(node%body(1:node%mark)))
+    end function ui_node_shown
 
     real function style_size(style) result(size)
         !! Logical text size of a style token in the current theme.

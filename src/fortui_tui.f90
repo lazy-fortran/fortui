@@ -18,7 +18,7 @@ module fortui_tui
     use iso_fortran_env, only: int32, int64
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, UI_MENU_ITEM, UI_SEPARATOR, &
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, UI_CAPTION, UI_GROUP, &
-        UI_CHIP, UI_ICON, UI_SELECT, &
+        UI_CHIP, UI_ICON, UI_SELECT, ui_node_shown, &
         UI_HEADING, UI_TITLE, ui_scroll_padding, UI_EMPHASIS_PRIMARY, UI_TONE_NORMAL, &
         UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, UI_TONE_ACCENT, UI_TONE_LINK, &
         UI_TONE_ATTENTION, UI_TONE_STRONG, UI_TONE_KEYWORD, UI_TONE_HUNK, LAYER_CELLS, &
@@ -1339,7 +1339,7 @@ contains
             case (UI_SCROLL_TEXT, UI_LIST_BOX)
                 call draw_scroll_text(self, node, x, y, w, h)
             case (UI_TEXT_INPUT, UI_TEXT_AREA)
-                call draw_field(self, node, x, y, w, h)
+                call draw_field(self, ui_node_shown(node), x, y, w, h)
             case (UI_ICON)
                 if (allocated(node%glyph)) call draw_string(self, x, y, node%glyph, &
                     tone_attr(self, node%tone), colour(self, p%panel), w, .false.)
@@ -1466,8 +1466,8 @@ contains
         end do
         caret_col = 0
         if (node%caret >= line_start) caret_col = utf8_length(node%body(line_start:node%caret))
-        shift = max(0, caret_col - (w - 3))
-        top = max(0, caret_line - h + 1)
+        shift = min(caret_col, max(nint(node%scroll_x / CELL_W_DP), caret_col - (w - 3)))
+        top = min(caret_line, max(nint(node%scroll / CELL_H_DP), caret_line - h + 1))
         first = 1
         row = -top
         do

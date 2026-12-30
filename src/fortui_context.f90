@@ -14,7 +14,7 @@ module fortui_context
         !! UI-local runtime state retained per widget identity (scroll, caret, caches).
         character(len=96) :: id = ""
         integer :: last_frame = -1
-        real :: scroll = 0.0
+        real :: scroll = 0.0, scroll_x = 0.0
         real :: anchor = 0.0
         logical :: dragging = .false.
         logical :: captured = .false.

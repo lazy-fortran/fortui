@@ -699,6 +699,8 @@ addToLibrary({
       if (kind === 2 || kind === 5 || kind === 6 || kind === 7 || kind === 10) s.height = f[5] + 'px';
       if (f[21] && f[21][0] === '1') el.setAttribute('data-file-accept', f[21].slice(1));
       else el.removeAttribute('data-file-accept');
+      if ([3, 8, 10, 11, 14].includes(kind) && f[26] && el.getAttribute('aria-label') !== f[26])
+        el.setAttribute('aria-label', f[26]);
       switch (kind) {
         case 2:
           FUI.labelled(el, f[23] || '', text);
@@ -799,6 +801,10 @@ addToLibrary({
           // and never over a newer text that the next frame takes.
           if (body !== el._reported && el.value !== body && !FUI.isReporting(el)) { el.value = body; el._reported = body; }
           if (el.placeholder !== text) el.placeholder = text;
+          if (kind === 8) {
+            var type = (flags & 4096) ? 'password' : 'text';
+            if (el.type !== type) { el.type = type; el.autocomplete = 'off'; }
+          }
           break;
         default:
           FUI.text(el, text, f[17] || '', (flags & 2048) !== 0);

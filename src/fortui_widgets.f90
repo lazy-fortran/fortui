@@ -23,10 +23,10 @@ module fortui_widgets
     use fortui_input, only: input_activated, input_focused, input_active, input_hovered, &
         input_wheel_for, input_wheel_x_for, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN, &
         KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, KEY_ENTER, KEY_PAGE_UP, KEY_PAGE_DOWN, &
-        input_host_value, input_host_submitted, key_press_t, MOD_CTRL, MOD_META, MOD_SHIFT
+        input_host_value, input_host_submitted, key_press_t, MOD_CTRL, MOD_META, MOD_SHIFT, MOD_ALT
     use fortui_canvas, only: canvas_events_t, canvas_to_world
     use fortui_text, only: text_width, text_line_height, text_wrap, text_caret_from_x, &
-        utf8_boundary, utf8_prev, utf8_next, ui_str, text_cell_size
+        utf8_boundary, utf8_prev, utf8_next, word_prev, word_next, text_masked, ui_str, text_cell_size
     use fortui_error, only: report_error
     use fortui_theme, only: cell_font_family, theme
     use fortui_icons, only: icon_known, icon_glyph
@@ -1548,7 +1548,7 @@ contains
     end subroutine scroll_text
 
     logical function text_input(id, value, placeholder, submitted, width, enabled, key, &
-            size, lines) &
+            size, lines, secret, label) &
             result(changed)
         !! UTF-8 text field. Focus by click or Tab; typing inserts at the caret;
         !! Backspace/Delete/Left/Right/Home/End edit; Enter sets `submitted`;
@@ -1562,18 +1562,29 @@ contains
         !! With `lines` above 1 the field shows that many lines and holds text of
         !! any number of lines: Enter starts a new line and never submits, Up and
         !! Down move between lines, and Home and End act on the caret's line.
+        !!
+        !! Ctrl (Option on macOS) with Left and Right moves by words, with
+        !! Backspace and Delete it removes one, and a double click selects one.
+        !! A text larger than the field scrolls with the caret, one of several
+        !! lines also with the wheel.
+        !!
+        !! `secret` is for keys and passwords in one line: every host shows
+        !! bullets, and the text cannot be copied out of the field. `label`
+        !! names the field for assistive technology, which does not know a text
+        !! drawn beside it.
         character(*), intent(in) :: id
         character(len=:), allocatable, intent(inout) :: value
         character(*), intent(in), optional :: placeholder
         logical, intent(out), optional :: submitted
         real, intent(in), optional :: width, size
-        logical, intent(in), optional :: enabled
+        logical, intent(in), optional :: enabled, secret
         integer, intent(in), optional :: key, lines
+        character(*), intent(in), optional :: label
 
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
         character(len=:), allocatable :: old, typed
-        integer :: st, k, c, m, i, done, row, press, keys_done
+        integer :: st, k, c, m, i, done, press, keys_done, old_caret
         logical :: did_submit, area
 
         changed = .false.
@@ -1591,6 +1602,8 @@ contains
         if (.not. claim(ctx, trim(node%id), "text_input")) return
         call set_enabled(node, enabled)
         if (present(placeholder)) node%text = placeholder
+        if (present(secret)) node%secret = secret .and. .not. area
+        if (present(label)) node%name = label
         node%width = max(40.0, resolve_width(width, layout_fill_width()))
         node%width_mode = WIDTH_FILL
         if (present(width)) node%width_mode = width_mode(width)
@@ -1611,28 +1624,23 @@ contains
         st = ctx%state(trim(node%id))
         associate(s => ctx%states(st), inp => ctx%input)
             c = utf8_boundary(value, s%caret)
+            old_caret = c
             m = utf8_boundary(value, s%mark)
             if (.not. node%disabled .and. node%focused) then
-                if (.not. (s%had_focus .or. area)) then
-                    m = 0
-                    c = len(value)
+                if (.not. s%had_focus) then
+                    old_caret = -1
+                    if (.not. area) then
+                        m = 0
+                        c = len(value)
+                    end if
                 end if
                 if (node%active .and. (inp%pointer_pressed .or. (inp%pointer_down .and. inp%drag_exceeded))) then
-                    if (area) then
-                        row = int((inp%pointer_y - node%y - ui_input_padding()) / &
-                            text_line_height(node%text_size))
-                        i = line_start(value, 0)
-                        do k = 1, row
-                            if (line_end(value, i) >= len(value)) exit
-                            i = line_end(value, i) + 1
-                        end do
-                        c = i + text_caret_from_x(value(i + 1:line_end(value, i)), node%text_size, &
-                            inp%pointer_x - node%x - ui_input_padding())
-                    else
-                        c = text_caret_from_x(value, node%text_size, &
-                            inp%pointer_x - node%x - ui_input_padding())
-                    end if
+                    c = caret_under_pointer(s%scroll_x, s%scroll)
                     if (inp%pointer_pressed) m = c
+                end if
+                if (inp%double_click_id == node%id) then
+                    m = word_before(utf8_next(value, c))
+                    c = word_after(m)
                 end if
                 done = 0
                 press = 0
@@ -1647,14 +1655,22 @@ contains
                     select case (inp%keys(k))
                     case (KEY_BACKSPACE)
                         i = utf8_prev(value, c)
+                        if (held(KEY_BACKSPACE, by_word())) i = word_before(c)
                         value = value(1:i) // value(c + 1:)
                         c = i
                         m = c
                     case (KEY_DELETE)
                         i = utf8_next(value, c)
+                        if (held(KEY_DELETE, by_word())) i = word_after(c)
                         value = value(1:c) // value(i + 1:)
-                    case (KEY_ARROW_LEFT); c = utf8_prev(value, c)
-                    case (KEY_ARROW_RIGHT); c = utf8_next(value, c)
+                    case (KEY_ARROW_LEFT)
+                        i = utf8_prev(value, c)
+                        if (held(KEY_ARROW_LEFT, by_word())) i = word_before(c)
+                        c = i
+                    case (KEY_ARROW_RIGHT)
+                        i = utf8_next(value, c)
+                        if (held(KEY_ARROW_RIGHT, by_word())) i = word_after(c)
+                        c = i
                     case (KEY_HOME)
                         if (area) then
                             c = line_start(value, c)
@@ -1687,11 +1703,12 @@ contains
                         end if
                     end select
                     if (any(inp%keys(k) == [KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_HOME, KEY_END, KEY_ARROW_UP, &
-                        KEY_ARROW_DOWN]) .and. .not. with_shift(inp%keys(k))) m = c
+                        KEY_ARROW_DOWN]) .and. .not. held(inp%keys(k), MOD_SHIFT)) m = c
                 end do
                 keys_done = inp%key_count
                 call insert_typed(inp%text_len)
             end if
+            call keep_in_view(s%scroll_x, s%scroll)
             s%had_focus = node%focused
             s%caret = c
             s%mark = m
@@ -1736,10 +1753,10 @@ contains
                             m = 0
                             c = len(value)
                         case ('c')
-                            if (m /= c) call ctx%backend%clipboard_set(value(min(m, c) + 1:max(m, c)))
+                            call copy_selection()
                         case ('x')
-                            if (m /= c) call ctx%backend%clipboard_set(value(min(m, c) + 1:max(m, c)))
-                            if (m /= c) call replace_selection("")
+                            call copy_selection()
+                            if (m /= c .and. .not. node%secret) call replace_selection("")
                         case ('v')
                             call ctx%backend%clipboard_get(copied)
                             call paste(copied)
@@ -1777,17 +1794,120 @@ contains
             m = c
         end subroutine replace_selection
 
-        logical function with_shift(named)
-            integer, intent(in) :: named
+        subroutine copy_selection()
+            if (m /= c .and. .not. node%secret) &
+                call ctx%backend%clipboard_set(value(min(m, c) + 1:max(m, c)))
+        end subroutine copy_selection
+
+        logical function held(named, modifier)
+            !! Whether the named key of this frame came with the modifier.
+            integer, intent(in) :: named, modifier
             integer :: j
-            with_shift = .false.
+            held = .false.
             do j = 1, ctx%input%press_shown
-                if (ctx%input%presses(j)%key == named .and. iand(ctx%input%presses(j)%mods, MOD_SHIFT) /= 0) &
-                    with_shift = .true.
+                if (ctx%input%presses(j)%key == named .and. iand(ctx%input%presses(j)%mods, modifier) /= 0) &
+                    held = .true.
             end do
-        end function with_shift
+        end function held
+
+        integer function by_word()
+            !! The modifier that turns steps by characters into steps by words.
+            integer :: j
+            by_word = MOD_CTRL
+            do j = 1, ctx%input%press_shown
+                if (ctx%input%presses(j)%mac) by_word = MOD_ALT
+            end do
+        end function by_word
+
+        integer function word_before(at)
+            !! Where words begin in a secret text is a secret too.
+            integer, intent(in) :: at
+            word_before = 0
+            if (.not. node%secret) word_before = word_prev(value, at)
+        end function word_before
+
+        integer function word_after(at)
+            integer, intent(in) :: at
+            word_after = len(value)
+            if (.not. node%secret) word_after = word_next(value, at)
+        end function word_after
+
+        function drawn(from, upto) result(shown)
+            !! The bytes from + 1 to upto as the field shows them.
+            integer, intent(in) :: from, upto
+            character(len=:), allocatable :: shown
+            shown = value(from + 1:upto)
+            if (node%secret) shown = text_masked(shown)
+        end function drawn
+
+        integer function caret_under_pointer(scroll_x, scroll) result(at)
+            real, intent(in) :: scroll_x, scroll
+            integer :: j, from
+            real :: px
+            px = ctx%input%pointer_x - node%x - ui_input_padding() + scroll_x
+            from = 0
+            if (area) then
+                do j = 1, int((ctx%input%pointer_y - node%y - ui_input_padding() + scroll) / &
+                    text_line_height(node%text_size))
+                    if (line_end(value, from) >= len(value)) exit
+                    from = line_end(value, from) + 1
+                end do
+                at = from + text_caret_from_x(drawn(from, line_end(value, from)), node%text_size, px)
+            else
+                at = text_caret_from_x(drawn(0, len(value)), node%text_size, px)
+                if (node%secret) at = nth_character(at / len(text_masked("x")))
+            end if
+        end function caret_under_pointer
+
+        integer function nth_character(n) result(at)
+            integer, intent(in) :: n
+            integer :: j
+            at = 0
+            do j = 1, n
+                at = utf8_next(value, at)
+            end do
+        end function nth_character
+
+        subroutine keep_in_view(scroll_x, scroll)
+            !! Scrolls by the least that shows a caret that moved.
+            real, intent(inout) :: scroll_x, scroll
+            real :: inner, at, lh, most
+            integer :: from
+            logical :: moved
+            moved = node%focused .and. (c /= old_caret .or. len(value) /= len(old))
+            inner = max(1.0, node%width - 2.0 * ui_input_padding())
+            from = 0
+            if (area) from = line_start(value, c)
+            at = text_width(drawn(from, c), node%text_size)
+            if (moved) scroll_x = max(at - inner, min(at, scroll_x))
+            most = max(0.0, text_width(drawn(from, merge(line_end(value, c), len(value), area)), &
+                node%text_size) - inner)
+            if (.not. node%focused) most = 0.0
+            scroll_x = max(0.0, min(most, scroll_x))
+            if (area) then
+                lh = text_line_height(node%text_size)
+                inner = node%height - 2.0 * ui_input_padding()
+                node%content_height = lh * real(1 + lines_in(value))
+                scroll = scroll - input_wheel_for(ctx%input, trim(node%id)) * 3.0 * lh
+                at = lh * real(lines_in(value(1:c)))
+                if (moved) scroll = max(at + lh - inner, min(at, scroll))
+                scroll = max(0.0, min(node%content_height - inner, scroll))
+            end if
+            node%scroll_x = scroll_x
+            node%scroll = scroll
+        end subroutine keep_in_view
 
     end function text_input
+
+    pure integer function lines_in(s) result(n)
+        !! How many lines end in `s`.
+        character(*), intent(in) :: s
+        integer :: i
+        n = 0
+        do i = 1, len(s)
+            if (s(i:i) == new_line('a')) n = n + 1
+        end do
+    end function lines_in
 
     pure integer function line_start(s, c) result(at)
         !! Caret position at the start of the line that holds caret position `c`.

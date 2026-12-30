@@ -192,6 +192,7 @@ contains
                 a = a//' data-style="'//ui_str(n%style)//'" data-tone="'//ui_str(n%tone)//'"'
                 if (n%emphasis /= 0) a = a//' data-emphasis="'//ui_str(n%emphasis)//'"'
                 a = a//marks(n%look, n%anchor)
+                if (allocated(n%name)) a = a//' aria-label="'//html_escape(n%name)//'"'
                 if (n%disabled) a = a//' disabled'
                 ! The control with the focus (ui_focus) has it when the page loads.
                 if (n%focused .and. n%kind /= UI_CHECKBOX .and. n%kind /= UI_SCROLL_TEXT) &
@@ -284,7 +285,11 @@ contains
                 case (UI_SCROLL_TEXT)
                     s = '<div'//a//'>'//body//'</div>'
                 case (UI_TEXT_INPUT)
-                    s = '<input type="text" value="'//body//'" placeholder="'//text//'"'//a//'>'
+                    if (n%secret) then ! never into the page
+                        s = '<input type="password" autocomplete="off" placeholder="'//text//'"'//a//'>'
+                    else
+                        s = '<input type="text" value="'//body//'" placeholder="'//text//'"'//a//'>'
+                    end if
                 case (UI_TEXT_AREA)
                     s = '<textarea rows="'//ui_str(n%line_count)//'" placeholder="'//text//'"'// &
                         a//'>'//body//'</textarea>'
