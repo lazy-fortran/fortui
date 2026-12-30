@@ -559,6 +559,9 @@ contains
             call ss3(final_byte, event)
         case ("P", "Q", "R", "S")
             call ss3(final_byte, event)
+        case ("Z")
+            call key(event, TB_KEY_TAB)
+            event%mod = TB_MOD_SHIFT
         case ("~")
             if (np < 1) return
             select case (p(1))

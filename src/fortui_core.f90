@@ -5,11 +5,11 @@ module fortui_core
     use fortui_context, only: fortui_context_t, create_context, destroy_context, &
         get_default_context, set_default_context
     use fortui_input, only: input_begin_frame, input_route, input_update_pointer, input_pointer_event, &
-        input_scroll, input_set_key, input_type_text, input_set_time, input_key_arrived, &
+        input_scroll, input_type_text, input_set_time, input_key_arrived, &
         input_has_events, KEY_ESCAPE, input_apply_host, input_carry, input_drop, input_host_event, input_key_press, &
         input_sort_presses, input_shortcut, input_commit_chords, input_presses_wait, FOCUS_PLAIN, &
         FOCUS_CONTROL, FOCUS_RANGE, FOCUS_FIELD, FOCUS_EDITOR, FOCUS_TERMINAL, FOCUS_LIST, FOCUS_DOCUMENT
-    use fortui_layout, only: layout_reset, layout_check_balance, layout_boxes, layout_unsettled
+    use fortui_layout, only: layout_reset, layout_check_balance, layout_boxes, layout_unsettled, KIND_SCROLL
     use fortui_frame, only: UI_TEXT_INPUT, UI_TEXT_AREA, UI_NONE, UI_SLIDER, &
         UI_SCROLL_TEXT, UI_LIST_BOX, style_weight
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t, ui_window_config_t
@@ -21,6 +21,9 @@ module fortui_core
     use iso_c_binding, only: c_funptr, c_null_funptr
     implicit none
     private
+
+    ! Free space kept beside a control that is scrolled into view.
+    real, parameter :: FOCUS_ROOM = 4.0
 
     type, public :: ui_window_t
         !! Handle to one FortUI window context (for multi-window applications).
@@ -553,10 +556,51 @@ contains
         if (len_trim(ctx%reveal_request) > 0) then
             i = resolve(ctx, ctx%reveal_request, ctx%reveal_name)
             if (i > 0) ctx%current_frame%nodes(i)%reveal = .true.
+            if (i > 0) call scroll_to_node(ctx, i)
             ctx%reveal_request = ""
             ctx%reveal_name = ""
         end if
+        if (ctx%input%focus_id /= ctx%focus_shown) then
+            ctx%focus_shown = ctx%input%focus_id
+            i = 0
+            if (len_trim(ctx%focus_shown) > 0) i = ctx%current_frame%find(trim(ctx%focus_shown))
+            ! What was pressed is in view already.
+            if (i > 0 .and. .not. ctx%input%pointer_pressed) call scroll_to_node(ctx, i)
+        end if
     end subroutine apply_requests
+
+    subroutine scroll_to_node(ctx, node)
+        !! Scrolls the containers around the node by the least that shows it.
+        !! Hosts that call the application (browsers) scroll by themselves.
+        type(fortui_context_t), intent(inout) :: ctx
+        integer, intent(in) :: node
+        type(ui_backend_caps_t) :: caps
+        integer :: box, k
+        real :: top, bottom, by
+        caps = ctx%backend%capabilities()
+        if (caps%host_driven) return
+        top = ctx%current_frame%nodes(node)%y
+        bottom = top + ctx%current_frame%nodes(node)%height
+        box = ctx%current_frame%nodes(node)%box
+        do while (box > 0)
+            associate (b => ctx%current_frame%boxes(box))
+                if (b%kind == KIND_SCROLL) then
+                    by = min(0.0, top - b%bounds(2) - FOCUS_ROOM)
+                    if (bottom + FOCUS_ROOM > b%bounds(2) + b%viewport) &
+                        by = min(bottom + FOCUS_ROOM - b%bounds(2) - b%viewport, top - b%bounds(2) - FOCUS_ROOM)
+                    do k = 1, ctx%state_count
+                        if (ctx%states(k)%id /= b%id .or. abs(by) < 0.5) cycle
+                        ctx%states(k)%scroll = ctx%states(k)%scroll + by
+                        ctx%states(k)%at_end = ctx%states(k)%scroll >= ctx%states(k)%content - b%viewport - 1.0
+                        ctx%followup = .true.
+                        top = top - by
+                        bottom = bottom - by
+                    end do
+                end if
+                box = b%parent
+            end associate
+        end do
+    end subroutine scroll_to_node
 
     integer function resolve(ctx, scoped, name) result(found)
         !! The node with the scoped identity, else the one node whose identity is
@@ -640,7 +684,7 @@ contains
         if (abs(ctx%inject_wheel) > 0.0) call input_scroll(ctx%input, &
             nint(sign(1.0, ctx%inject_wheel)), ctx%inject_wheel)
         do k = 1, ctx%inject_key_count
-            call input_set_key(ctx%input, ctx%inject_keys(k))
+            call input_key_press(ctx%input, ctx%inject_keys(k), 0, ctx%inject_key_mods(k), widgets=.true.)
         end do
         if (ctx%inject_text_len > 0) call input_type_text(ctx%input, &
             ctx%inject_text(1:ctx%inject_text_len))

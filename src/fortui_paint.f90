@@ -1159,6 +1159,10 @@ contains
             end associate
         end do
         call unclip(list)
+        if (node%focused .and. node%kind == UI_SCROLL_TEXT) then
+            if (theme%kind == STYLE_CLASSIC) call dotted_box(list, x + 3 * u, y + 3 * u, w - 6 * u, h - 6 * u, theme%focus)
+            if (theme%kind /= STYLE_CLASSIC) call fluent_focus(list, x, y, w, h, 4.0 * s)
+        end if
         total = node%content_height + 2.0 * theme%scroll_padding
         if (total <= node%height) return
         max_scroll = total - node%height
@@ -1655,7 +1659,10 @@ contains
         sx = x + real(floor(0.5 * (w - is - gap - tw)))
         if (is > 0.0) call icon_at(list, node%icon, sx, y + real(floor(0.5 * (h - is))), is, ink)
         call label(list, trim(node%text), sx + is + gap, y, h, node%text_size, weight, ink)
-        if (node%focused .and. .not. node%disabled) call focus_rect(list, x, y, w, h)
+        if (node%focused .and. .not. node%disabled) then
+            if (theme%kind == STYLE_CLASSIC) call focus_rect(list, x, y, w, h)
+            if (theme%kind /= STYLE_CLASSIC) call fluent_focus(list, x, y, w, h, 0.5 * h)
+        end if
     end subroutine paint_chip
 
     subroutine scroll_bars(list, frame)

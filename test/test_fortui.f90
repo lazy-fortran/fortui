@@ -140,7 +140,7 @@ program test_fortui
     call ui_inject_key(KEY_ARROW_LEFT)
     call compose_tabs()
     call check(sel == 1, "arrow key on the focused tab moves the selection")
-    call check(ui_focused_id() == "tab#2", "focus stays on the clicked tab")
+    call check(ui_focused_id() == "tab#1", "the focus goes with the selection of the tab bar")
     call check(ui_node_rect("deg", x, y, w, h), "integer slider present")
     call ui_inject_pointer(x + 0.5 * w, y + 0.5 * h, .true.)
     call compose_tabs()
