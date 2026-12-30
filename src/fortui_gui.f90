@@ -1644,6 +1644,8 @@ contains
         logical :: only
         self%presents = self%presents + 1
         if (.not. self%active .or. self%close_requested) return
+        ! Nobody sees it. WIN_EV_EXPOSE asks for the picture later.
+        if (self%win%hidden .and. .not. self%offscreen) return
         self%frame_no = modulo(self%frame_no + 1, 2**30)
         measuring = .true.
         px_scale = self%scale
