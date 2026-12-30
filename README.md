@@ -13,13 +13,13 @@ change.
 
 | App | What it is |
 |---|---|
-| [fortoffice](https://github.com/lazy-fortran/fortoffice) | Office suite for documents, spreadsheets and presentations |
+| fortoffice | Office suite for documents, spreadsheets and presentations |
 | [forty](https://github.com/lazy-fortran/forty) | Forty, the assistant of these apps, and the `forty` command for agents |
 | [fortedit](https://github.com/lazy-fortran/fortedit) | Keyboard-driven source editor with language support and AI agents |
 | [fortgit](https://github.com/lazy-fortran/fortgit) | Git in the terminal and on the desktop |
 | [fortterm](https://github.com/lazy-fortran/fortterm) | Terminal emulator with kitty and sixel images |
-| [fortphoto](https://github.com/lazy-fortran/fortphoto) | Photo printing with an exact preview |
-| [fortscan](https://github.com/lazy-fortran/fortscan) | Multi-page document scanner and PDF assembly |
+| fortphoto | Photo printing with an exact preview |
+| fortscan | Multi-page document scanner and PDF assembly |
 | [fortyard](https://github.com/lazy-fortran/fortyard) | Self-hosted Fortran forge with CI, review and merge queue |
 
 ## Fortran

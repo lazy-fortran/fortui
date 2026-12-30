@@ -108,7 +108,7 @@ apply. A node has 51 fields today, 7 of them allocated, and is copied when it is
 - [ ] L2 Texts of a picture in one buffer that is used again, nodes with position and length. Identifiers as numbers from a table of names.
 - [ ] L3 A short node for all kinds with kind, box, flags and the position of its special data. These stand in one array for each kind.
 - [ ] L4 A picture equal to the last one ends after building: no list, no painting. Moving the pointer repaints only the nodes that change their look.
-- [ ] L5 The list goes to the window itself where the desktop paints ([D5 of FortOS](https://github.com/lazy-fortran/fortos/blob/main/ROADMAP.md#d5-messages-of-the-windows-fortwin-fortdesk-fortui)). `cpu_render` remains for others.
+- [ ] L5 The list goes to the window itself where the desktop paints. `cpu_render` remains for others.
 - [ ] L6 Runs of letters with quarter positions between pixels for documents, whole pixels for terminals.
 
 Done when a picture of 60 controls is built and laid out in less than 0.1 ms on one core of a Ryzen 9 5950X with gfortran, twice that with ffc,
