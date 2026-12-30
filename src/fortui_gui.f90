@@ -30,7 +30,7 @@ module fortui_gui
         KEY_PAGE_DOWN, KEY_SPACE, KEY_INSERT, KEY_F1, MOD_CTRL, MOD_ALT, MOD_SHIFT, MOD_META
     use fortui_paint, only: paint_list_t, paint_frame, paint_face, PAINT_RECT, PAINT_LINE, &
         PAINT_TEXT, PAINT_CLIP, PAINT_UNCLIP, PAINT_CANVAS, PAINT_ICON, PATTERN_CHECKER
-    use fortui_theme, only: theme, FACE_REGULAR, FACE_MONO, FACE_CELL, cell_font_family, &
+    use fortui_theme, only: theme, FACE_REGULAR, FACE_STRONG, FACE_MONO, FACE_CELL, cell_font_family, &
         STYLE_NATIVE, theme_follows_desktop
     use fortui_records, only: frame_records
     use fortui_text, only: text_use_measurement, text_use_cell_measure, utf8_encode
@@ -1216,7 +1216,10 @@ contains
                 base_f = oy + r%y * z
                 if (r%turn == 0 .and. (base_f + exact_px < real(self%clip(2)) .or. &
                     base_f - 2.0 * exact_px > real(self%clip(2) + self%clip(4)))) cycle
-                if (zooming) then
+                if (len_trim(r%family) == 0) then
+                    slot = merge(FACE_STRONG, FACE_REGULAR, r%bold)
+                    slot = font_slot(slot, face_px(slot, exact_px))
+                else if (zooming) then
                     slot = run_slot_near(r%family, r%bold, r%italic, exact_px)
                 else
                     slot = run_slot(r%family, r%bold, r%italic, nint(exact_px))

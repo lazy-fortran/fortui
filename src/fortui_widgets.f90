@@ -1313,7 +1313,9 @@ contains
         scale, glyph, turn)
         !! Text whose baseline starts at world point (x, y), `size` in world
         !! units (it scales with the zoom), in `family` (any installed family;
-        !! Office families fall back to metric-compatible ones). Measure it
+        !! Office families fall back to metric-compatible ones, and an empty
+        !! name stands for the text or, with `bold`, the title of the theme,
+        !! drawn as a label is). Measure it
         !! with ui_text_advance (with the same `kern`, times `scale`, the width
         !! of the characters); `anchor` is returned by nothing and kept for the
         !! application's hit tests. With `glyph` that glyph of the family's

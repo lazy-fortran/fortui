@@ -4,6 +4,7 @@ program test_gui
     !! - a classic button has the Windows 95 bevel pixels on screen;
     !! - its label is drawn (dark glyph pixels inside the face);
     !! - a fluent button's rounded corner is antialiased;
+    !! - canvas text without a family is drawn as a label is;
     !! - a press and release that arrive between two frames activate a button;
     !! - a canvas image shows in the first frame it is composed in.
     !! - a cell grid's last column reaches the canvas's right edge, while the
@@ -21,6 +22,7 @@ program test_gui
     integer :: clicks = 0
 
     call test_classic_pixels()
+    call test_theme_text()
     call test_fluent_corner()
     call test_quick_click()
     call test_image_first_frame()
@@ -271,6 +273,45 @@ contains
         call check(dark > 20, "label glyphs drawn")
         call ui_shutdown()
     end subroutine test_classic_pixels
+
+    subroutine test_theme_text()
+        !! Canvas text without a family has the very pixels of a label.
+        type(gui_backend_t) :: b
+        type(canvas_view_t) :: view
+        integer(int8), allocatable :: px(:, :, :)
+        logical, allocatable :: ink(:, :)
+        integer :: w, h, stat, x1, y1, x2, y2, wide, high, wide2, high2
+        b%offscreen = .true.
+        call ui_init(b, 200, 100, "test", stat=stat, theme_name="classic")
+        if (stat /= 0) return
+        call ui_set_theme("classic")
+        call ui_frame_begin()
+        call text("Quick fox")
+        call canvas_begin("c", view, width=180.0, height=40.0, fill=ui_rgba(192, 192, 192))
+        call canvas_run(10.0, 20.0, "Quick fox", 11.0, "", rgba=ui_rgba(0, 0, 0))
+        call canvas_end(view)
+        call ui_present()
+        call read_frame(px, w, h)
+        if (w /= 200) return
+        ink = iand(int(px(1, :, :)), 255) < 96
+        call ink_box(ink(:, 1:20), x1, y1, wide, high)
+        call ink_box(ink(:, 25:60), x2, y2, wide2, high2)
+        y2 = y2 + 24
+        call check(wide > 20 .and. wide == wide2 .and. high == high2, "theme text has the size of a label")
+        if (wide /= wide2 .or. high /= high2) return
+        call check(all(ink(x1:x1 + wide - 1, y1:y1 + high - 1) .eqv. ink(x2:x2 + wide - 1, y2:y2 + high - 1)), &
+            "theme text has the pixels of a label")
+        call ui_shutdown()
+    end subroutine test_theme_text
+
+    subroutine ink_box(ink, x, y, wide, high)
+        logical, intent(in) :: ink(:, :)
+        integer, intent(out) :: x, y, wide, high
+        x = findloc(any(ink, 2), .true., 1)
+        y = findloc(any(ink, 1), .true., 1)
+        wide = findloc(any(ink, 2), .true., 1, back=.true.) - x + 1
+        high = findloc(any(ink, 1), .true., 1, back=.true.) - y + 1
+    end subroutine ink_box
 
     subroutine test_fluent_corner()
         !! Fluent margin 16: the primary OK button (32 px high, 4 px corners) is
