@@ -11,6 +11,7 @@ program test_controls
     implicit none
     integer :: section = 1
     character(len=8) :: view_id = 'view'
+    character(len=12) :: between = '-'         ! the second item of the menu
     integer :: fails = 0, stat, lines, k, pick, seg, chosen, first, last, page_clicks
     logical :: stick, show_modal = .false.
     real :: page_height = 400.0
@@ -129,6 +130,19 @@ program test_controls
     call ui_inject_key(KEY_ARROW_UP)
     call choice_frames(2)
     call check(chosen == 3, 'keys that come before one frame all count, up to Enter')
+    chosen = 0
+    between = '- Files'
+    call press(KEY_ENTER)
+    call press(KEY_ARROW_DOWN)
+    call press(KEY_ENTER)
+    call check(chosen == 3, 'Down goes past the title of a group')
+    chosen = 0
+    call click('actions')
+    call click('actions.list/item#2')
+    call check(chosen == 0 .and. ui_node_rect('actions.list/item#2', x, y, w, h), 'a click on a title chooses nothing')
+    call click('actions.list/item#4')
+    call check(chosen == 4, 'and the menu goes on')
+    between = '-'
     pick = 2
     call click('pick')
     call press(KEY_ARROW_DOWN)
@@ -356,7 +370,7 @@ contains
         integer :: f, c
         type(canvas_view_t) :: space
         character(len=12) :: items(4), tools(2)
-        items = [character(len=12) :: 'Open', '-', 'Rename', 'Delete']
+        items = [character(len=12) :: 'Open', between, 'Rename', 'Delete']
         tools = [character(len=12) :: 'Pen', 'Eraser']
         do f = 1, count
             call ui_frame_begin()
