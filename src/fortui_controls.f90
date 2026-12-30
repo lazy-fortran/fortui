@@ -24,7 +24,7 @@ module fortui_controls
         resolve_width, width_mode, set_enabled, decorate_from_input, place_and_emit, &
         icon_size, ICON_GAP, parse_number
     use fortui_input, only: input_activated, input_host_value, input_host_dismissed, &
-        input_key_arrived, input_hovered, input_swallow_keys, KEY_ESCAPE, KEY_ARROW_UP, KEY_ARROW_DOWN, &
+        input_key_arrived, input_steps, input_hovered, input_swallow_keys, KEY_ESCAPE, KEY_ARROW_UP, KEY_ARROW_DOWN, &
         KEY_ENTER, KEY_SPACE
     use fortui_icons, only: icon_known, icon_glyph
     use fortui_text, only: text_width, text_line_height, ui_str, text_cell
@@ -352,8 +352,8 @@ contains
                 ctx%states(st)%caret = max(1, selected)
             end if
             if (node%focused .and. .not. ctx%states(st)%open) then
-                if (input_key_arrived(ctx%input, KEY_ARROW_DOWN)) selected = min(n, selected + 1)
-                if (input_key_arrived(ctx%input, KEY_ARROW_UP)) selected = max(1, selected - 1)
+                k = input_steps(ctx%input, KEY_ARROW_UP, KEY_ARROW_DOWN)
+                if (k /= 0) selected = max(1, min(n, selected + k))
             end if
         end if
         selected = max(0, min(n, selected))
@@ -411,11 +411,14 @@ contains
         type(fortui_context_t), intent(inout) :: ctx
         integer, intent(in) :: st
         character(*), intent(in) :: items(:)
+        integer :: k, steps
         chosen = 0
         if (.not. ctx%states(st)%open .or. input_key_arrived(ctx%input, KEY_ESCAPE)) return
         associate (marked => ctx%states(st)%caret)
-            if (input_key_arrived(ctx%input, KEY_ARROW_DOWN)) marked = next_item(items, marked, 1)
-            if (input_key_arrived(ctx%input, KEY_ARROW_UP)) marked = next_item(items, marked, -1)
+            steps = input_steps(ctx%input, KEY_ARROW_UP, KEY_ARROW_DOWN)
+            do k = 1, abs(steps)
+                marked = next_item(items, marked, sign(1, steps))
+            end do
             if (marked > 0 .and. (input_key_arrived(ctx%input, KEY_ENTER) .or. &
                 input_key_arrived(ctx%input, KEY_SPACE))) chosen = marked
         end associate

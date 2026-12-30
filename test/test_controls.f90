@@ -121,6 +121,14 @@ program test_controls
     call press(KEY_ARROW_UP)
     call press(KEY_SPACE)
     call check(chosen == 4, 'Up goes from the first command to the last, Space chooses it')
+    chosen = 0
+    call press(KEY_ENTER)
+    call ui_inject_key(KEY_ARROW_UP)
+    call ui_inject_key(KEY_ARROW_UP)
+    call ui_inject_key(KEY_ENTER)
+    call ui_inject_key(KEY_ARROW_UP)
+    call choice_frames(2)
+    call check(chosen == 3, 'keys that come before one frame all count, up to Enter')
     pick = 2
     call click('pick')
     call press(KEY_ARROW_DOWN)
