@@ -23,7 +23,7 @@ module fortui_widgets
     use fortui_input, only: input_activated, input_focused, input_active, input_hovered, &
         input_wheel_for, input_wheel_x_for, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN, &
         KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, KEY_ENTER, KEY_PAGE_UP, KEY_PAGE_DOWN, &
-        input_host_value, input_host_submitted, key_press_t
+        input_host_value, input_host_submitted, key_press_t, MOD_CTRL, MOD_META, MOD_SHIFT
     use fortui_canvas, only: canvas_events_t, canvas_to_world
     use fortui_text, only: text_width, text_line_height, text_wrap, text_caret_from_x, &
         utf8_boundary, utf8_prev, utf8_next, ui_str, text_cell_size
@@ -1552,7 +1552,10 @@ contains
             result(changed)
         !! UTF-8 text field. Focus by click or Tab; typing inserts at the caret;
         !! Backspace/Delete/Left/Right/Home/End edit; Enter sets `submitted`;
-        !! Escape leaves the field. Each edit commits to `value` (no draft session).
+        !! Escape leaves the field. Shift with these keys or a drag selects,
+        !! mod+a selects all, mod+c, mod+x and mod+v copy, cut and paste. A
+        !! field of one line that gets the focus without a click is selected
+        !! as a whole, so that typing replaces it. Each edit commits to `value` (no draft session).
         !! Returns whether `value` changed in this frame. Width defaults to the
         !! remaining width of the current container.
         !!
@@ -1570,7 +1573,7 @@ contains
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
         character(len=:), allocatable :: old, typed
-        integer :: st, k, c, i, done, row
+        integer :: st, k, c, m, i, done, row, press, keys_done
         logical :: did_submit, area
 
         changed = .false.
@@ -1608,8 +1611,13 @@ contains
         st = ctx%state(trim(node%id))
         associate(s => ctx%states(st), inp => ctx%input)
             c = utf8_boundary(value, s%caret)
+            m = utf8_boundary(value, s%mark)
             if (.not. node%disabled .and. node%focused) then
-                if (node%active .and. inp%pointer_pressed) then
+                if (.not. (s%had_focus .or. area)) then
+                    m = 0
+                    c = len(value)
+                end if
+                if (node%active .and. (inp%pointer_pressed .or. (inp%pointer_down .and. inp%drag_exceeded))) then
                     if (area) then
                         row = int((inp%pointer_y - node%y - ui_input_padding()) / &
                             text_line_height(node%text_size))
@@ -1624,15 +1632,24 @@ contains
                         c = text_caret_from_x(value, node%text_size, &
                             inp%pointer_x - node%x - ui_input_padding())
                     end if
+                    if (inp%pointer_pressed) m = c
                 end if
                 done = 0
+                press = 0
+                keys_done = 0
                 do k = 1, inp%key_count
+                    keys_done = k - 1
                     call insert_typed(inp%key_text_pos(k))
+                    if (m /= c .and. any(inp%keys(k) == [KEY_BACKSPACE, KEY_DELETE])) then
+                        call replace_selection("")
+                        cycle
+                    end if
                     select case (inp%keys(k))
                     case (KEY_BACKSPACE)
                         i = utf8_prev(value, c)
                         value = value(1:i) // value(c + 1:)
                         c = i
+                        m = c
                     case (KEY_DELETE)
                         i = utf8_next(value, c)
                         value = value(1:c) // value(i + 1:)
@@ -1664,17 +1681,22 @@ contains
                         end if
                     case (KEY_ENTER)
                         if (area) then
-                            value = value(1:c) // new_line('a') // value(c + 1:)
-                            c = c + 1
+                            call replace_selection(new_line('a'))
                         else
                             did_submit = .true.
                         end if
                     end select
+                    if (any(inp%keys(k) == [KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_HOME, KEY_END, KEY_ARROW_UP, &
+                        KEY_ARROW_DOWN]) .and. .not. with_shift(inp%keys(k))) m = c
                 end do
+                keys_done = inp%key_count
                 call insert_typed(inp%text_len)
             end if
+            s%had_focus = node%focused
             s%caret = c
+            s%mark = m
             node%caret = c
+            node%mark = m
         end associate
         changed = len(old) /= len(value)
         if (.not. changed) changed = old /= value
@@ -1686,18 +1708,84 @@ contains
     contains
 
         subroutine insert_typed(upto)
-            !! Insert typed bytes done+1..upto at the caret, skipping control bytes.
+            !! Insert typed bytes done+1..upto at the caret, skipping control
+            !! bytes, and what was pressed between them with Ctrl or Meta.
             integer, intent(in) :: upto
             integer :: j, byte
 
             do j = done + 1, upto
+                call commands_until(j - 1)
                 byte = iachar(ctx%input%text(j:j))
                 if (byte < 32 .or. byte == 127) cycle
-                value = value(1:c) // ctx%input%text(j:j) // value(c + 1:)
-                c = c + 1
+                call replace_selection(ctx%input%text(j:j))
             end do
             done = max(done, upto)
+            call commands_until(done)
         end subroutine insert_typed
+
+        subroutine commands_until(typed_bytes)
+            integer, intent(in) :: typed_bytes
+            character(len=:), allocatable :: copied
+            do while (press < ctx%input%press_shown)
+                associate (p => ctx%input%presses(press + 1))
+                    if (p%keys_before > keys_done) return
+                    if (p%code > 0 .and. iand(p%mods, MOD_CTRL + MOD_META) /= 0 .and. p%text_at >= 0) then
+                        if (p%text_at > typed_bytes) return
+                        select case (achar(p%code))
+                        case ('a')
+                            m = 0
+                            c = len(value)
+                        case ('c')
+                            if (m /= c) call ctx%backend%clipboard_set(value(min(m, c) + 1:max(m, c)))
+                        case ('x')
+                            if (m /= c) call ctx%backend%clipboard_set(value(min(m, c) + 1:max(m, c)))
+                            if (m /= c) call replace_selection("")
+                        case ('v')
+                            call ctx%backend%clipboard_get(copied)
+                            call paste(copied)
+                        end select
+                    end if
+                end associate
+                press = press + 1
+            end do
+        end subroutine commands_until
+
+        subroutine paste(text)
+            !! Lines become words of one line where the field has only one.
+            character(*), intent(in) :: text
+            character(len=:), allocatable :: clean
+            integer :: j
+            clean = ""
+            do j = 1, len(text)
+                if (text(j:j) == new_line('a') .and. area) then
+                    clean = clean // text(j:j)
+                else if (text(j:j) == new_line('a') .or. text(j:j) == achar(9)) then
+                    if (j < len(text)) clean = clean // " "
+                else if (iachar(text(j:j)) >= 32 .and. iachar(text(j:j)) /= 127) then
+                    clean = clean // text(j:j)
+                end if
+            end do
+            call replace_selection(clean)
+        end subroutine paste
+
+        subroutine replace_selection(text)
+            character(*), intent(in) :: text
+            integer :: from
+            from = min(m, c)
+            value = value(1:from) // text // value(max(m, c) + 1:)
+            c = from + len(text)
+            m = c
+        end subroutine replace_selection
+
+        logical function with_shift(named)
+            integer, intent(in) :: named
+            integer :: j
+            with_shift = .false.
+            do j = 1, ctx%input%press_shown
+                if (ctx%input%presses(j)%key == named .and. iand(ctx%input%presses(j)%mods, MOD_SHIFT) /= 0) &
+                    with_shift = .true.
+            end do
+        end function with_shift
 
     end function text_input
 

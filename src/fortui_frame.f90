@@ -228,6 +228,8 @@ module fortui_frame
         real :: scroll = 0.0
         real :: content_height = 0.0
         integer :: caret = 0
+        ! Where a text field's selection begins, equal to the caret without one.
+        integer :: mark = 0
         logical :: markdown = .false.
         integer(int32) :: fill = 0
         type(canvas_view_t) :: canvas_view = canvas_view_t()

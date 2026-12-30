@@ -19,6 +19,10 @@ module fortui_context
         logical :: dragging = .false.
         logical :: captured = .false.
         integer :: caret = 0
+        ! A text field's selection reaches from here to the caret. Whether it
+        ! had the keyboard in the last frame.
+        integer :: mark = 0
+        logical :: had_focus = .false.
         character(len=:), allocatable :: cache_text
         real :: cache_width = -1.0
         real :: cache_size = 0.0
