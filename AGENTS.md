@@ -59,8 +59,7 @@ messages on Chris's behalf with `Chris&AI` on their own final line.
 
 ## Development and evidence
 
-Use the Fortran skill and pinned resident `fo gremlin` feedback for Fortran code
-work. Keep fpm tests, or project CMake presets/CTest when applicable, authoritative.
+Use the Fortran skill and `fo test` for Fortran code work. Keep fpm tests, or project CMake presets/CTest when applicable, authoritative.
 Repair reproducible development-tool/shared-dependency defects at their owner with
 a focused behavioral reproducer, then recheck the consumer. Preserve existing work.
 
