@@ -1,7 +1,9 @@
 module fortui_pty
     !! A program in a terminal that this program draws. A thread takes the
     !! output, so the program never waits while the host draws, passes keys on
-    !! and wakes the event loop of the host.
+    !! and wakes the event loop of the host. On a system without threads the
+    !! calls of the host do its work, and its own wait has to end when a queue
+    !! of the program is ready.
     use, intrinsic :: iso_c_binding, only: c_ptr, c_funptr, c_associated, c_f_pointer, &
         c_f_procpointer, c_loc
     use, intrinsic :: iso_fortran_env, only: int64
@@ -31,12 +33,15 @@ module fortui_pty
         procedure :: is_open => pty_is_open
     end type pty_t
 
-    !! The thread alone uses the queue and, until it has ended, the program,
-    !! except for its size. Both sides use what stands below the lock.
+    !! The thread alone uses what stands above the lock, until it has ended,
+    !! except for the size of the program. Both sides use what stands below.
     type :: running_t
         type(background_t) :: background
+        logical :: has_thread = .false.
         type(program_t) :: program
         type(queue_t) :: queue
+        logical :: has_program = .true., has_screen = .true., is_writing = .false., is_told = .false.
+        integer(int64) :: deadline = huge(0_int64)
         procedure(wake_t), pointer, nopass :: wake => null()
         type(lock_t) :: lock
         character(len=:), allocatable :: output     ! not yet taken, the first `n` bytes
@@ -112,78 +117,101 @@ contains
             if (present(wake)) then
                 if (c_associated(wake)) call c_f_procpointer(wake, r%wake)
             end if
-            call background_start(r%background, attend, c_loc(p%running))
+            r%has_thread = .true.
+            call background_start(r%background, attend, c_loc(p%running), ignored)
+            r%has_thread = ignored%ok()
+            if (.not. r%has_thread) nullify (r%wake)
         end associate
     end subroutine pty_start
 
     recursive subroutine attend(context)
         type(c_ptr), intent(in) :: context
         type(running_t), pointer :: r
+        logical :: is_idle
+        call c_f_pointer(context, r)
+        do while (.not. r%has_ended)
+            call step(r, .true., is_idle)
+        end do
+        if (associated(r%wake)) call r%wake()
+    end subroutine attend
+
+    subroutine look(r)
+        !! Without a thread: everything that has happened by now.
+        type(running_t), intent(inout) :: r
+        logical :: is_idle
+        if (r%has_thread) return
+        is_idle = .false.
+        do while (.not. (is_idle .or. r%has_ended .or. r%n >= LARGEST))
+            call step(r, .false., is_idle)
+        end do
+    end subroutine look
+
+    recursive subroutine step(r, waits, is_idle)
+        !! One event of the program. `is_idle`: none has come and none was due.
+        type(running_t), intent(inout) :: r
+        logical, intent(in) :: waits
+        logical, intent(out) :: is_idle
         type(event_t) :: event
         type(program_result_t) :: result
         type(status_t) :: status, ignored
-        integer(int64) :: deadline
-        logical :: has_program, has_screen, is_writing, is_told
-
-        call c_f_pointer(context, r)
-        has_program = .true.
-        has_screen = .true.
-        is_writing = .false.
-        is_told = .false.
-        deadline = huge(deadline)
-        do while (has_program .or. has_screen)
-            call queue_wait(r%queue, event, status, max(0_int64, deadline - time_steady()))
-            if (.not. status%ok()) exit
+        integer(int64) :: limit
+        limit = 0
+        if (waits) limit = max(0_int64, r%deadline - time_steady())
+        call queue_wait(r%queue, event, status, limit)
+        is_idle = .false.
+        if (status%ok()) then
             select case (event%kind)
             case (EVENT_DATA)
                 call keep(r, event%text)
             case (EVENT_ENDED)
-                has_program = .false.
+                r%has_program = .false.
                 ! what it wrote last. A child may keep the screen open
-                deadline = time_steady() + SECOND / 4
+                r%deadline = time_steady() + SECOND / 4
             case (EVENT_CLOSED)
-                if (event%tag == SCREEN) has_screen = .false.
-                if (event%tag == KEYS_WRITTEN) is_writing = .false.
+                if (event%tag == SCREEN) r%has_screen = .false.
+                if (event%tag == KEYS_WRITTEN) r%is_writing = .false.
             case (EVENT_WRITTEN)
-                is_writing = .false.
+                r%is_writing = .false.
             case (EVENT_NONE)
-                if (.not. has_program) exit
-                call program_stop(r%program, ignored)
-                deadline = huge(deadline)
+                is_idle = time_steady() < r%deadline
+                if (is_idle) return
+                if (.not. r%has_program) r%has_screen = .false.
+                if (r%has_program) call program_stop(r%program, ignored)
+                r%deadline = huge(r%deadline)
             end select
-            if (event%kind == EVENT_WOKEN .or. event%tag == KEYS_WRITTEN) call pass_keys()
-        end do
-        if (has_program) call program_stop(r%program, ignored)
+            if (event%kind == EVENT_WOKEN .or. event%tag == KEYS_WRITTEN) call pass_keys(r)
+            if (r%has_program .or. r%has_screen) return
+        end if
+        if (r%has_program) call program_stop(r%program, ignored)
         call program_result(r%program, result, status, wait=.true.)
         call lock_take(r%lock)
         r%exit_code = merge(result%exit_code, -1, status%ok())
         r%has_ended = .true.
         call lock_give(r%lock)
-        if (associated(r%wake)) call r%wake()
+    end subroutine step
 
-    contains
-
-        subroutine pass_keys()
-            character(len=:), allocatable :: text
-            logical :: is_closing
-            call lock_take(r%lock)
-            is_closing = r%is_closing
-            text = ""
-            if (.not. is_writing) then
-                call move_alloc(r%keys, text)
-                r%keys = ""
-            end if
-            call lock_give(r%lock)
-            if (len(text) > 0) then
-                call queue_write(r%queue, r%program%input, text, KEYS_WRITTEN, ignored)
-                is_writing = ignored%ok()
-            end if
-            if (.not. is_closing .or. is_told) return
-            is_told = .true.
-            call program_stop(r%program, ignored, politely=.true.)
-            if (has_program) deadline = time_steady() + 2 * SECOND
-        end subroutine pass_keys
-    end subroutine attend
+    recursive subroutine pass_keys(r)
+        type(running_t), intent(inout) :: r
+        type(status_t) :: status
+        character(len=:), allocatable :: text
+        logical :: is_closing
+        call lock_take(r%lock)
+        is_closing = r%is_closing
+        text = ""
+        if (.not. r%is_writing) then
+            call move_alloc(r%keys, text)
+            r%keys = ""
+        end if
+        call lock_give(r%lock)
+        if (len(text) > 0) then
+            call queue_write(r%queue, r%program%input, text, KEYS_WRITTEN, status)
+            r%is_writing = status%ok()
+        end if
+        if (.not. is_closing .or. r%is_told) return
+        r%is_told = .true.
+        call program_stop(r%program, status, politely=.true.)
+        if (r%has_program) r%deadline = time_steady() + 2 * SECOND
+    end subroutine pass_keys
 
     subroutine keep(r, text)
         type(running_t), intent(inout) :: r
@@ -192,7 +220,7 @@ contains
         logical :: wakes
         do
             call lock_take(r%lock)
-            if (r%n < LARGEST .or. r%is_closing) exit
+            if (r%n < LARGEST .or. r%is_closing .or. .not. r%has_thread) exit
             call lock_give(r%lock)
             call time_sleep(SECOND / 1000)
         end do
@@ -224,6 +252,7 @@ contains
         if (.not. allocated(bytes)) allocate (character(len=65536) :: bytes)
         if (.not. associated(p%running)) return
         associate (r => p%running)
+            call look(r)
             call lock_take(r%lock)
             n = r%n
             if (n > 0) then
@@ -250,6 +279,7 @@ contains
         p%running%keys = p%running%keys // text
         call lock_give(p%running%lock)
         call queue_wake(p%running%queue, ignored)
+        call look(p%running)
     end subroutine pty_write
 
     subroutine pty_resize(p, size)
@@ -264,11 +294,15 @@ contains
         !! after two seconds without its consent.
         type(pty_t), intent(inout) :: p
         type(status_t) :: ignored
+        logical :: is_idle
         if (.not. associated(p%running)) return
         call lock_take(p%running%lock)
         p%running%is_closing = .true.
         call lock_give(p%running%lock)
         call queue_wake(p%running%queue, ignored)
+        do while (.not. (p%running%has_thread .or. p%running%has_ended))
+            call step(p%running, .true., is_idle)
+        end do
         call background_wait(p%running%background)
         call queue_close(p%running%queue, ignored)
         call program_close(p%running%program, ignored)

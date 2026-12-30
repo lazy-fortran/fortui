@@ -23,6 +23,7 @@ module fortui_theme
     !! application's default (ui_init theme=, else "fluent").
     use iso_c_binding, only: c_int
     use iso_fortran_env, only: int32
+    use fortui_system, only: system_appearance
     implicit none
     private
 
@@ -110,11 +111,6 @@ module fortui_theme
     public :: theme_current, theme_set, theme_select, theme_requested
     logical, save :: follow_desktop = .false.
     public :: theme_refresh, theme_follows_desktop
-    interface
-        integer(c_int) function system_appearance() bind(C, name="fortui_system_appearance")
-            import c_int
-        end function
-    end interface
     public :: theme_rgb, theme_names, tui_theme_requested
 
 contains
