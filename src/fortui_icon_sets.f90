@@ -254,7 +254,7 @@ contains
         s%theme = 'Chicago95'
         s%repo = 'grassmunk/Chicago95'
         s%commit = '5da19b8b1e2a886ebf6628403023d5fac3acc3ee'
-        s%sha256 = '12cd028d40729aeb9eb646075e8201fa93a95cecd980c220bda9301136b024b9'
+        s%sha256 = '2135cba8315e1567095c7f9ebfd1e1e9ae0281f0432d73f055985a4f35d78051'
         s%licence = 'GPL-3.0+/MIT'
         s%licence_path = 'README.md'
         s%files = [ &
@@ -583,21 +583,21 @@ contains
             f('accessories-text-editor', 24, 'apps/24', 'Icons/Chicago95/apps/24/accessories-text-editor.png'), &
             f('accessories-text-editor', 32, 'apps/32', 'Icons/Chicago95/apps/32/accessories-text-editor.png'), &
             f('accessories-text-editor', 48, 'apps/48', 'Icons/Chicago95/apps/48/accessories-text-editor.png'), &
-            f('x-office-document', 16, 'apps/16', 'Icons/Chicago95/mimes/16/x-office-document.png'), &
+            f('x-office-document', 16, 'apps/16', 'Icons/Chicago95/mimes/16/libreoffice-text.png'), &
             f('x-office-document', 22, 'apps/22', 'Icons/Chicago95/mimes/22/x-office-document.png'), &
             f('x-office-document', 24, 'apps/24', 'Icons/Chicago95/mimes/24/x-office-document.png'), &
             f('x-office-document', 32, 'apps/32', 'Icons/Chicago95/mimes/32/x-office-document.png'), &
-            f('x-office-document', 48, 'apps/48', 'Icons/Chicago95/mimes/48/x-office-document.png'), &
+            f('x-office-document', 48, 'apps/48', 'Icons/Chicago95/mimes/48/libreoffice-text.png'), &
             f('x-office-spreadsheet', 16, 'apps/16', 'Icons/Chicago95/mimes/16/x-office-spreadsheet.png'), &
             f('x-office-spreadsheet', 22, 'apps/22', 'Icons/Chicago95/mimes/22/x-office-spreadsheet.png'), &
             f('x-office-spreadsheet', 24, 'apps/24', 'Icons/Chicago95/mimes/24/x-office-spreadsheet.png'), &
             f('x-office-spreadsheet', 32, 'apps/32', 'Icons/Chicago95/mimes/32/x-office-spreadsheet.png'), &
             f('x-office-spreadsheet', 48, 'apps/48', 'Icons/Chicago95/mimes/48/x-office-spreadsheet.png'), &
-            f('x-office-presentation', 16, 'apps/16', 'Icons/Chicago95/mimes/16/x-office-presentation.png'), &
+            f('x-office-presentation', 16, 'apps/16', 'Icons/Chicago95/mimes/16/libreoffice-presentation.png'), &
             f('x-office-presentation', 22, 'apps/22', 'Icons/Chicago95/mimes/22/x-office-presentation.png'), &
             f('x-office-presentation', 24, 'apps/24', 'Icons/Chicago95/mimes/24/x-office-presentation.png'), &
             f('x-office-presentation', 32, 'apps/32', 'Icons/Chicago95/mimes/32/x-office-presentation.png'), &
-            f('x-office-presentation', 48, 'apps/48', 'Icons/Chicago95/mimes/48/x-office-presentation.png')]
+            f('x-office-presentation', 48, 'apps/48', 'Icons/Chicago95/mimes/48/libreoffice-presentation.png')]
     end function chicago95
 
     function f(name, size, folder, path) result(file)

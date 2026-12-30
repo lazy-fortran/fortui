@@ -100,6 +100,12 @@ contains
             call file_read(file_join(from, num(k)), bytes, message)
             if (len(message) > 0) return
             if (size(bytes) > 0) call sha256_update(h, transfer(bytes, ['x'], size(bytes)), size(bytes))
+            ! a link in the repository comes as the name of another file
+            ext = transfer(bytes(:min(8, size(bytes))), repeat('x', min(8, size(bytes))))
+            if (index(ext, 'PNG') /= 2 .and. index(ext, '<') /= 1) then
+                message = set%theme // ': not an icon: ' // set%files(k)%path
+                return
+            end if
         end do
         digest = sha256_final(h)
         if (digest /= set%sha256) then

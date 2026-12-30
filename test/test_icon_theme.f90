@@ -106,6 +106,10 @@ contains
         set%theme = 'TestTampered'
         call icon_set_install(set, from, dest, message)
         call check(index(message, 'SHA-256') > 0, 'a file that differs from the pinned one is refused')
+        call file_write(file_join(from, '2'), bytes_of('other.svg'), message)
+        set%sha256 = sha256_bytes(transfer(a // 'other.svg', ['x'], len(a) + 9), len(a) + 9)
+        call icon_set_install(set, from, dest, message)
+        call check(index(message, 'b/record.svg') > 0, 'a link in place of an icon is refused: ' // message)
         bytes = bytes_of('')
     end subroutine test_install
 
