@@ -24,7 +24,8 @@ module fortui_controls
         resolve_width, width_mode, set_enabled, decorate_from_input, place_and_emit, &
         icon_size, ICON_GAP, parse_number
     use fortui_input, only: input_activated, input_host_value, input_host_dismissed, &
-        input_key_arrived, input_hovered, KEY_ESCAPE, KEY_ARROW_UP, KEY_ARROW_DOWN
+        input_key_arrived, input_hovered, input_swallow_keys, KEY_ESCAPE, KEY_ARROW_UP, KEY_ARROW_DOWN, &
+        KEY_ENTER, KEY_SPACE
     use fortui_icons, only: icon_known, icon_glyph
     use fortui_text, only: text_width, text_line_height, ui_str, text_cell
     use fortui_core, only: ui_wake_after, ui_time, ui_window_size
@@ -344,8 +345,12 @@ contains
             if (k >= 1 .and. k <= n) selected = k
         end if
         if (.not. node%disabled) then
-            if (input_activated(ctx%input, trim(node%id))) &
+            k = list_keys(ctx, st, options)
+            if (k > 0) selected = k
+            if (input_activated(ctx%input, trim(node%id))) then
                 ctx%states(st)%open = .not. ctx%states(st)%open
+                ctx%states(st)%caret = max(1, selected)
+            end if
             if (node%focused .and. .not. ctx%states(st)%open) then
                 if (input_key_arrived(ctx%input, KEY_ARROW_DOWN)) selected = min(n, selected + 1)
                 if (input_key_arrived(ctx%input, KEY_ARROW_UP)) selected = max(1, selected - 1)
@@ -379,20 +384,63 @@ contains
         ctx => get_default_context()
         if (.not. composing(ctx)) return
         call column_begin(look="fui-anchor")
+        st = ctx%state(scoped_id(id))
+        ! Before the button, which would take Enter to close the list
+        chosen = list_keys(ctx, st, items)
         if (present(icon)) then
             hit = button(id, label, emphasis=emphasis, enabled=enabled, icon=icon, tooltip=label)
         else
             hit = button(id, label, emphasis=emphasis, enabled=enabled, icon='pan-down')
         end if
         if (ctx%current_frame%count > 0) anchor = ctx%current_frame%nodes(ctx%current_frame%count)
-        st = ctx%state(trim(anchor%id))
-        if (hit) ctx%states(st)%open = .not. ctx%states(st)%open
+        if (hit) then
+            ctx%states(st)%open = .not. ctx%states(st)%open
+            ctx%states(st)%caret = 0
+            if (.not. ctx%input%pointer_released) ctx%states(st)%caret = next_item(items, 0, 1)
+        end if
         if (ctx%states(st)%open) then
             current = 0
             chosen = pick(ctx, st, trim(anchor%id), anchor, items, current)
         end if
         call column_end()
     end function menu
+
+    integer function list_keys(ctx, st, items) result(chosen)
+        !! The keys of an open list: Up and Down mark an item, Enter and Space
+        !! choose it and close the list. Nothing else sees them.
+        type(fortui_context_t), intent(inout) :: ctx
+        integer, intent(in) :: st
+        character(*), intent(in) :: items(:)
+        chosen = 0
+        if (.not. ctx%states(st)%open .or. input_key_arrived(ctx%input, KEY_ESCAPE)) return
+        associate (marked => ctx%states(st)%caret)
+            if (input_key_arrived(ctx%input, KEY_ARROW_DOWN)) marked = next_item(items, marked, 1)
+            if (input_key_arrived(ctx%input, KEY_ARROW_UP)) marked = next_item(items, marked, -1)
+            if (marked > 0 .and. (input_key_arrived(ctx%input, KEY_ENTER) .or. &
+                input_key_arrived(ctx%input, KEY_SPACE))) chosen = marked
+        end associate
+        if (chosen > 0) then
+            ctx%states(st)%open = .false.
+            ctx%input%activated_id = ''
+            ctx%followup = .true.
+        end if
+        call input_swallow_keys(ctx%input)
+    end function list_keys
+
+    pure integer function next_item(items, from, step) result(k)
+        !! The item before (`step` -1) or after (1) `from`, without separators
+        !! and around the ends; 0: there is none.
+        character(*), intent(in) :: items(:)
+        integer, intent(in) :: from, step
+        integer :: tries
+        k = from
+        if (k == 0 .and. step < 0) k = 1
+        do tries = 1, size(items)
+            k = modulo(k - 1 + step, size(items)) + 1
+            if (trim(items(k)) /= '-') return
+        end do
+        k = 0
+    end function next_item
 
     integer function pick(ctx, st, owner, anchor, items, current) result(chosen)
         !! The open list of a drop-down or menu below `anchor`; closes it on a
@@ -405,7 +453,7 @@ contains
         real, parameter :: SEPARATOR_HEIGHT = 5.0
         real :: w, h, y, item_h, window_w, window_h, bounds(4)
         integer :: k
-        logical :: outside
+        logical :: outside, moved
         chosen = 0
         w = anchor%width
         do k = 1, size(items)
@@ -431,6 +479,9 @@ contains
         y = anchor%y + anchor%height + 2.0
         call ui_window_size(window_w, window_h)
         if (y + h > window_h .and. anchor%y - 2.0 - h >= 0.0) y = anchor%y - 2.0 - h
+        ! A moved pointer marks what is under it
+        moved = ctx%input%pointer_dx /= 0.0 .or. ctx%input%pointer_dy /= 0.0
+        if (moved) ctx%states(st)%caret = 0
         call float_begin(id_tail(owner) // ".list", anchor%x, y, w, KIND_POPUP)
         do k = 1, size(items)
             item = ui_node_t()
@@ -455,7 +506,8 @@ contains
                 item%checked = k == current
             end if
             call decorate_from_input(ctx, item)
-            item%focused = item%hovered
+            if (moved .and. item%hovered) ctx%states(st)%caret = k
+            item%focused = k == ctx%states(st)%caret
             if (input_activated(ctx%input, trim(item%id))) chosen = k
             call place_and_emit(ctx, item)
         end do
