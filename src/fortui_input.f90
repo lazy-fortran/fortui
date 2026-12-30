@@ -200,7 +200,7 @@ module fortui_input
     public :: input_begin_frame, input_update_pointer, input_scroll, input_pinch, input_set_key
     public :: input_pointer_event
     public :: input_route, input_activated, input_focused, input_active
-    public :: input_hovered, input_key_arrived
+    public :: input_hovered, input_key_arrived, input_steps
     public :: input_type_text, input_set_time, input_wheel_for, input_wheel_x_for, input_has_events
     public :: input_host_event, input_apply_host, input_host_value, input_host_submitted
     public :: input_host_dismissed, input_swallow_keys
@@ -1125,6 +1125,21 @@ contains
         integer, intent(in) :: key
         input_key_arrived = any(input%keys(1:input%key_count) == key)
     end function input_key_arrived
+
+    pure integer function input_steps(input, back, forward) result(steps)
+        !! How far the keys of this frame move a mark: several of them can come
+        !! before a slow frame. Those behind Enter or Space count no more, as
+        !! that has chosen already.
+        type(input_state_t), intent(in) :: input
+        integer, intent(in) :: back, forward
+        integer :: k
+        steps = 0
+        do k = 1, input%key_count
+            if (input%keys(k) == KEY_ENTER .or. input%keys(k) == KEY_SPACE) return
+            if (input%keys(k) == forward) steps = steps + 1
+            if (input%keys(k) == back) steps = steps - 1
+        end do
+    end function input_steps
 
 
     subroutine input_host_event(input, kind, id, value)

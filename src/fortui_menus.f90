@@ -34,7 +34,7 @@ module fortui_menus
         ui_control_padding
     use fortui_layout, only: row_begin, row_end, float_begin, float_end, KIND_POPUP
     use fortui_widgets, only: scoped_id, claim, composing, decorate_from_input, place_and_emit, button
-    use fortui_input, only: input_activated, input_key_arrived, input_hovered, input_swallow_keys, &
+    use fortui_input, only: input_activated, input_key_arrived, input_steps, input_hovered, input_swallow_keys, &
         KEY_ESCAPE, KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ENTER, &
         KEY_SPACE, KEY_F1
     use fortui_icons, only: icon_known, icon_glyph
@@ -72,7 +72,7 @@ contains
         !! highlighted between frames.
         character(*), intent(in) :: id
         type(fortui_context_t), pointer :: ctx
-        integer :: open, n_menus, n_items, hl
+        integer :: open, n_menus, n_items, hl, steps
         ctx => get_default_context()
         bar = 0
         if (.not. composing(ctx)) return
@@ -103,18 +103,12 @@ contains
                 end if
             else if (open > 0) then
                 if (input_key_arrived(ctx%input, KEY_ESCAPE)) open = 0
-                if (n_menus > 0 .and. input_key_arrived(ctx%input, KEY_ARROW_LEFT)) then
-                    open = modulo(open - 2, n_menus) + 1
+                steps = input_steps(ctx%input, KEY_ARROW_LEFT, KEY_ARROW_RIGHT)
+                if (open > 0 .and. n_menus > 0 .and. steps /= 0) then
+                    open = modulo(open - 1 + steps, n_menus) + 1
                     hl = 1
                 end if
-                if (n_menus > 0 .and. input_key_arrived(ctx%input, KEY_ARROW_RIGHT)) then
-                    open = modulo(open, n_menus) + 1
-                    hl = 1
-                end if
-                if (n_items > 0 .and. input_key_arrived(ctx%input, KEY_ARROW_DOWN)) &
-                    hl = modulo(hl, n_items) + 1
-                if (n_items > 0 .and. input_key_arrived(ctx%input, KEY_ARROW_UP)) &
-                    hl = modulo(hl - 2, n_items) + 1
+                if (n_items > 0) hl = moved(hl, n_items, input_steps(ctx%input, KEY_ARROW_UP, KEY_ARROW_DOWN))
                 if (input_key_arrived(ctx%input, KEY_ENTER) .or. &
                     input_key_arrived(ctx%input, KEY_SPACE)) enter_item = hl
                 if (ctx%input%text_len > 0) typed = lower(ctx%input%text(1:1))
@@ -264,8 +258,7 @@ contains
             hl = nint(s%scroll)
             n_items = s%wraps
             if (input_key_arrived(ctx%input, KEY_ESCAPE)) s%caret = 0
-            if (n_items > 0 .and. input_key_arrived(ctx%input, KEY_ARROW_DOWN)) hl = modulo(hl, n_items) + 1
-            if (n_items > 0 .and. input_key_arrived(ctx%input, KEY_ARROW_UP)) hl = modulo(hl - 2, n_items) + 1
+            if (n_items > 0) hl = moved(hl, n_items, input_steps(ctx%input, KEY_ARROW_UP, KEY_ARROW_DOWN))
             enter_item = 0
             if (input_key_arrived(ctx%input, KEY_ENTER) .or. input_key_arrived(ctx%input, KEY_SPACE)) &
                 enter_item = hl
@@ -522,6 +515,15 @@ contains
         if (len(node%body) > 0) item_width = item_width + SHORTCUT_GAP + &
             text_width(node%body, node%text_size)
     end function item_width
+
+    pure integer function moved(from, n, steps) result(to)
+        !! Around the end of a menu with n items. 0: nothing was marked, which
+        !! is the place before the first one.
+        integer, intent(in) :: from, n, steps
+        to = from
+        if (steps == 0) return
+        to = modulo(max(from, merge(1, 0, steps < 0)) - 1 + steps, n) + 1
+    end function moved
 
     subroutine menu_label(label, shown, key_at)
         !! `label` without its `&` and the byte of the access key it marks (0:

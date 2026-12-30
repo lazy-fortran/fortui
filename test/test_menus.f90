@@ -63,6 +63,15 @@ program test_menus
     call ui_inject_key(KEY_ENTER)
     call frames(2)
     call check(opens == 1, 'Down and Enter choose the second item, Open')
+    call ui_inject_key(KEY_F1 + 9)
+    call frames(2)
+    call ui_inject_key(KEY_ARROW_DOWN)
+    call ui_inject_key(KEY_ARROW_UP)
+    call ui_inject_key(KEY_ARROW_DOWN)
+    call ui_inject_key(KEY_ENTER)
+    call frames(2)
+    call check(opens == 2, 'as do all keys that come before one frame')
+    opens = 1
 
     ! Arrow keys move between menus; Escape closes; typing does not reach the
     ! field below while a menu is open.
