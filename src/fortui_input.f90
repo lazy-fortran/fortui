@@ -54,7 +54,7 @@ module fortui_input
     ! list, which leaves Space to the application).
     integer, parameter, public :: FOCUS_UNKNOWN = -1, FOCUS_PLAIN = 0, FOCUS_CONTROL = 1, &
         FOCUS_RANGE = 2, FOCUS_FIELD = 3, FOCUS_EDITOR = 4, FOCUS_TERMINAL = 5, &
-        FOCUS_LIST = 6
+        FOCUS_LIST = 6, FOCUS_DOCUMENT = 7
     ! Answer to a host that asks about a key press before its own default action.
     integer, parameter, public :: CLAIM_DELIVER = 1, CLAIM_PREVENT = 2
     ! Presses waiting for their frame; further ones are dropped.
@@ -755,7 +755,7 @@ contains
         case (FOCUS_FIELD)
             uses = key /= KEY_ARROW_UP .and. key /= KEY_ARROW_DOWN .and. &
                 key /= KEY_ENTER .and. key /= KEY_ESCAPE
-        case (FOCUS_EDITOR)
+        case (FOCUS_EDITOR, FOCUS_DOCUMENT)
             uses = key /= KEY_ESCAPE
         end select
     end function focus_uses
