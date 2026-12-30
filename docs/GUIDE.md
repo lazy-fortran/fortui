@@ -191,7 +191,7 @@ The user chooses with `FORTUI_THEME`, else `theme = classic` in
 `~/.config/fortui/config` (`$XDG_CONFIG_HOME/fortui/config`); otherwise the
 application's `theme_name`, else `macos` on macOS and `fluent` elsewhere. `ui_set_theme(name)` switches at
 run time. `fluent` follows the desktop light/dark preference, including schedules
-managed by the desktop. `fluent-light` and `fluent-dark` stay fixed. The browser
+managed by the desktop. Inside fortdesk it takes the look chosen in the start menu. `fluent-light` and `fluent-dark` stay fixed. The browser
 uses its preferred color scheme. Classic stays fixed.
 
 FortUI ships no fonts: themes find their fonts among the installed ones

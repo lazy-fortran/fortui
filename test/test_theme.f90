@@ -8,7 +8,7 @@ program test_theme
     use iso_fortran_env, only: int32
     use fortui_theme, only: ui_theme_t, theme, theme_named, theme_select, theme_requested, &
         theme_set, theme_macos, &
-        theme_refresh, theme_follows_desktop, theme_rgb, STYLE_CLASSIC, STYLE_FLUENT, STYLE_NATIVE
+        theme_refresh, theme_follows_desktop, theme_told, theme_rgb, STYLE_CLASSIC, STYLE_FLUENT, STYLE_NATIVE
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_BUTTON, UI_CHECKBOX, UI_EMPHASIS_PRIMARY, &
         ui_control_height, UI_LIST_BOX, UI_TONE_NORMAL, UI_TONE_NEGATIVE, UI_TONE_ACCENT, &
         UI_SLIDER, UI_TAB, UI_SELECT, UI_LINK, UI_MENU_ITEM
@@ -86,6 +86,12 @@ contains
         call theme_select("classic", ok)
         changed = theme_refresh(1)
         call check(.not. changed .and. theme%kind == STYLE_CLASSIC, "classic stays classic")
+        call check(.not. theme_told("fluent-dark") .and. theme%kind == STYLE_CLASSIC, "also inside fortdesk")
+        call theme_select("fluent", ok)
+        call check(theme_told("classic") .and. theme%kind == STYLE_CLASSIC, "the look of fortdesk")
+        changed = theme_refresh(1)
+        call check(.not. changed .and. theme%kind == STYLE_CLASSIC, "which counts more than the system's preference")
+        call check(theme_told("fluent-dark") .and. theme%dark, "and its next one")
     end subroutine
 
     subroutine test_names()

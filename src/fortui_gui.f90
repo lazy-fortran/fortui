@@ -31,7 +31,7 @@ module fortui_gui
     use fortui_paint, only: paint_list_t, paint_frame, paint_face, PAINT_RECT, PAINT_LINE, &
         PAINT_TEXT, PAINT_CLIP, PAINT_UNCLIP, PAINT_CANVAS, PAINT_ICON, PATTERN_CHECKER
     use fortui_theme, only: theme, FACE_REGULAR, FACE_STRONG, FACE_MONO, FACE_CELL, cell_font_family, &
-        STYLE_NATIVE, theme_follows_desktop
+        STYLE_NATIVE, theme_follows_desktop, theme_told
     use fortui_records, only: frame_records
     use fortui_text, only: text_use_measurement, text_use_cell_measure, utf8_encode
     use fortui_fonts, only: font_for, font_lookup
@@ -43,7 +43,7 @@ module fortui_gui
         win_clipboard_set, win_clipboard_get, win_primary_set, win_primary_get, win_flush, &
         win_mods_down, win_time, win_native_handle, WIN_EV_CLOSE, WIN_EV_RESIZE, WIN_EV_EXPOSE, WIN_EV_MOTION, &
         WIN_EV_BUTTON_DOWN, WIN_EV_BUTTON_UP, WIN_EV_WHEEL, WIN_EV_PINCH, WIN_EV_KEY_DOWN, WIN_EV_TEXT, &
-        WIN_EV_MENU, &
+        WIN_EV_MENU, WIN_EV_LOOK, &
         WIN_EV_LEAVE, WIN_MOD_SHIFT, WIN_MOD_CTRL, WIN_MOD_ALT, WIN_MOD_META, &
         WIN_CURSOR_DEFAULT, WIN_CURSOR_TEXT, WIN_CURSOR_POINTER
     use fortwin, only: win_present_pixels, win_pop_open_file, win_set_menu, win_clipboard_html, win_metal_layer
@@ -739,6 +739,8 @@ contains
                     call key_event(input, ev)
                 case (WIN_EV_TEXT)
                     if (allocated(ev%text)) call input_type_text(input, ev%text)
+                case (WIN_EV_LOOK)
+                    if (theme_told(ev%text)) call self%install_text_metrics()
                 case (WIN_EV_MENU)
                     input%menu_tag = ev%button
                 end select
