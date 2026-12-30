@@ -14,7 +14,8 @@ module fortui_controls
         UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
         UI_TONE_ATTENTION, UI_EMPHASIS_QUIET, label_size, style_size, &
         style_weight, ui_control_height, ui_control_padding, ui_control_min_width, UI_GROUP, &
-        ui_scroll_padding, ui_input_padding
+        ui_scroll_padding, ui_input_padding, ui_scrollbar_width
+    use fortui_scroll, only: scroll_by_bar
     use fortui_layout, only: layout_get_cursor, layout_available, layout_fill_width, &
         row_begin, row_end, column_begin, column_end, dialog_begin, dialog_end, &
         scroll_region_begin, scroll_region_end, float_begin, float_end, layout_set_padding, &
@@ -28,7 +29,8 @@ module fortui_controls
         KEY_ENTER, KEY_SPACE
     use fortui_icons, only: icon_known, icon_glyph
     use fortui_text, only: text_width, text_line_height, ui_str, text_cell
-    use fortui_core, only: ui_wake_after, ui_time, ui_window_size
+    use fortui_core, only: ui_wake_after, ui_time, ui_window_size, ui_backend_capabilities
+    use fortui_backend, only: ui_backend_caps_t
     use fortui_canvas, only: ui_rgba
     use iso_fortran_env, only: int32
     implicit none
@@ -50,6 +52,8 @@ module fortui_controls
     real :: open_height(MAX_OPEN) = 0.0
     logical :: open_stick(MAX_OPEN) = .false.
     integer :: open_count = 0
+    ! The state of the open dialog that is as high as its content, else 0.
+    integer :: dialog_state = 0
 
     ! Notifications on screen.
     type :: toast_t
@@ -604,20 +608,39 @@ contains
         !! A modal dialog with `title` as its heading and accessible name,
         !! centred in the window; only it takes the pointer while open. The
         !! application closes it (Escape: ui_shortcut("Escape"), which a field
-        !! with the focus gives up).
+        !! with the focus gives up). Without `height` it is as high as what it
+        !! holds.
         character(*), intent(in) :: id, title
         real, intent(in), optional :: width, height
+        type(fortui_context_t), pointer :: ctx
         real :: w, h
+        ctx => get_default_context()
+        if (.not. composing(ctx)) return
         w = 480.0
         if (present(width)) w = width
+        dialog_state = 0
         h = 360.0
-        if (present(height)) h = height
+        if (present(height)) then
+            h = height
+        else
+            dialog_state = ctx%state(scoped_id(id))
+            if (ctx%states(dialog_state)%content > 0.0) h = ctx%states(dialog_state)%content
+        end if
         call dialog_begin(id, w, h, 12.0, 20.0, label=title)
         call text(title, style=UI_HEADING)
     end subroutine modal_begin
 
     subroutine modal_end()
-        call dialog_end()
+        type(fortui_context_t), pointer :: ctx
+        real :: content
+        ctx => get_default_context()
+        if (.not. composing(ctx)) return
+        call dialog_end(content)
+        if (dialog_state == 0) return
+        associate (s => ctx%states(dialog_state))
+            if (abs(s%content - content) > 0.5) ctx%followup = .true.
+            s%content = content
+        end associate
     end subroutine modal_end
 
     ! --- groups -------------------------------------------------------------------------
@@ -685,9 +708,10 @@ contains
         real, intent(in), optional :: content
         type(fortui_context_t), pointer :: ctx
         character(len=:), allocatable :: full, v
-        real :: offset, x, y, w, h, total
+        type(ui_backend_caps_t) :: caps
+        real :: offset, x, y, w, h, total, bar, cw, ch, clip(4)
         logical :: follow, report
-        integer :: st
+        integer :: st, layer
         ctx => get_default_context()
         if (.not. composing(ctx)) return
         follow = .false.
@@ -711,6 +735,18 @@ contains
                 s%at_end = offset >= s%content - height - 1.0
                 ctx%followup = .true.
             end if
+            ! Browsers and terminals show bars of their own or none.
+            caps = ui_backend_capabilities()
+            call text_cell(cw, ch)
+            bar = 0.0
+            if (.not. caps%host_driven .and. cw <= 0.0 .and. s%content > height + 0.5) bar = ui_scrollbar_width()
+            call layout_node_view(clip, layer)
+            if (bar > 0.0 .and. (s%dragging .or. layer >= ctx%input%hover_layer)) then
+                s%scroll = offset
+                call scroll_by_bar(ctx%input, s, [x + w - bar, y, bar, height], height, s%content, WHEEL_STEP)
+                if (s%scroll /= offset) s%at_end = s%scroll >= s%content - height - 1.0
+                offset = s%scroll
+            end if
             total = max(0.0, s%content - height)
             if (follow .and. s%at_end) offset = total
             offset = max(0.0, min(total, offset))
@@ -722,7 +758,7 @@ contains
             open_height(open_count) = height
             open_stick(open_count) = follow
         end if
-        call scroll_region_begin(id, height, offset, follow, report)
+        call scroll_region_begin(id, height, offset, follow, report, bar=bar)
     end subroutine scroll_begin
 
     function wheel_target(ctx) result(id)
