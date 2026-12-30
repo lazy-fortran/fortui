@@ -91,6 +91,8 @@ module fortui_gui
         logical :: mono = .false. ! monochrome (pixel designs)
         logical :: light = .false. ! light hinting: fractional advances (as SDL_ttf)
         integer :: height = 0, ascent = 0
+        ! Baseline below the middle of a line, so that capitals are centred in it.
+        real :: drop = 0.0
         logical :: ok = .false.
         ! Layout metrics of code points 0..255: advance (26.6), ink left and width.
         logical :: known(0:255) = .false.
@@ -1922,7 +1924,10 @@ contains
         w = art%width
         h = art%height
         allocate (out(4, w, h), solid(w, h))
-        solid = iand(int(art%rgba(4, :, :)), 255) >= 128
+        ! The dark lines are the shape; the light areas between them stay empty.
+        solid = iand(int(art%rgba(4, :, :)), 255) >= 128 .and. &
+            iand(int(art%rgba(1, :, :)), 255) + 2 * iand(int(art%rgba(2, :, :)), 255) + &
+            iand(int(art%rgba(3, :, :)), 255) < 400
         out = 0_int8
         where (solid(1:w - 1, 1:h - 1))
             out(1, 2:w, 2:h) = -1_int8
@@ -1939,6 +1944,21 @@ contains
         call move_alloc(out, art%rgba)
     end subroutine emboss
 
+    integer function text_base(self, slot, y, line_h) result(base)
+        !! The baseline of a line of text whose box starts at y. Fonts reserve
+        !! more room above their capitals than below the baseline, which leaves
+        !! labels low in their controls, so the capitals are centred. Pixel
+        !! designs and cells keep the font's own metrics.
+        type(gui_backend_t), intent(inout) :: self
+        integer, intent(in) :: slot
+        real, intent(in) :: y, line_h
+        base = nint(y + 0.5 * (line_h - real(slots(slot)%height))) + slots(slot)%ascent
+        if (slots(slot)%mono .or. slots(slot)%face == FACE_CELL) return
+        if (slots(slot)%drop <= 0.0) slots(slot)%drop = &
+            0.5 * real(self%glyphs(glyph_index(self, slot, iachar("H")))%top)
+        if (slots(slot)%drop > 0.0) base = nint(y + 0.5 * line_h + slots(slot)%drop)
+    end function text_base
+
     subroutine add_text(self, str, x, y, line_h, face, size_px, colour)
         !! Glyph quads of `str` with its line box at (x, y), whole pixels, drawn
         !! 1:1 from the atlas; every glyph sits on the face's baseline.
@@ -1953,7 +1973,7 @@ contains
         if (slot == 0) return
         call unpack(colour, c)
         white = [1.0, 1.0, 1.0, c(4)]
-        base = nint(y + 0.5 * (line_h - real(slots(slot)%height))) + slots(slot)%ascent
+        base = text_base(self, slot, y, line_h)
         call line_extent(slot, str, width, xstart)
         pen26 = 0
         pos = 1

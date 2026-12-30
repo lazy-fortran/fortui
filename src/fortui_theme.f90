@@ -95,6 +95,8 @@ module fortui_theme
         integer(int32) :: field = 0, on_field = 0
         integer(int32) :: selection = 0, on_selection = 0
         integer(int32) :: focus = 0, link = 0
+        ! Fill of a neutral control that is chosen, edge of one that is disabled.
+        integer(int32) :: chosen = 0, disabled_edge = 0
         integer(int32) :: positive = 0, negative = 0, attention = 0
         ! Classic bevel colours (COLOR_3DFACE, 3DHILIGHT, 3DLIGHT, 3DSHADOW,
         ! 3DDKSHADOW) and the active caption.
@@ -310,6 +312,9 @@ contains
             t%shadow = theme_rgb(int(z'C7C7C7'))
             t%dark_shadow = theme_rgb(int(z'115EA3'))
             t%caption = theme_rgb(int(z'0C3B5E'))
+            t%chosen = theme_rgb(int(z'EBEBEB'))
+            t%disabled_edge = theme_rgb(int(z'E0E0E0'))
+            t%selection = theme_rgb(int(z'0F6CBD'), 80)
             t%code = [theme_rgb(int(z'0F6CBD')), theme_rgb(int(z'A31515')), &
                 theme_rgb(int(z'107C10')), theme_rgb(int(z'098658')), &
                 theme_rgb(int(z'267F99')), theme_rgb(int(z'AF00DB')), &
@@ -340,6 +345,9 @@ contains
             t%shadow = theme_rgb(int(z'757575'))
             t%dark_shadow = theme_rgb(int(z'0F6CBD'))
             t%caption = theme_rgb(int(z'0C3B5E'))
+            t%chosen = theme_rgb(int(z'383838'))
+            t%disabled_edge = theme_rgb(int(z'424242'))
+            t%selection = theme_rgb(int(z'479EF5'), 100)
             t%code = [theme_rgb(int(z'479EF5')), theme_rgb(int(z'CE9178')), &
                 theme_rgb(int(z'6A9955')), theme_rgb(int(z'B5CEA8')), &
                 theme_rgb(int(z'4EC9B0')), theme_rgb(int(z'C586C0')), &
@@ -347,18 +355,10 @@ contains
                 theme_rgb(int(z'ADADAD'))]
         end if
         t%on_field = t%on_surface
-        t%selection = theme_rgb(rgb_of(t%primary), 80)
         t%on_selection = t%on_surface
         t%face = t%surface
         t%on_caption = theme_rgb(int(z'FFFFFF'))
     end function theme_fluent
-
-    pure integer function rgb_of(c)
-        !! 0xRRGGBB of a packed colour.
-        integer(int32), intent(in) :: c
-        rgb_of = ior(ior(ishft(int(iand(c, 255_int32)), 16), &
-            ishft(int(iand(ishft(c, -8), 255_int32)), 8)), int(iand(ishft(c, -16), 255_int32)))
-    end function rgb_of
 
     subroutine theme_named(name, t, ok)
         !! The built-in theme called `name` (case-insensitive).
