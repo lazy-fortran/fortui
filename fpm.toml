@@ -24,13 +24,13 @@ cpp.suffixes = ["F90", "f90"]
 cpp.directories = ["src", "app", "test", "example"]
 
 [dependencies]
-fortzip = { git = "https://github.com/lazy-fortran/fortzip.git", rev = "9a034dcb63d7cfc92f742e1e13594738fb6039b0" }
-fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "11ca885340333fd34c8e35038fc9f7dc235f45ab" }
-fortfont = { git = "https://github.com/lazy-fortran/fortfont.git", rev = "c0e9d1f4b06e32e5ccbba553d96e42a597720b9e" }
-fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "b5410b6a59125c35bcc00c9c79c2b7a0712624f3" }
-fortgfx = { git = "https://github.com/lazy-fortran/fortgfx.git", rev = "a4a0fa3464931daf62254fe951ce0f648e3909ca" }
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "6c433d9685202db19f4b3ed5929fa8a38aa0181d" }
-fortweb = { git = "https://github.com/lazy-fortran/fortweb.git", rev = "df81d440c62904005e15ed43754ec8c5732cf69f" }
+fortzip = { git = "https://github.com/lazy-fortran/fortzip.git", rev = "cf269336896bcb33afbd03cdedda32fda4756c34" }
+fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "68af295c1a034f5fd9705b3ceb99ad7da15fd56a" }
+fortfont = { git = "https://github.com/lazy-fortran/fortfont.git", rev = "daff12d5dd85342efd98a167c19cbc92c74ed712" }
+fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "9df91cfac619350c71991380d0889716f1eb4362" }
+fortgfx = { git = "https://github.com/lazy-fortran/fortgfx.git", rev = "e2569c63a5065f60858135ef37e42e3f4c8576f1" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "ebe02fcfca0480b70edd64e4e1cfb676d4735f66" }
+fortweb = { git = "https://github.com/lazy-fortran/fortweb.git", rev = "677751f14ce2ab94de154a55b7aee5ad5d3edf1f" }
 
 [features]
 platform.macos.preprocess.cpp.macros = ["__APPLE__"]
