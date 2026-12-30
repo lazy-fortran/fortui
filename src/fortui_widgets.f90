@@ -39,7 +39,7 @@ module fortui_widgets
     integer, parameter :: UI_BODY_STYLE = 1
 
     interface slider
-        !! slider(id, lo, hi, value [, step, key, width, enabled]) for real or
+        !! slider(id, lo, hi, value [, step, key, width, enabled, label]) for real or
         !! integer values; returns whether `value` changed.
         module procedure slider_real, slider_int
     end interface slider
@@ -273,19 +273,21 @@ contains
     end subroutine text
 
     logical function list_box(id, items, selected, activated, width, height, tones, lead, &
-            lead_tones, style, run_ends, run_tones) result(changed)
+            lead_tones, style, run_ends, run_tones, label) result(changed)
         !! A single selection, with wheel, pointer and keyboard navigation.
         !! `tones(k)` colours item k; its first `lead(k)` bytes (a status, a
         !! hash, a marker) take `lead_tones(k)` instead. For more colours,
         !! item k is cut at the byte ends `run_ends(:, k)` (rising; 0 ends the
         !! list) and run j takes `run_tones(j, k)`; the rest of the item keeps
         !! `tones(k)`. `style` UI_CODE shows the items monospaced (diffs, logs).
+        !! `label` names the list for assistive technology.
         character(*), intent(in) :: id, items(:)
         integer, intent(inout) :: selected
         logical, intent(out), optional :: activated
         real, intent(in), optional :: width, height
         integer, intent(in), optional :: tones(:), lead(:), lead_tones(:), style
         integer, intent(in), optional :: run_ends(:, :), run_tones(:, :)
+        character(*), intent(in), optional :: label
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
         real :: aw, ah, lh, pad, wheel, total
@@ -300,7 +302,7 @@ contains
         node%id = scoped_id(id)
         if (.not. claim(ctx, trim(node%id), "list_box")) return
         node%focusable = .true.
-        node%text = "Files and folders"
+        if (present(label)) node%name = label
         node%text_size = label_size()
         if (present(style)) then
             node%text_size = style_size(style)
@@ -594,7 +596,7 @@ contains
         call place_and_emit(ctx, node)
     end function checkbox
 
-    logical function slider_real(id, lo, hi, value, step, key, width, enabled) &
+    logical function slider_real(id, lo, hi, value, step, key, width, enabled, label) &
             result(changed)
         character(*), intent(in) :: id
         real, intent(in) :: lo, hi
@@ -603,14 +605,15 @@ contains
         integer, intent(in), optional :: key
         real, intent(in), optional :: width
         logical, intent(in), optional :: enabled
+        character(*), intent(in), optional :: label
         real :: s
 
         s = 0.0
         if (present(step)) s = max(0.0, step)
-        changed = slider_core(id, lo, hi, value, s, key, width, enabled)
+        changed = slider_core(id, lo, hi, value, s, key, width, enabled, label)
     end function slider_real
 
-    logical function slider_int(id, lo, hi, value, step, key, width, enabled) &
+    logical function slider_int(id, lo, hi, value, step, key, width, enabled, label) &
             result(changed)
         character(*), intent(in) :: id
         integer, intent(in) :: lo, hi
@@ -619,6 +622,7 @@ contains
         integer, intent(in), optional :: key
         real, intent(in), optional :: width
         logical, intent(in), optional :: enabled
+        character(*), intent(in), optional :: label
         real :: r, s
         integer :: old
 
@@ -626,12 +630,12 @@ contains
         if (present(step)) s = real(max(1, step))
         old = value
         r = real(value)
-        changed = slider_core(id, real(lo), real(hi), r, s, key, width, enabled)
+        changed = slider_core(id, real(lo), real(hi), r, s, key, width, enabled, label)
         value = nint(r)
         changed = value /= old
     end function slider_int
 
-    logical function slider_core(id, lo_in, hi_in, value, step, key, width, enabled) &
+    logical function slider_core(id, lo_in, hi_in, value, step, key, width, enabled, label) &
             result(changed)
         !! Drag or arrow keys (when focused) move `value` within [lo, hi] in `step`
         !! increments (step 0: continuous drag, 1% per key press).
@@ -641,6 +645,7 @@ contains
         integer, intent(in), optional :: key
         real, intent(in), optional :: width
         logical, intent(in), optional :: enabled
+        character(*), intent(in), optional :: label
 
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
@@ -660,6 +665,7 @@ contains
         node%kind = UI_SLIDER
         node%id = scoped_id(id, key)
         if (.not. claim(ctx, trim(node%id), "slider")) return
+        if (present(label)) node%name = label
         node%width = resolve_width(width, 200.0)
         node%width_mode = width_mode(width)
         node%height = ui_control_height()

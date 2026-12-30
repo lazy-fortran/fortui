@@ -37,6 +37,8 @@ module fortui_frame
     ! A titled frame around a group of controls (group_begin): text the title,
     ! focused while the keyboard focus is inside.
     integer, parameter, public :: UI_GROUP = 17
+    ! How far something is (progress_bar): the value from 0 to 1, name says of what.
+    integer, parameter, public :: UI_PROGRESS = 18
 
     integer, parameter, public :: LAYER_POINTS = 1
     integer, parameter, public :: LAYER_LINES = 2
@@ -279,6 +281,8 @@ module fortui_frame
         character(len=32) :: hint_keys(24) = ""
         character(len=40) :: hint_labels(24) = ""
         integer :: hint_count = 0
+        ! The node whose tooltip shows, for hosts that draw it themselves (0: none).
+        integer :: tip = 0
         ! Explicit pointer shape requested this frame (UI_CURSOR_*; -1: automatic).
         integer :: cursor = -1
         ! The menu bar for a system menu bar (menu_bar_begin on hosts with
@@ -397,6 +401,7 @@ contains
         self%seq = 0
         self%hint_count = 0
         self%cursor = -1
+        self%tip = 0
         self%menu_spec = ""
         self%buckets = 0
     end subroutine frame_reset

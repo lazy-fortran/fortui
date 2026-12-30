@@ -198,6 +198,7 @@ body.fui-app { margin: 0; height: var(--fui-visible-height, 100dvh); overflow: h
   padding: 10px;
 }
 .fui-root[data-theme^="fluent"] .fui-k3,
+.fui-root[data-theme^="fluent"] .fui-k18,
 .fui-root[data-theme^="fluent"] .fui-k4 input { accent-color: var(--fui-brand); }
 .fui-root[data-theme^="fluent"] .fui-k9 { color: var(--fui-link); text-decoration: underline; }
 .fui-root[data-theme^="fluent"] .fui[data-style="2"] { color: var(--fui-fg3); }

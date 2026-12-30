@@ -13,9 +13,10 @@ module fortui_controls
         UI_TEXT_AREA, UI_CANVAS, UI_CAPTION, UI_HEADING, &
         UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
         UI_TONE_ATTENTION, UI_EMPHASIS_QUIET, label_size, style_size, &
-        style_weight, ui_control_height, ui_control_padding, ui_control_min_width, UI_GROUP, &
+        style_weight, ui_control_height, ui_control_padding, ui_control_min_width, UI_GROUP, UI_PROGRESS, WIDTH_FILL, &
         ui_scroll_padding, ui_input_padding, ui_scrollbar_width
     use fortui_scroll, only: scroll_by_bar
+    use fortui_theme, only: theme, STYLE_CLASSIC
     use fortui_layout, only: layout_get_cursor, layout_available, layout_fill_width, &
         row_begin, row_end, column_begin, column_end, dialog_begin, dialog_end, &
         scroll_region_begin, scroll_region_end, float_begin, float_end, layout_set_padding, &
@@ -36,7 +37,7 @@ module fortui_controls
     implicit none
     private
 
-    public :: icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour
+    public :: progress_bar, icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour
     public :: toast, modal_begin, modal_end, group_begin, group_end
     public :: scroll_begin, scroll_end, virtual_list_begin, virtual_list_end
 
@@ -97,6 +98,34 @@ contains
         node%text_size = node%width
         call place_and_emit(ctx, node)
     end subroutine icon
+
+    subroutine progress_bar(value, width, label)
+        !! How far something is, `value` from 0 to 1, over `width` (default: the
+        !! remaining width); `label` says of what for assistive technology.
+        real, intent(in) :: value
+        real, intent(in), optional :: width
+        character(*), intent(in), optional :: label
+        type(fortui_context_t), pointer :: ctx
+        type(ui_node_t) :: node
+        real :: cw, ch
+        ctx => get_default_context()
+        if (.not. composing(ctx)) return
+        node%kind = UI_PROGRESS
+        node%value = max(0.0, min(1.0, value))
+        node%max_value = 1.0
+        if (present(label)) node%name = label
+        node%width = layout_fill_width()
+        node%width_mode = WIDTH_FILL
+        if (present(width)) then
+            node%width = resolve_width(width, node%width)
+            node%width_mode = width_mode(width)
+        end if
+        call text_cell(cw, ch)
+        node%height = 4.0
+        if (theme%kind == STYLE_CLASSIC) node%height = 18.0
+        if (ch > 0.0) node%height = ch
+        call place_and_emit(ctx, node)
+    end subroutine progress_bar
 
     subroutine badge(label, tone)
         !! A short static label in a rounded shape: a count, a state.
@@ -283,14 +312,16 @@ contains
         changed = selected /= old
     end function segmented
 
-    logical function dropdown(id, options, selected, width, enabled) result(changed)
+    logical function dropdown(id, options, selected, width, enabled, label) result(changed)
         !! One of `options`, shown closed; `selected` (1-based, 0: none) changes
         !! when one is chosen. Browsers and phones show their own picker; other
-        !! hosts a list below the field, also driven by Up and Down.
+        !! hosts a list below the field, also driven by Up and Down. `label`
+        !! names it for assistive technology.
         character(*), intent(in) :: id, options(:)
         integer, intent(inout) :: selected
         real, intent(in), optional :: width
         logical, intent(in), optional :: enabled
+        character(*), intent(in), optional :: label
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
         character(len=:), allocatable :: v, all
@@ -315,6 +346,7 @@ contains
             all = all // trim(options(k)) // achar(10)
         end do
         node%body = all
+        if (present(label)) node%name = label
         node%icon = 'pan-down'
         node%glyph = icon_glyph('pan-down')
         node%width = resolve_width(width, natural)

@@ -337,7 +337,7 @@ contains
             if (map(i) == d%selected) selected = i
         end do
         old = selected
-        changed = list_box("files", labels, selected, go, width=UI_FILL, height=list_h)
+        changed = list_box("files", labels, selected, go, width=UI_FILL, height=list_h, label="Files and folders")
         if (d%first_frame) then
             call ui_focus("files")
             d%first_frame = .false.
