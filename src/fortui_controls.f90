@@ -369,11 +369,13 @@ contains
         if (changed) ctx%followup = .true.
     end function dropdown
 
-    integer function menu(id, label, items, icon, emphasis, enabled) result(chosen)
+    integer function menu(id, label, items, icon, emphasis, enabled, icons) result(chosen)
         !! A button that opens a list of commands; the number of the command
-        !! chosen in this frame (1-based), else 0. An item "-" separates groups.
+        !! chosen in this frame (1-based), else 0. An item "-" separates
+        !! groups, and "- Title" is the title of the group below it. `icons`
+        !! names a symbol for each item, blank for none.
         character(*), intent(in) :: id, label, items(:)
-        character(*), intent(in), optional :: icon
+        character(*), intent(in), optional :: icon, icons(:)
         integer, intent(in), optional :: emphasis
         logical, intent(in), optional :: enabled
         type(fortui_context_t), pointer :: ctx
@@ -400,7 +402,7 @@ contains
         end if
         if (ctx%states(st)%open) then
             current = 0
-            chosen = pick(ctx, st, trim(anchor%id), anchor, items, current)
+            chosen = pick(ctx, st, trim(anchor%id), anchor, items, current, icons)
         end if
         call column_end()
     end function menu
@@ -432,7 +434,7 @@ contains
 
     pure integer function next_item(items, from, step) result(k)
         !! The item before (`step` -1) or after (1) `from`, without separators
-        !! and around the ends; 0: there is none.
+        !! and titles, and around the ends; 0: there is none.
         character(*), intent(in) :: items(:)
         integer, intent(in) :: from, step
         integer :: tries
@@ -440,18 +442,24 @@ contains
         if (k == 0 .and. step < 0) k = 1
         do tries = 1, size(items)
             k = modulo(k - 1 + step, size(items)) + 1
-            if (trim(items(k)) /= '-') return
+            if (trim(items(k)) /= '-' .and. .not. is_title(items(k))) return
         end do
         k = 0
     end function next_item
 
-    integer function pick(ctx, st, owner, anchor, items, current) result(chosen)
+    pure logical function is_title(item)
+        character(*), intent(in) :: item
+        is_title = index(item, '- ') == 1 .and. len_trim(item) > 1
+    end function is_title
+
+    integer function pick(ctx, st, owner, anchor, items, current, icons) result(chosen)
         !! The open list of a drop-down or menu below `anchor`; closes it on a
         !! choice, on Escape and on a press outside it and its anchor.
         type(fortui_context_t), intent(inout) :: ctx
         integer, intent(in) :: st, current
         character(*), intent(in) :: owner, items(:)
         type(ui_node_t), intent(in) :: anchor
+        character(*), intent(in), optional :: icons(:)
         type(ui_node_t) :: item
         real, parameter :: SEPARATOR_HEIGHT = 5.0
         real :: w, h, y, item_h, window_w, window_h, bounds(4)
@@ -500,6 +508,13 @@ contains
             item%id = scoped_id("item", k)
             if (.not. claim(ctx, trim(item%id), "menu")) cycle
             item%text = trim(items(k))
+            if (is_title(items(k))) then
+                item%text = trim(items(k)(3:))
+                item%disabled = .true.
+            end if
+            if (present(icons)) then
+                if (len_trim(icons(k)) > 0) item%icon = trim(icons(k))
+            end if
             item%body = ''
             item%text_size = label_size()
             item%width = w
@@ -509,9 +524,9 @@ contains
                 item%checked = k == current
             end if
             call decorate_from_input(ctx, item)
-            if (moved .and. item%hovered) ctx%states(st)%caret = k
+            if (moved .and. item%hovered .and. .not. item%disabled) ctx%states(st)%caret = k
             item%focused = k == ctx%states(st)%caret
-            if (input_activated(ctx%input, trim(item%id))) chosen = k
+            if (input_activated(ctx%input, trim(item%id)) .and. .not. item%disabled) chosen = k
             call place_and_emit(ctx, item)
         end do
         call float_end(bounds)

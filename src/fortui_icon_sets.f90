@@ -48,7 +48,7 @@ contains
         s%theme = 'FluentSystemIcons'
         s%repo = 'microsoft/fluentui-system-icons'
         s%commit = 'acc9fdaa5aa29883ff9acf9b5c944c18d2eb7331'
-        s%sha256 = '10fc09dc7dc3ccc79bb0280428294d0bfe8b7a827b88ffea2a0f68c959d973dc'
+        s%sha256 = '3cc28a03cb06dee780c5f3ae2c187bf304027dc23676e92e3bf86ddeb1faebcd'
         s%licence = 'MIT'
         s%licence_path = 'LICENSE'
         s%scalable = .true.
@@ -236,7 +236,17 @@ contains
             f('color-management', 20, '20x20/actions', &
             'assets/Color/SVG/ic_fluent_color_20_regular.svg'), &
             f('edit-clear', 20, '20x20/actions', &
-            'assets/Select All Off/SVG/ic_fluent_select_all_off_20_regular.svg')]
+            'assets/Select All Off/SVG/ic_fluent_select_all_off_20_regular.svg'), &
+            f('utilities-terminal', 20, '20x20/apps', &
+            'assets/Window Console/SVG/ic_fluent_window_console_20_regular.svg'), &
+            f('accessories-text-editor', 20, '20x20/apps', &
+            'assets/Notepad/SVG/ic_fluent_notepad_20_regular.svg'), &
+            f('x-office-document', 20, '20x20/mimetypes', &
+            'assets/Document Text/SVG/ic_fluent_document_text_20_regular.svg'), &
+            f('x-office-spreadsheet', 20, '20x20/mimetypes', &
+            'assets/Table/SVG/ic_fluent_table_20_regular.svg'), &
+            f('x-office-presentation', 20, '20x20/mimetypes', &
+            'assets/Slide Text/SVG/ic_fluent_slide_text_20_regular.svg')]
     end function fluent
 
     function chicago95() result(s)
@@ -244,7 +254,7 @@ contains
         s%theme = 'Chicago95'
         s%repo = 'grassmunk/Chicago95'
         s%commit = '5da19b8b1e2a886ebf6628403023d5fac3acc3ee'
-        s%sha256 = '0fe1b81b945498f0958502aa9775ec87836b70e3ae71f97b09e14f09ebdd34ac'
+        s%sha256 = '12cd028d40729aeb9eb646075e8201fa93a95cecd980c220bda9301136b024b9'
         s%licence = 'GPL-3.0+/MIT'
         s%licence_path = 'README.md'
         s%files = [ &
@@ -562,7 +572,32 @@ contains
             f('edit-clear', 22, 'actions/22', 'Icons/Chicago95/actions/22/edit-clear.png'), &
             f('edit-clear', 24, 'actions/24', 'Icons/Chicago95/actions/24/edit-clear.png'), &
             f('edit-clear', 32, 'actions/32', 'Icons/Chicago95/actions/32/edit-clear.png'), &
-            f('edit-clear', 48, 'actions/48', 'Icons/Chicago95/actions/48/edit-clear.png')]
+            f('edit-clear', 48, 'actions/48', 'Icons/Chicago95/actions/48/edit-clear.png'), &
+            f('utilities-terminal', 16, 'apps/16', 'Icons/Chicago95/apps/16/utilities-terminal.png'), &
+            f('utilities-terminal', 22, 'apps/22', 'Icons/Chicago95/apps/22/utilities-terminal.png'), &
+            f('utilities-terminal', 24, 'apps/24', 'Icons/Chicago95/apps/24/utilities-terminal.png'), &
+            f('utilities-terminal', 32, 'apps/32', 'Icons/Chicago95/apps/32/utilities-terminal.png'), &
+            f('utilities-terminal', 48, 'apps/48', 'Icons/Chicago95/apps/48/utilities-terminal.png'), &
+            f('accessories-text-editor', 16, 'apps/16', 'Icons/Chicago95/apps/16/accessories-text-editor.png'), &
+            f('accessories-text-editor', 22, 'apps/22', 'Icons/Chicago95/apps/22/accessories-text-editor.png'), &
+            f('accessories-text-editor', 24, 'apps/24', 'Icons/Chicago95/apps/24/accessories-text-editor.png'), &
+            f('accessories-text-editor', 32, 'apps/32', 'Icons/Chicago95/apps/32/accessories-text-editor.png'), &
+            f('accessories-text-editor', 48, 'apps/48', 'Icons/Chicago95/apps/48/accessories-text-editor.png'), &
+            f('x-office-document', 16, 'apps/16', 'Icons/Chicago95/mimes/16/x-office-document.png'), &
+            f('x-office-document', 22, 'apps/22', 'Icons/Chicago95/mimes/22/x-office-document.png'), &
+            f('x-office-document', 24, 'apps/24', 'Icons/Chicago95/mimes/24/x-office-document.png'), &
+            f('x-office-document', 32, 'apps/32', 'Icons/Chicago95/mimes/32/x-office-document.png'), &
+            f('x-office-document', 48, 'apps/48', 'Icons/Chicago95/mimes/48/x-office-document.png'), &
+            f('x-office-spreadsheet', 16, 'apps/16', 'Icons/Chicago95/mimes/16/x-office-spreadsheet.png'), &
+            f('x-office-spreadsheet', 22, 'apps/22', 'Icons/Chicago95/mimes/22/x-office-spreadsheet.png'), &
+            f('x-office-spreadsheet', 24, 'apps/24', 'Icons/Chicago95/mimes/24/x-office-spreadsheet.png'), &
+            f('x-office-spreadsheet', 32, 'apps/32', 'Icons/Chicago95/mimes/32/x-office-spreadsheet.png'), &
+            f('x-office-spreadsheet', 48, 'apps/48', 'Icons/Chicago95/mimes/48/x-office-spreadsheet.png'), &
+            f('x-office-presentation', 16, 'apps/16', 'Icons/Chicago95/mimes/16/x-office-presentation.png'), &
+            f('x-office-presentation', 22, 'apps/22', 'Icons/Chicago95/mimes/22/x-office-presentation.png'), &
+            f('x-office-presentation', 24, 'apps/24', 'Icons/Chicago95/mimes/24/x-office-presentation.png'), &
+            f('x-office-presentation', 32, 'apps/32', 'Icons/Chicago95/mimes/32/x-office-presentation.png'), &
+            f('x-office-presentation', 48, 'apps/48', 'Icons/Chicago95/mimes/48/x-office-presentation.png')]
     end function chicago95
 
     function f(name, size, folder, path) result(file)
