@@ -8,7 +8,7 @@ module fortui_core
         input_scroll, input_set_key, input_type_text, input_set_time, input_key_arrived, &
         input_has_events, KEY_ESCAPE, input_apply_host, input_carry, input_drop, input_host_event, input_key_press, &
         input_sort_presses, input_shortcut, input_commit_chords, input_presses_wait, FOCUS_PLAIN, &
-        FOCUS_CONTROL, FOCUS_RANGE, FOCUS_FIELD, FOCUS_EDITOR, FOCUS_TERMINAL, FOCUS_LIST
+        FOCUS_CONTROL, FOCUS_RANGE, FOCUS_FIELD, FOCUS_EDITOR, FOCUS_TERMINAL, FOCUS_LIST, FOCUS_DOCUMENT
     use fortui_layout, only: layout_reset, layout_check_balance, layout_boxes, layout_unsettled
     use fortui_frame, only: UI_TEXT_INPUT, UI_TEXT_AREA, UI_NONE, UI_SLIDER, &
         UI_SCROLL_TEXT, UI_LIST_BOX, style_weight
@@ -321,8 +321,8 @@ contains
         ! Shortcuts: what the focused control does with keys itself.
         if (focused_keyboard(ctx)) then
             focus_level = FOCUS_TERMINAL
-            ! a document's canvas types and moves like a text editor
-            if (focused_shortcuts(ctx)) focus_level = FOCUS_EDITOR
+            ! a document's canvas types and moves like a text editor, but the application copies and pastes
+            if (focused_shortcuts(ctx)) focus_level = FOCUS_DOCUMENT
         else
             select case (focused_kind(ctx))
             case (UI_NONE); focus_level = FOCUS_PLAIN

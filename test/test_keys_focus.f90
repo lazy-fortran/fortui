@@ -18,7 +18,7 @@ program test_keys_focus
     integer, parameter :: REPEATED = 32, ON_MAC = 16
 
     integer :: n_j, n_q, n_enter, n_escape, n_down, n_go, n_o, n_modk, n_bad, n_click
-    integer :: n_canvas = 0, n_undo = 0
+    integer :: n_canvas = 0, n_undo = 0, n_all = 0
     integer :: stat, at, tag_first, tag_last, k
     logical :: submitted, with_escape, entered
     character(len=:), allocatable :: name, notes, focus_first, focus_last, reveal, html, plain
@@ -294,6 +294,10 @@ program test_keys_focus
     call page_frame(.false.)
     call page_frame(.false.)
     call check(n_undo == 1, "but leaves Ctrl+Z to the application's shortcut, as a text editor does")
+    call ui_inject_press(KEY_NONE, iachar('a'), MOD_CTRL)
+    call page_frame(.false.)
+    call page_frame(.false.)
+    call check(n_all == 1, "and Ctrl+A, which only a text field does itself")
     call ui_shutdown()
 
     ! --- a terminal's canvas keeps Ctrl chords ----------------------------------
@@ -316,6 +320,7 @@ contains
         integer :: n
         call ui_frame_begin()
         if (ui_shortcut("mod+z")) n_undo = n_undo + 1
+        if (ui_shortcut("mod+a")) n_all = n_all + 1
         if (focus) call ui_focus("cv")
         call canvas_begin("cv", canvas_view_t(), width=200.0, height=100.0, keyboard=.true.)
         call canvas_keys(presses, n)
@@ -332,6 +337,7 @@ contains
         integer :: n
         call ui_frame_begin()
         if (ui_shortcut("mod+z")) n_undo = n_undo + 1
+        if (ui_shortcut("mod+a")) n_all = n_all + 1
         if (focus) call ui_focus("pages")
         call page_view_begin("pages", pv, [200.0], [280.0], keyboard=.true.)
         call canvas_keys(presses, n)
