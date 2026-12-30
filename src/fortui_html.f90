@@ -32,7 +32,7 @@ contains
         ! Keys as the host makes them: kind:id, or kind:~n for the n-th node
         ! without id of that kind.
         allocate (character(len=128) :: keys(frame%count))
-        allocate (anon(0:16))
+        allocate (anon(0:max(0, maxval(frame%nodes(:frame%count)%kind))))
         anon = 0
         do i = 1, frame%count
             associate (n => frame%nodes(i))
