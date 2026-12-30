@@ -655,13 +655,16 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
     case UI_TEXT:
         e = entry_named(f[1], kind, &fresh);
         if (fresh) e->view = e->inner = label();
+        int lines = h > 2 * atof(f[11]);
         if (changed(&e->text, text) || e->flags != flags) {
             V1(e->view, "setFont:", font(style, atof(f[11])));
             V1(e->view, "setTextColor:", tone_colour(tone));
             VL(e->view, "setLineBreakMode:", (flags & F_ELLIPSIS) ? 4 : 2);
+            VB(O0(e->view, "cell"), "setWraps:", lines);
+            if (lines) VL(e->view, "setLineBreakMode:", 0);
             V1(e->view, "setStringValue:", str(text));
         }
-        /* A label insets its text by 2 points on each side; it clips, never wraps. */
+        /* A label insets its text by 2 points on each side; it clips unless it has several lines. */
         place(e, parent, rect(x - 2, y, w + ((flags & F_ELLIPSIS) ? 4 : 12), h), 0);
         break;
     case UI_ICON: {

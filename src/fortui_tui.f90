@@ -1395,6 +1395,12 @@ contains
         end if
         if (node%disabled) fg = colour(self, self%pal%disabled)
         str = trim(node%text)
+        if (node%line_count > 1) then
+            do k = 1, node%line_count
+                call draw_string(self, x, y + k - 1, str(node%lines(k)%first:node%lines(k)%last), fg, bg, w, .false.)
+            end do
+            return
+        end if
         if (allocated(node%run_end) .and. .not. node%ellipsis) then
             first = 1
             col = 0

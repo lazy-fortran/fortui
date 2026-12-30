@@ -544,6 +544,13 @@ contains
         str = trim(node%text)
         if (node%ellipsis) str = text_fit(str, node%text_size, node%width, weight)
         lh = real(nint(text_line_height(node%text_size) * s))
+        if (node%line_count > 1) then
+            do k = 1, node%line_count
+                call label(list, node%text(node%lines(k)%first:node%lines(k)%last), x, &
+                    px(node%y + node%lines(k)%y), lh, node%text_size, weight, c)
+            end do
+            return
+        end if
         if (allocated(node%run_end) .and. .not. node%ellipsis) then
             tx = x
             first = 1

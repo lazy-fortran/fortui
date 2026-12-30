@@ -198,12 +198,14 @@ contains
     ! --- static and simple controls ------------------------------------------------
 
     subroutine text(value, style, size, width, ellipsis, id, tone, ends, tones, look, &
-            anchor, picked)
+            anchor, picked, wrap)
         !! Static text. `style` is a token (UI_BODY default, UI_CAPTION, UI_HEADING,
         !! UI_TITLE, UI_CODE); `tone` a UI_TONE_* token for its colour; `size`
         !! overrides its logical size. With `ellipsis`, text wider than `width`
         !! (default: the remaining container width) is shortened with an ellipsis by
         !! the backend. `id` is only needed for later reference.
+        !! With `wrap`, text wider than `width` goes on in further lines, broken at
+        !! spaces and at line ends.
         !! With `ends` and `tones` the text is rich: run k ends at byte ends(k) and
         !! has tone tones(k) (highlighted code, emphasis, links).
         !! With `picked`, which needs an `id`, the runs of tone UI_TONE_LINK are
@@ -222,7 +224,7 @@ contains
         character(*), intent(in) :: value
         integer, intent(in), optional :: style
         real, intent(in), optional :: size, width
-        logical, intent(in), optional :: ellipsis
+        logical, intent(in), optional :: ellipsis, wrap
         character(*), intent(in), optional :: id
         integer, intent(in), optional :: tone
         integer, intent(in), optional :: ends(:), tones(:)
@@ -269,8 +271,28 @@ contains
         if (node%ellipsis .and. .not. present(width)) &
             node%width = min(node%width, layout_fill_width())
         node%height = text_line_height(node%text_size)
+        if (present(wrap)) then
+            if (wrap) call wrap_node(node, present(width))
+        end if
         call place_and_emit(ctx, node)
     end subroutine text
+
+    subroutine wrap_node(node, has_width)
+        !! The lines of a text that is wider than its place. Browsers break it
+        !! themselves within the width.
+        type(ui_node_t), intent(inout) :: node
+        logical, intent(in) :: has_width
+        real :: room, stretch
+        if (.not. has_width) node%width = min(node%width, layout_fill_width())
+        ! The lines are measured in the regular face, which is narrower than a strong one.
+        room = max(1.0, node%width)
+        stretch = 1.0
+        if (len_trim(node%text) > 0) stretch = text_width(trim(node%text), node%text_size, style_weight(node%style)) / &
+            max(1.0, text_width(trim(node%text), node%text_size))
+        call text_wrap(trim(node%text), room / max(1.0, stretch) + 0.5, node%text_size, .false., node%lines, &
+            node%line_count, node%height)
+        node%width_mode = WIDTH_FIXED
+    end subroutine wrap_node
 
     logical function list_box(id, items, selected, activated, width, height, tones, lead, &
             lead_tones, style, run_ends, run_tones, label) result(changed)
