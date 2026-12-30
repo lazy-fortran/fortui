@@ -359,9 +359,8 @@ contains
         self%zoom_settled_at = -1d0
         allocate(self%dev)
         if (self%offscreen) then
-            self%pw = max(1, self%config%width)
-            self%ph = max(1, self%config%height)
-            self%scale = 1.0
+            self%pw = max(1, nint(self%config%width * self%scale))
+            self%ph = max(1, nint(self%config%height * self%scale))
             if (.not. self%cpu_only) self%gpu = gpu_open_offscreen(self%dev, self%pw, self%ph)
         else
             if (.not. win_open(self%win, trim(self%config%title), self%config%width, &

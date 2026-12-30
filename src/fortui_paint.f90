@@ -23,7 +23,7 @@ module fortui_paint
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, &
         UI_CHIP, UI_ICON, UI_SELECT, UI_MENU_ITEM, UI_SEPARATOR, UI_EMPHASIS_NORMAL, UI_CAPTION, UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
         UI_TONE_ACCENT, UI_TONE_KEYWORD, UI_TONE_HUNK, UI_TONE_LINK, UI_TONE_ATTENTION, &
-        UI_EMPHASIS_PRIMARY, UI_EMPHASIS_QUIET, style_weight, UI_GROUP, ui_scroll_padding
+        UI_EMPHASIS_PRIMARY, UI_EMPHASIS_QUIET, style_weight, UI_GROUP, ui_scroll_padding, ui_node_shown
     use fortui_text, only: text_width, text_fit, text_line_height, TEXT_STYLE_REGULAR, &
         TEXT_STYLE_BOLD, TEXT_STYLE_MONO
     implicit none
@@ -455,7 +455,7 @@ contains
                 call fluent_tab(list, node)
             end if
         case (UI_TEXT_INPUT, UI_TEXT_AREA)
-            call paint_field(list, node)
+            call paint_field(list, ui_node_shown(node))
         case (UI_SCROLL_TEXT, UI_LIST_BOX)
             call paint_scroll_text(list, node)
         case (UI_CANVAS)
@@ -975,7 +975,7 @@ contains
         !! Fluent field with its underline, placeholder, text and caret.
         type(paint_list_t), intent(inout) :: list
         type(ui_node_t), intent(in) :: node
-        real :: x, y, w, h, pad, lh, tx, ty, caret_x, shift
+        real :: x, y, w, h, pad, lh, tx, ty, caret_x
         integer :: first, last, row, caret_row
         integer(int32) :: ink
 
@@ -1006,8 +1006,7 @@ contains
             caret_x = 0.0
             if (node%caret > 0 .and. allocated(node%body)) caret_x = real(nint(text_width( &
                 node%body(1:min(node%caret, len(node%body))), node%text_size) * s))
-            shift = max(0.0, caret_x - (w - 2.0 * pad))
-            tx = x + pad - shift
+            tx = x + pad - real(nint(node%scroll_x * s))
             if (.not. allocated(node%body)) then
                 call placeholder(list, node, x + pad, ty, lh)
             else if (len(node%body) == 0) then
@@ -1018,7 +1017,8 @@ contains
             end if
             if (node%focused) call caret(list, tx + caret_x, ty, lh)
         else
-            ty = y + pad
+            tx = x + pad - real(nint(node%scroll_x * s))
+            ty = y + pad - real(nint(node%scroll / text_line_height(node%text_size) * lh))
             caret_row = 0
             caret_x = 0.0
             if (.not. allocated(node%body)) then
@@ -1035,9 +1035,9 @@ contains
                     else
                         last = first + last - 2
                     end if
-                    if (last >= first) call text_run(list, node%body(first:last), x + pad, &
+                    if (last >= first) call text_run(list, node%body(first:last), tx, &
                         ty + row * lh, lh, FACE_REGULAR, node%text_size * s, ink)
-                    call selected(list, node, first, last, x + pad, ty + row * lh, lh)
+                    call selected(list, node, first, last, tx, ty + row * lh, lh)
                     if (node%caret >= first - 1 .and. node%caret <= last) then
                         caret_row = row
                         caret_x = 0.0
@@ -1056,9 +1056,13 @@ contains
                     end if
                 end do
             end if
-            if (node%focused) call caret(list, x + pad + caret_x, ty + caret_row * lh, lh)
+            if (node%focused) call caret(list, tx + caret_x, ty + caret_row * lh, lh)
         end if
         call unclip(list)
+        if (node%kind == UI_TEXT_AREA .and. node%content_height + 2.0 * theme%input_padding > node%height + 0.5) &
+            call thin_thumb(list, x + w - 7.0 * s, y + 3.0 * s, 4.0 * s, h - 6.0 * s, &
+            node%height / (node%content_height + 2.0 * theme%input_padding), &
+            node%scroll / (node%content_height + 2.0 * theme%input_padding - node%height))
     end subroutine paint_field
 
     subroutine selected(list, node, first, last, x, y, lh)
@@ -1083,7 +1087,7 @@ contains
         type(paint_list_t), intent(inout) :: list
         type(ui_node_t), intent(in) :: node
         real, intent(in) :: x, y, lh
-        if (node%focused .or. len_trim(node%text) == 0) return
+        if (len_trim(node%text) == 0) return
         call text_run(list, trim(node%text), x, y, lh, FACE_REGULAR, node%text_size * s, &
             merge(theme%shadow, theme%on_surface_muted, theme%kind == STYLE_CLASSIC))
     end subroutine placeholder
@@ -1182,6 +1186,17 @@ contains
                 radius=0.5 * (sw - 4.0 * s))
         end if
     end subroutine paint_scroll_text
+
+    subroutine thin_thumb(list, x, y, w, h, part, at)
+        !! The thumb of a thin scroll bar over [y, y + h): `part` of the content
+        !! shows, scrolled to `at` (0 the start, 1 the end).
+        type(paint_list_t), intent(inout) :: list
+        real, intent(in) :: x, y, w, h, part, at
+        real :: th
+        th = min(h, max(16.0 * s, h * part))
+        call rect(list, x, y + (h - th) * max(0.0, min(1.0, at)), w, th, &
+            with_alpha(theme%on_surface_muted, 140), radius=0.5 * w)
+    end subroutine thin_thumb
 
     subroutine arrow(list, x, y, size, up)
         !! The 7 x 4 black triangle of a scroll bar button.
@@ -1649,7 +1664,7 @@ contains
         type(paint_list_t), intent(inout) :: list
         type(ui_frame_t), intent(in) :: frame
         integer :: i
-        real :: frac, th, ty, x, y, w, h
+        real :: x, y, w, h
         do i = 1, frame%box_count
             associate(b => frame%boxes(i))
                 if (b%kind /= KIND_SCROLL) cycle
@@ -1658,11 +1673,8 @@ contains
                 y = px(b%bounds(2))
                 w = px(b%bounds(1) + b%bounds(3)) - x
                 h = px(b%bounds(2) + b%bounds(4)) - y
-                frac = b%viewport / b%content
-                th = max(16.0 * s, h * frac)
-                ty = y + (h - th) * min(1.0, b%offset / max(1.0, b%content - b%viewport))
-                call rect(list, x + w - 6.0 * s, ty, 4.0 * s, th, with_alpha(theme%on_surface_muted, 140), &
-                    radius=2.0 * s)
+                call thin_thumb(list, x + w - 6.0 * s, y, 4.0 * s, h, b%viewport / b%content, &
+                    b%offset / max(1.0, b%content - b%viewport))
             end associate
         end do
     end subroutine scroll_bars

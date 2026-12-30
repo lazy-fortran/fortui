@@ -3,6 +3,7 @@ module fortui_testing
     !! applied by the next ui_frame_begin (any backend), runtime/backend counters
     !! and queries of the last presented semantic frame. Not needed by applications.
     use fortui_context, only: fortui_context_t, get_default_context
+    use fortui_frame, only: ui_node_t, ui_node_shown
     use fortui_backend, only: ui_backend_stats_t
     use fortui_layout, only: layout_box_t
     use fortui_input, only: key_press_t, input_host_key, input_claims
@@ -283,9 +284,11 @@ contains
     end function ui_node_rect
 
     function ui_node_text(id) result(value)
-        !! Text (label, value or body) of node `id` in the last presented frame.
+        !! Text (label, value or body, of a secret field its bullets) of node
+        !! `id` in the last presented frame.
         character(*), intent(in) :: id
         character(len=:), allocatable :: value
+        type(ui_node_t) :: shown
         type(fortui_context_t), pointer :: ctx
         integer :: i
 
@@ -295,7 +298,8 @@ contains
         i = ctx%previous_frame%find(id)
         if (i == 0) return
         if (allocated(ctx%previous_frame%nodes(i)%body)) then
-            value = ctx%previous_frame%nodes(i)%body
+            shown = ui_node_shown(ctx%previous_frame%nodes(i))
+            value = shown%body
         else
             value = trim(ctx%previous_frame%nodes(i)%text)
         end if

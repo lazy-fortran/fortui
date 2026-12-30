@@ -67,10 +67,11 @@ contains
     function node_record(n) result(r)
         !! Kind, id, x, y, width, height (logical units), flags (1 focusable,
         !! 2 disabled, 8 focused, 32 checked, 64 ellipsis, 256 reveal, 512 toggle,
-        !! 1024 a canvas that takes the keyboard, 2048 a text with links), value, min,
+        !! 1024 a canvas that takes the keyboard, 2048 a text with links, 4096 a
+        !! secret field), value, min,
         !! max, style, text size, box, width mode, tone, text, body, runs, look,
         !! anchor, button emphasis, file types, tooltip, symbol (SVG path data),
-        !! fill colour (people's avatars), symbol name.
+        !! fill colour (people's avatars), symbol name, name for assistive technology.
         type(ui_node_t), intent(in) :: n
         character(len=:), allocatable :: r
         integer :: flags
@@ -86,6 +87,7 @@ contains
         if (n%toggle) flags = ior(flags, 512)
         if (n%keyboard) flags = ior(flags, 1024)
         if (n%pickable) flags = ior(flags, 2048)
+        if (n%secret) flags = ior(flags, 4096)
         r = ui_str(n%kind)//US//clean(trim(n%id))//US// &
             ui_str(nint(n%x))//US//ui_str(nint(n%y))//US//ui_str(nint(n%width))//US// &
             ui_str(nint(n%height))//US//ui_str(flags)//US//ui_str(n%value, 4)//US// &
@@ -102,6 +104,8 @@ contains
         if (allocated(n%icon)) r = r//icon_svg(icon_path(n%icon))
         r = r//US//ui_str(n%fill)//US
         if (allocated(n%icon)) r = r//n%icon
+        r = r//US
+        if (allocated(n%name)) r = r//clean(n%name)
     end function node_record
 
     function label_of(b) result(s)

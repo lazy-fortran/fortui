@@ -60,7 +60,7 @@ module fortui_text
     procedure(text_cell_i), pointer, save :: measured_cell => null()
 
     public :: utf8_decode, utf8_encode, utf8_length, utf8_prev, utf8_next
-    public :: utf8_boundary
+    public :: utf8_boundary, word_prev, word_next, text_masked
     public :: text_hash
     public :: text_use_fixed_metrics, text_set_metrics, text_metrics_fixed, text_set_mono_metrics
     public :: text_use_cell_metrics, text_use_measurement, text_width_i, text_advance_i, text_cell
@@ -201,6 +201,50 @@ contains
             c = c - 1
         end do
     end function utf8_prev
+
+    pure integer function word_prev(s, caret) result(c)
+        !! Caret offset of the start of the word before `caret`.
+        character(*), intent(in) :: s
+        integer, intent(in) :: caret
+        c = max(0, min(len(s), caret))
+        do while (c > 0)
+            if (in_word(s(c:c))) exit
+            c = c - 1
+        end do
+        do while (c > 0)
+            if (.not. in_word(s(c:c))) exit
+            c = c - 1
+        end do
+    end function word_prev
+
+    pure integer function word_next(s, caret) result(c)
+        !! Caret offset of the end of the word after `caret`.
+        character(*), intent(in) :: s
+        integer, intent(in) :: caret
+        c = max(0, min(len(s), caret))
+        do while (c < len(s))
+            if (in_word(s(c + 1:c + 1))) exit
+            c = c + 1
+        end do
+        do while (c < len(s))
+            if (.not. in_word(s(c + 1:c + 1))) exit
+            c = c + 1
+        end do
+    end function word_next
+
+    pure logical function in_word(byte)
+        !! Letters, digits, "_" and every character outside ASCII.
+        character(1), intent(in) :: byte
+        in_word = iachar(byte) >= 128 .or. (byte >= 'a' .and. byte <= 'z') .or. &
+            (byte >= 'A' .and. byte <= 'Z') .or. (byte >= '0' .and. byte <= '9') .or. byte == '_'
+    end function in_word
+
+    pure function text_masked(s) result(masked)
+        !! What a secret field shows: a bullet for each character of `s`.
+        character(*), intent(in) :: s
+        character(len=:), allocatable :: masked
+        masked = repeat(char(226) // char(128) // char(162), utf8_length(s))
+    end function text_masked
 
     pure integer function utf8_next(s, caret) result(c)
         !! Caret offset of the code point boundary after `caret`.

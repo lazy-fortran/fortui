@@ -54,7 +54,7 @@ enum { UI_TEXT = 1, UI_BUTTON = 2, UI_SLIDER = 3, UI_CHECKBOX = 4, UI_TAB = 5, U
 /* Entries of controls made of several nodes: a row of tabs, an open menu. */
 enum { KIND_TABS = -3, KIND_MENU = -4 };
 enum { KIND_DIALOG = 5, KIND_POPUP = 7, KIND_TOASTS = 8 };
-enum { F_DISABLED = 2, F_FOCUSED = 8, F_CHECKED = 32, F_ELLIPSIS = 64 };
+enum { F_DISABLED = 2, F_FOCUSED = 8, F_CHECKED = 32, F_ELLIPSIS = 64, F_SECRET = 4096 };
 enum { STYLE_CAPTION = 2, STYLE_HEADING = 3, STYLE_TITLE = 4, STYLE_CODE = 5 };
 
 static int setup(void);
@@ -115,6 +115,7 @@ typedef struct {
     int kind, seen, rows, flags;
     id view, inner;             /* outermost view; table, text view or field */
     id *items;                  /* a list's rows (NSAttributedString) */
+    char *tip, *name;           /* what it says on hover, and to a screen reader */
     char *body, *text, *runs;   /* what was shown, to touch only what changed */
     char *said[8];              /* a field's last values it reported, newest at said[0] */
     char **ids;                 /* the nodes of a row of tabs or of a menu, by segment or item */
@@ -167,6 +168,8 @@ static void drop(entry_t *e) {
     }
     drop_rows(e);
     free(e->id);
+    free(e->tip);
+    free(e->name);
     free(e->body);
     free(e->text);
     free(e->runs);
@@ -583,7 +586,7 @@ static id symbol(const char *name) {
     return NULL;
 }
 
-#define NF 26
+#define NF 27
 typedef struct { int kind, parent; double x, y, w, h; char *look, *id; } box_t;
 
 static int overlay_of(box_t *boxes, int nb, int b) {
@@ -630,6 +633,13 @@ static int segment(box_t *boxes, int nb, int kind, int box) {
     if (kind == UI_TAB) return 1;
     return kind == UI_BUTTON && box >= 1 && box <= nb && boxes[box - 1].look &&
            strcmp(boxes[box - 1].look, "fui-segmented") == 0;
+}
+
+/* What a control says on hover, and its name for a screen reader where its text is none. */
+static void describe(entry_t *e, char **f, int nf) {
+    const char *tip = nf > 22 ? f[22] : "", *name = nf > 26 && *f[26] ? f[26] : tip;
+    if (changed(&e->tip, tip)) V1(e->view, "setToolTip:", *tip ? str(tip) : NULL);
+    if (*name && changed(&e->name, name)) V1(e->inner, "setAccessibilityLabel:", str(name));
 }
 
 static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
@@ -694,12 +704,14 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
         if (changed(&e->text, text) && *text) V1(e->view, "setTitle:", str(text));
         VB(e->view, "setEnabled:", !(flags & F_DISABLED));
         if (kind == UI_CHECKBOX) VL(e->view, "setState:", (flags & F_CHECKED) ? 1 : 0);
+        describe(e, f, nf);
         place(e, parent, r, 0);
         break;
     case UI_TEXT_INPUT:
         e = entry_named(f[1], kind, &fresh);
         if (fresh) {
-            e->view = e->inner = O1(C("NSTextField"), "textFieldWithString:", str(body));
+            e->view = e->inner = O1(C((flags & F_SECRET) ? "NSSecureTextField" : "NSTextField"),
+                                      "textFieldWithString:", str(body));
             V0(e->view, "retain");
             VL(e->view, "setBezelStyle:", 1);
             VL(e->view, "setControlSize:", 3);
@@ -719,6 +731,7 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
                 (range_t){L0(O0(e->view, "stringValue"), "length"), 0});
         }
         VB(e->view, "setEnabled:", !(flags & F_DISABLED));
+        describe(e, f, nf);
         place(e, parent, r, 0);
         focus(e, window, flags & F_FOCUSED);
         break;
@@ -754,6 +767,7 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
             else ((void(*)(id, SEL, range_t))msg)(e->inner, S("setSelectedRange:"),
                 (range_t){L0(O0(e->inner, "string"), "length"), 0});
         }
+        describe(e, f, nf);
         place(e, parent, r, 0);
         if (kind == UI_TEXT_AREA) focus(e, window, flags & F_FOCUSED);
         break;
@@ -877,6 +891,7 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
         unsigned long held = ((unsigned long(*)(id, SEL))msg)(C("NSEvent"), S("pressedMouseButtons"));
         double now = ((double(*)(id, SEL))msg)(e->view, S("doubleValue"));
         if (!(held & 1) && now != atof(f[7])) VD(e->view, "setDoubleValue:", atof(f[7]));
+        describe(e, f, nf);
         VB(e->view, "setEnabled:", !(flags & F_DISABLED));
         place(e, parent, r, 0);
         break;
@@ -889,6 +904,7 @@ static void realize(id window, char **f, int nf, box_t *boxes, int nb) {
             V1(e->view, "setTarget:", target);
             ((void(*)(id, SEL, SEL))msg)(e->view, S("setAction:"), S("fortuiAction:"));
         }
+        describe(e, f, nf);
         if (changed(&e->body, body)) {
             V0(e->view, "removeAllItems");
             char *copy = strdup(body), *line = copy, *nl;
