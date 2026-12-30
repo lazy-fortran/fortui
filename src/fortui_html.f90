@@ -4,7 +4,7 @@ module fortui_html
     !! first frame of a page (with the headless backend) and sends this HTML, so
     !! the page shows before any script runs; the browser backend then adopts the
     !! elements by key instead of rebuilding them.
-    use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, UI_MENU_ITEM, UI_SEPARATOR, &
+    use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, UI_MENU_ITEM, UI_SEPARATOR, UI_PROGRESS, &
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, &
         UI_CHIP, UI_ICON, UI_SELECT, &
         WIDTH_FIXED, &
@@ -261,6 +261,8 @@ contains
                         s = '<button type="button" role="tab" aria-selected="false"'
                     end if
                     s = s//a//'>'//text//'</button>'
+                case (UI_PROGRESS)
+                    s = '<progress max="1" value="'//ui_str(n%value, 4)//'"'//a//'></progress>'
                 case (UI_SLIDER)
                     s = '<input type="range" step="any" min="'//ui_str(n%min_value, 4)// &
                         '" max="'//ui_str(n%max_value, 4)//'" value="'//ui_str(n%value, 4)// &
@@ -274,7 +276,7 @@ contains
                     s = '<canvas width="'//ui_str(nint(n%width))//'" height="'// &
                         ui_str(nint(n%height))//'"'//a//'></canvas>'
                 case (UI_LIST_BOX)
-                    s = '<select size="12" aria-label="Files and folders"'//a//'>'
+                    s = '<select size="12"'//a//'>'
                     do j = 1, n%line_count
                         s = s//'<option value="'//ui_str(j)//'"'
                         if (j == nint(n%value)) s = s//' selected'

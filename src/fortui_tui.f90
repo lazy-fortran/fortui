@@ -16,7 +16,7 @@ module fortui_tui
     !! reply"), never silently assumed.
     use iso_c_binding, only: c_int, c_int8_t, c_int32_t
     use iso_fortran_env, only: int32, int64
-    use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, UI_MENU_ITEM, UI_SEPARATOR, &
+    use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, UI_MENU_ITEM, UI_SEPARATOR, UI_PROGRESS, &
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, UI_CAPTION, UI_GROUP, &
         UI_CHIP, UI_ICON, UI_SELECT, ui_node_shown, &
         UI_HEADING, UI_TITLE, ui_scroll_padding, UI_EMPHASIS_PRIMARY, UI_TONE_NORMAL, &
@@ -1314,6 +1314,12 @@ contains
                 label = trim(node%text)
                 lw = min(w, utf8_length(label))
                 call draw_string(self, x + max(0, (w - lw) / 2), y, label, fg, bg, w, .true.)
+            case (UI_PROGRESS)
+                knob = nint(node%value * real(w))
+                do i = 0, w - 1
+                    call put_cell(self, x + i, y, merge(9608, 9617, i < knob), &
+                        colour(self, merge(p%emph, p%dither, i < knob)), colour(self, p%panel))
+                end do
             case (UI_SLIDER)
                 if (node%max_value > node%min_value) then
                     fraction = (node%value - node%min_value) / (node%max_value - node%min_value)

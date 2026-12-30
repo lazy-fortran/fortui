@@ -309,7 +309,7 @@ addToLibrary({
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { FUI.push([6]); });
     },
     tags: { 2: 'button', 3: 'input', 4: 'label', 5: 'button', 6: 'canvas', 8: 'input', 9: 'a',
-      10: 'textarea', 11: 'select', 12: 'span', 13: 'span', 14: 'select', 15: 'button' },
+      10: 'textarea', 11: 'select', 12: 'span', 13: 'span', 14: 'select', 15: 'button', 18: 'progress' },
     // A symbol: SVG path data from fortui_icons in a 24 x 24 box, stroked in
     // the text colour.
     svg: function (d, size) {
@@ -662,7 +662,8 @@ addToLibrary({
       if (tag === 'button') el.type = 'button';
       if (kind === 3) { el.type = 'range'; el.step = 'any'; }
       if (kind === 8) el.type = 'text';
-      if (kind === 11) { el.size = 12; el.setAttribute('aria-label', 'Files and folders'); }
+      if (kind === 11) el.size = 12;
+      if (kind === 18) el.max = 1;
       if (kind === 5) el.setAttribute('role', 'tab');
       if (kind === 4) {
         var box = document.createElement('input'); box.type = 'checkbox';
@@ -699,7 +700,7 @@ addToLibrary({
       if (kind === 2 || kind === 5 || kind === 6 || kind === 7 || kind === 10) s.height = f[5] + 'px';
       if (f[21] && f[21][0] === '1') el.setAttribute('data-file-accept', f[21].slice(1));
       else el.removeAttribute('data-file-accept');
-      if ([3, 8, 10, 11, 14].includes(kind) && f[26] && el.getAttribute('aria-label') !== f[26])
+      if ([3, 8, 10, 11, 14, 18].includes(kind) && f[26] && el.getAttribute('aria-label') !== f[26])
         el.setAttribute('aria-label', f[26]);
       switch (kind) {
         case 2:
@@ -762,6 +763,9 @@ addToLibrary({
         case 3:
           el.min = f[8]; el.max = f[9];
           if (+f[7] !== +el._reported && +el.value !== +f[7]) el.value = f[7];
+          break;
+        case 18:
+          el.value = +f[7];
           break;
         case 4:
           el.firstChild.checked = (flags & 32) !== 0;

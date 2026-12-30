@@ -19,12 +19,12 @@ module fortui_paint
     use fortui_icon_theme, only: icon_theme_lookup
     use fortui_scroll, only: scroll_thumb, scroll_arrow_size
     use fortui_theme, only: theme, STYLE_CLASSIC, STYLE_NATIVE, FACE_REGULAR, FACE_STRONG, FACE_MONO, &
-        ROLE_LABEL
+        ROLE_LABEL, ROLE_CAPTION, theme_rgb
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, &
         UI_CHECKBOX, UI_TAB, UI_CANVAS, UI_SCROLL_TEXT, UI_TEXT_INPUT, UI_TEXT_AREA, UI_LIST_BOX, &
         UI_CHIP, UI_ICON, UI_SELECT, UI_MENU_ITEM, UI_SEPARATOR, UI_EMPHASIS_NORMAL, UI_CAPTION, UI_TONE_NORMAL, UI_TONE_POSITIVE, UI_TONE_NEGATIVE, UI_TONE_MUTED, &
         UI_TONE_ACCENT, UI_TONE_KEYWORD, UI_TONE_HUNK, UI_TONE_LINK, UI_TONE_ATTENTION, &
-        UI_EMPHASIS_PRIMARY, UI_EMPHASIS_QUIET, style_weight, UI_GROUP, ui_scroll_padding, ui_node_shown
+        UI_EMPHASIS_PRIMARY, UI_EMPHASIS_QUIET, style_weight, UI_GROUP, UI_PROGRESS, ui_scroll_padding, ui_node_shown
     use fortui_text, only: text_width, text_fit, text_line_height, TEXT_STYLE_REGULAR, &
         TEXT_STYLE_BOLD, TEXT_STYLE_MONO
     implicit none
@@ -331,7 +331,37 @@ contains
             end do
             call scroll_bars(list, frame, layer)
         end do
+        if (frame%tip > 0 .and. theme%kind /= STYLE_NATIVE) &
+            call paint_tip(list, frame%nodes(frame%tip), width, height)
     end subroutine paint_frame
+
+    subroutine paint_tip(list, node, width, height)
+        !! The tooltip of a control: below it, or above where the window
+        !! (`width` x `height`) ends.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        real, intent(in) :: width, height
+        real :: x, y, w, h, size, gap, pad
+        character(len=:), allocatable :: str
+        size = theme%text_size(ROLE_CAPTION)
+        gap = real(nint(4.0 * s))
+        pad = real(nint(merge(3.0, 8.0, theme%kind == STYLE_CLASSIC) * s))
+        str = text_fit(trim(node%tooltip), size, (width - 2.0 * (gap + pad)) / s, TEXT_STYLE_REGULAR)
+        w = real(ceiling(text_width(str, size) * s)) + 2.0 * pad
+        h = real(nint(text_line_height(size) * s)) + 2.0 * real(nint(0.5 * pad))
+        x = px(node%x + 0.5 * node%width) - real(nint(0.5 * w))
+        x = max(gap, min(width - w - gap, x))
+        y = px(node%y + node%height) + gap
+        if (y + h + gap > height) y = px(node%y) - h - gap
+        if (theme%kind == STYLE_CLASSIC) then
+            call rect(list, x, y, w, h, theme%dark_shadow)
+            call rect(list, x + u, y + u, w - 2.0 * u, h - 2.0 * u, theme_rgb(int(z'FFFFE1')))
+        else
+            call soft_shadow(list, x, y, w, h, 3)
+            call rect(list, x, y, w, h, theme%surface_high, radius=4.0 * s, border=s, stroke=theme%outline_variant)
+        end if
+        call label(list, str, x + pad, y, h, size, TEXT_STYLE_REGULAR, theme%on_surface)
+    end subroutine paint_tip
 
     subroutine soft_shadow(list, x, y, w, h, steps)
         !! What floats casts a shadow that fades out in `steps` steps of a
@@ -465,6 +495,8 @@ contains
             else
                 call fluent_checkbox(list, node)
             end if
+        case (UI_PROGRESS)
+            call paint_progress(list, node)
         case (UI_SLIDER)
             if (theme%kind == STYLE_CLASSIC) then
                 call classic_slider(list, node)
@@ -793,6 +825,28 @@ contains
         call rect(list, x + real(n) * u, y + body + real(n) * u - u, u, u, theme%dark_shadow)
     end subroutine pointed_thumb
 
+    subroutine paint_progress(list, node)
+        !! Fluent: a rounded rail filled with the brand colour. Classic: blocks
+        !! in a sunken field.
+        type(paint_list_t), intent(inout) :: list
+        type(ui_node_t), intent(in) :: node
+        real :: x, y, w, h, part, block, at
+        call node_box(node, x, y, w, h)
+        part = slider_fraction(node)
+        if (theme%kind /= STYLE_CLASSIC) then
+            call rect(list, x, y, w, h, theme%outline_variant, radius=0.5 * h)
+            if (part > 0.0) call rect(list, x, y, max(h, part * w), h, theme%primary, radius=0.5 * h)
+            return
+        end if
+        call sunken_field(list, x, y, w, h, theme%face)
+        block = real(nint(0.6 * (h - 6.0 * u)))
+        at = x + 3.0 * u
+        do while (at + block <= x + 3.0 * u + part * (w - 6.0 * u) + 0.5)
+            call rect(list, at, y + 3.0 * u, block, h - 6.0 * u, theme%caption)
+            at = at + block + 2.0 * u
+        end do
+    end subroutine paint_progress
+
     real function slider_fraction(node)
         type(ui_node_t), intent(in) :: node
         slider_fraction = 0.0
@@ -837,6 +891,13 @@ contains
 
     ! --- fluent 2 ---------------------------------------------------------------------
 
+    integer(int32) function tint(strength)
+        !! The fill of what has no surface of its own: visible on the window as
+        !! well as on a card.
+        integer, intent(in) :: strength
+        tint = with_alpha(theme%on_surface, strength)
+    end function tint
+
     subroutine fluent_focus(list, x, y, w, h, r)
         !! Fluent focus indicator: a 2 px outline in the focus colour over the
         !! control's edge with a 1 px inner line in the background colour.
@@ -870,8 +931,8 @@ contains
             ink = theme%on_primary
         case (UI_EMPHASIS_QUIET)
             fill = 0
-            if (node%hovered) fill = theme%hilight
-            if (node%active .and. node%hovered) fill = theme%chosen
+            if (node%hovered) fill = tint(18)
+            if (node%active .and. node%hovered) fill = tint(32)
             stroke = 0
             ink = theme%on_surface
         case default
@@ -1283,7 +1344,7 @@ contains
                 return
             end if
             fill = 0
-            if (b%look == 'fui-grid-row-hovered' .and. theme%kind /= STYLE_CLASSIC) fill = theme%hilight
+            if (b%look == 'fui-grid-row-hovered' .and. theme%kind /= STYLE_CLASSIC) fill = tint(18)
             if (b%look == 'fui-grid-row-selected') fill = merge(theme%selection, theme%chosen, theme%kind == STYLE_CLASSIC)
             if (fill == 0) return
             y = px(b%bounds(2))
@@ -1518,7 +1579,7 @@ contains
             if (node%checked) call bevel(list, x, y + u, w, h - 2 * u, theme%shadow, theme%hilight, &
                 theme%face, theme%face)
         else if (node%checked .or. node%hovered .and. .not. node%disabled) then
-            call rect(list, x + 2 * s, y + 3 * s, w - 4 * s, h - 6 * s, with_alpha(theme%on_surface, 15), &
+            call rect(list, x + 2 * s, y + 3 * s, w - 4 * s, h - 6 * s, tint(18), &
                 radius=4 * s)
         end if
         call label(list, node%text, x, y, h, node%text_size, weight, ink, .true., w)
@@ -1597,7 +1658,7 @@ contains
                 call rect(list, x, y + 6 * s, 3 * s, h - 12 * s, theme%primary, radius=1.5 * s)
             end if
         else if (node%focused .and. theme%kind /= STYLE_CLASSIC) then
-            call rect(list, x, y, w, h, theme%hilight, radius=4 * s)
+            call rect(list, x, y, w, h, tint(18), radius=4 * s)
         end if
         ind = real(nint((16.0 * (node%value - 1.0) + 4.0) * s))
         is = real(nint(0.9 * node%text_size * s))
@@ -1747,7 +1808,7 @@ contains
             ink = theme%on_surface
         else
             fill = 0
-            if (node%hovered) fill = theme%hilight
+            if (node%hovered) fill = tint(18)
             stroke = theme%outline_variant
         end if
         if (node%disabled) ink = theme%disabled

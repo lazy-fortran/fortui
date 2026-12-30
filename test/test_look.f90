@@ -7,7 +7,7 @@ program test_look
     use fortui
     use fortui_context, only: fortui_context_t, get_default_context
     use fortui_gui, only: gui_backend_t, gui_read_pixels
-    use fortui_testing, only: ui_node_rect
+    use fortui_testing, only: ui_node_rect, ui_inject_pointer
     implicit none
     integer(int8), allocatable :: pixels(:, :, :)
     integer :: failures = 0, k
@@ -53,6 +53,7 @@ contains
             if (button("off", "", pressed=.false., width=60.0)) continue
             if (slider("rail", 0, 10, volume, width=200.0, enabled=.false.)) continue
             if (button("disk", "", icon="document-save", enabled=.false.)) continue
+            if (button("quiet", "", emphasis=UI_EMPHASIS_QUIET, width=60.0)) continue
             call column_end()
             if (dialog) then
                 call modal_begin("ask", "Title", width=200.0, height=300.0)
@@ -98,6 +99,10 @@ contains
         off = at("off", 0.5, 0.5)
         call check(abs(on - window) >= 20, theme // ": a pressed toggle stands out from the window")
         call check(abs(on - off) >= 20, theme // ": a pressed toggle differs from another")
+        call ui_inject_pointer(18.0, 230.0, .false.)
+        call frame(theme)
+        call check(abs(at("quiet", 0.5, 0.5) - window) >= 20, theme // ": a quiet button shows under the pointer")
+        call ui_inject_pointer(399.0, 399.0, .false.)
         call check(abs(at("rail", 0.6, 0.5) - window) >= 40, theme // ": the rail of a disabled slider shows")
     end subroutine states
 

@@ -85,6 +85,9 @@ module fortui_context
         logical :: wait_next = .false.
         !! Monotonic time (ui_time) at which a frame is due without input; negative: none.
         double precision :: wake_at = -1d0
+        ! What the pointer rests on that has a tooltip, and since when.
+        character(len=:), allocatable :: tip_key
+        double precision :: tip_since = 0d0
         integer :: waiting_presents = 0
         integer :: followups = 0
         ! Identity diagnostics: duplicates are reported once per id.

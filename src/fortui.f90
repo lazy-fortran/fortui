@@ -33,7 +33,7 @@ module fortui
         ui_cell_metrics, &
         ui_set_cell_font, ui_focus, ui_has_focus, &
         ui_reveal
-    use fortui_controls, only: icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour, toast, &
+    use fortui_controls, only: progress_bar, icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour, toast, &
         modal_begin, modal_end, group_begin, group_end, scroll_begin, scroll_end, virtual_list_begin, virtual_list_end
     use fortui_grid, only: grid_state_t, data_grid
     use fortui_icons, only: icon_names
@@ -102,7 +102,7 @@ module fortui
     public :: ui_key_pressed, ui_text_width, ui_str
     public :: ui_shortcut, ui_focus, ui_reveal, ui_has_focus
     public :: column_begin, column_end, row_begin, row_end
-    public :: icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour, toast, modal_begin, modal_end, &
+    public :: progress_bar, icon, badge, chip, segmented, dropdown, menu, avatar, ui_user_colour, toast, modal_begin, modal_end, &
         group_begin, group_end
     public :: command_history_t, command_record, command_undo, command_redo, command_undo_label, &
         command_redo_label, command_shortcuts, command_clear

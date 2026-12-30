@@ -7,10 +7,10 @@ module fortui_core
     use fortui_input, only: input_begin_frame, input_route, input_update_pointer, input_pointer_event, &
         input_scroll, input_type_text, input_set_time, input_key_arrived, &
         input_has_events, KEY_ESCAPE, input_apply_host, input_carry, input_drop, input_host_event, input_key_press, &
-        input_sort_presses, input_shortcut, input_commit_chords, input_presses_wait, FOCUS_PLAIN, &
+        input_hovered, input_state_t, input_sort_presses, input_shortcut, input_commit_chords, input_presses_wait, FOCUS_PLAIN, &
         FOCUS_CONTROL, FOCUS_RANGE, FOCUS_FIELD, FOCUS_EDITOR, FOCUS_TERMINAL, FOCUS_LIST, FOCUS_DOCUMENT
     use fortui_layout, only: layout_reset, layout_check_balance, layout_boxes, layout_unsettled, KIND_SCROLL
-    use fortui_frame, only: UI_TEXT_INPUT, UI_TEXT_AREA, UI_NONE, UI_SLIDER, &
+    use fortui_frame, only: ui_node_t, UI_TEXT_INPUT, UI_TEXT_AREA, UI_NONE, UI_SLIDER, &
         UI_SCROLL_TEXT, UI_LIST_BOX, style_weight
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t, ui_window_config_t
     use fortui_text, only: text_use_fixed_metrics, text_width
@@ -23,6 +23,8 @@ module fortui_core
     private
 
     ! Free space kept beside a control that is scrolled into view.
+    ! Seconds the pointer rests on a control before its tooltip shows.
+    double precision, parameter :: TIP_DELAY = 0.5d0
     real, parameter :: FOCUS_ROOM = 4.0
 
     type, public :: ui_window_t
@@ -385,6 +387,7 @@ contains
         if (layout_unsettled()) ctx%followup = .true.
         call layout_boxes(ctx%current_frame%boxes, ctx%current_frame%box_count)
         call apply_requests(ctx)
+        call choose_tip(ctx)
         call input_commit_chords(ctx%input)
         call ctx%canvas%collect(ctx%frame_count)
         call ctx%collect_states()
@@ -568,6 +571,48 @@ contains
             if (i > 0 .and. .not. ctx%input%pointer_pressed) call scroll_to_node(ctx, i)
         end if
     end subroutine apply_requests
+
+    subroutine choose_tip(ctx)
+        !! The tooltip shows once the pointer has rested on its control for a
+        !! moment, and a press puts it away until the pointer comes again.
+        type(fortui_context_t), intent(inout) :: ctx
+        type(ui_backend_caps_t) :: caps
+        character(len=:), allocatable :: key
+        double precision :: rested
+        integer :: k
+        caps = ctx%backend%capabilities()
+        if (caps%host_driven) return
+        do k = ctx%current_frame%count, 1, -1
+            if (tip_under_pointer(ctx%input, ctx%current_frame%nodes(k))) exit
+        end do
+        if (.not. allocated(ctx%tip_key)) ctx%tip_key = ""
+        key = ""
+        if (k > 0) key = trim(ctx%current_frame%nodes(k)%id) // "|" // ctx%current_frame%nodes(k)%tooltip
+        if (key /= ctx%tip_key) ctx%tip_since = ui_time()
+        ctx%tip_key = key
+        if (k == 0) return
+        if (ctx%input%pointer_pressed .or. ctx%input%pointer_down) ctx%tip_since = huge(1d0)
+        if (ctx%tip_since == huge(1d0)) return
+        rested = ui_time() - ctx%tip_since
+        if (rested >= TIP_DELAY) then
+            ctx%current_frame%tip = k
+        else
+            call ui_wake_after(real(TIP_DELAY - rested) + 0.01)
+        end if
+    end subroutine choose_tip
+
+    logical function tip_under_pointer(input, node) result(yes)
+        type(input_state_t), intent(in) :: input
+        type(ui_node_t), intent(in) :: node
+        yes = .false.
+        if (.not. allocated(node%tooltip)) return
+        if (len_trim(node%tooltip) == 0 .or. node%layer < input%hover_layer) return
+        ! What the control says itself needs no tooltip.
+        if (node%tooltip == trim(node%text)) return
+        yes = input_hovered(input, node%x, node%y, node%width, node%height)
+        if (yes .and. node%clip(3) >= 0.0) &
+            yes = input_hovered(input, node%clip(1), node%clip(2), node%clip(3), node%clip(4))
+    end function tip_under_pointer
 
     subroutine scroll_to_node(ctx, node)
         !! Scrolls the containers around the node by the least that shows it.
