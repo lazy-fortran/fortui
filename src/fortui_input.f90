@@ -27,6 +27,8 @@ module fortui_input
     integer, parameter, public :: KEY_LAST = KEY_F12
     integer, parameter, public :: MAX_FRAME_KEYS = 32
     !> Kinds of pointer: what moves the primary pointer.
+    ! What the pressed pointer carries (ui_drag): a text, or the paths of files, one per line
+    integer, parameter, public :: UI_DRAG_NOTHING = 0, UI_DRAG_TEXT = 1, UI_DRAG_FILES = 2
     integer, parameter, public :: POINTER_MOUSE = 0, POINTER_PEN = 1, POINTER_TOUCH = 2
     integer, parameter, public :: MAX_SAMPLES = 512, MAX_TOUCHES = 10
     integer, parameter, public :: MAX_FRAME_TEXT = 256
@@ -151,6 +153,11 @@ module fortui_input
         logical :: middle_pressed = .false., middle_released = .false.
         ! The secondary (right) button went down in this frame, at the pointer.
         logical :: secondary_pressed = .false.
+        ! What is carried above this window (UI_DRAG_*), what was let go in this
+        ! frame at the pointer, and what this window carries itself, where the
+        ! host does not.
+        integer :: drag_over = UI_DRAG_NOTHING, dropped = UI_DRAG_NOTHING, load_kind = UI_DRAG_NOTHING
+        character(len=:), allocatable :: drop_text, load
         ! The tag of the item chosen in the system menu bar in this frame (0: none).
         integer :: menu_tag = 0
         real :: wheel = 0.0
@@ -197,6 +204,7 @@ module fortui_input
         type(key_track_t) :: track
     end type input_state_t
 
+    public :: input_drag_over, input_drop, input_carry
     public :: input_begin_frame, input_update_pointer, input_scroll, input_pinch, input_set_key
     public :: input_pointer_event
     public :: input_route, input_activated, input_focused, input_active
@@ -222,6 +230,7 @@ contains
         input%pointer_pressed = .false.
         input%middle_pressed = .false.
         input%middle_released = .false.
+        input%dropped = UI_DRAG_NOTHING
         input%menu_tag = 0
         input%secondary_pressed = .false.
         input%pointer_released = .false.
@@ -254,7 +263,7 @@ contains
             input%pointer_released .or. abs(input%wheel) > 0.0 .or. &
             abs(input%wheel_x) > 0.0 .or. input%pinch /= 1.0 .or. &
             input%key_count > 0 .or. input%text_len > 0 .or. input%resized .or. &
-            input%host_count > 0 .or. input%press_count > 0
+            input%host_count > 0 .or. input%press_count > 0 .or. input%dropped > 0
     end function input_has_events
 
     pure logical function input_presses_wait(input) result(waiting)
@@ -310,6 +319,45 @@ contains
         if (len_trim(input%scroll_id) > 0 .and. trim(input%scroll_id) == trim(id)) &
             input_wheel_x_for = input%wheel_x
     end function input_wheel_x_for
+
+    subroutine input_drag_over(input, x, y, kind)
+        !! Something is carried over this place, UI_DRAG_NOTHING: no longer.
+        type(input_state_t), intent(inout) :: input
+        real, intent(in) :: x, y
+        integer, intent(in) :: kind
+        input%drag_over = kind
+        if (kind /= UI_DRAG_NOTHING) then
+            call input_update_pointer(input, x, y, input%pointer_down)
+        else if (.not. input%pointer_down) then
+            call input_update_pointer(input, -1.0, -1.0, .false.)
+        end if
+    end subroutine input_drag_over
+
+    subroutine input_drop(input, x, y, kind, text)
+        type(input_state_t), intent(inout) :: input
+        real, intent(in) :: x, y
+        integer, intent(in) :: kind
+        character(*), intent(in) :: text
+        call input_update_pointer(input, x, y, input%pointer_down)
+        input%drag_over = UI_DRAG_NOTHING
+        input%dropped = kind
+        input%drop_text = text
+    end subroutine input_drop
+
+    subroutine input_carry(input)
+        !! What this window carries itself follows the pointer until the button
+        !! comes up or Escape gives it up.
+        type(input_state_t), intent(inout) :: input
+        integer :: kind
+        kind = input%load_kind
+        if (kind == UI_DRAG_NOTHING) return
+        input%drag_over = kind
+        if (input_key_arrived(input, KEY_ESCAPE)) kind = UI_DRAG_NOTHING
+        if (kind /= UI_DRAG_NOTHING .and. input%pointer_down) return
+        input%load_kind = UI_DRAG_NOTHING
+        input%drag_over = UI_DRAG_NOTHING
+        if (kind /= UI_DRAG_NOTHING) call input_drop(input, input%pointer_x, input%pointer_y, kind, input%load)
+    end subroutine input_carry
 
     subroutine input_update_pointer(input, x, y, down, pressed)
         type(input_state_t), intent(inout) :: input

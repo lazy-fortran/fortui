@@ -30,6 +30,7 @@ module fortui_testing
     public :: ui_inject_time, ui_inject_resize, ui_inject_menu, ui_menu_spec, ui_inject_secondary
     public :: ui_stats, ui_layer_uploads, ui_node_rect, ui_node_text, ui_node_count, ui_node_runs
     public :: ui_focused_id, ui_node_scroll, ui_inject_host, ui_frame_boxes
+    public :: ui_inject_drop
     public :: ui_inject_press, ui_host_key_claim, ui_node_revealed
 
 contains
@@ -86,6 +87,19 @@ contains
         call ui_inject_pointer(x, y, .false.)
         ctx%inject_secondary = .true.
     end subroutine ui_inject_secondary
+
+    subroutine ui_inject_drop(x, y, kind, text)
+        !! What another window has pulled out (UI_DRAG_*) is let go at (x, y).
+        real, intent(in) :: x, y
+        integer, intent(in) :: kind
+        character(*), intent(in) :: text
+        type(fortui_context_t), pointer :: ctx
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        call ui_inject_pointer(x, y, .false.)
+        ctx%inject_drop = kind
+        ctx%inject_load = text
+    end subroutine ui_inject_drop
 
     subroutine ui_inject_menu(tag)
         !! The item with `tag` chosen in the system menu bar before the next frame.

@@ -3,17 +3,18 @@ module fortui_terminal
     !! character cells, sized to the space it gets. It takes every key while
     !! focused, keeps a scrollback the wheel and Shift+Page Up/Down move
     !! through, selects with the pointer, copies with Ctrl+Shift+C and pastes
-    !! with Ctrl+Shift+V, forwards the pointer to programs that ask for mouse
+    !! with Ctrl+Shift+V, gives the selection to where the pointer pulls it and
+    !! types what is let go over it, forwards the pointer to programs that ask for mouse
     !! reports, and shows the program's images over their cells.
     use iso_c_binding, only: c_funptr, c_associated
     use iso_fortran_env, only: int32
     use fortui_core, only: ui_scale, ui_waker, ui_wake_after, ui_clipboard_set, &
-        ui_clipboard_text, ui_request_frame, ui_open_url, ui_primary_set, ui_primary_text
+        ui_clipboard_text, ui_request_frame, ui_open_url, ui_primary_set, ui_primary_text, ui_drag
     use fortui_widgets, only: canvas_begin, canvas_end, canvas_cells, canvas_image, &
         canvas_keys, ui_cell_metrics
     use fortui_canvas, only: canvas_view_t, canvas_events_t
     use fortui_input, only: key_press_t, KEY_NONE, KEY_PAGE_UP, KEY_PAGE_DOWN, MOD_CTRL, MOD_ALT, &
-        MOD_SHIFT
+        MOD_SHIFT, UI_DRAG_TEXT, UI_DRAG_FILES
     use fortui_frame, only: CELL_UNDERLINE, CELL_CONT, CELL_CURSOR, CELL_BAR
     use fortui_term, only: term_t, term_open, term_pump, term_key, term_paste, term_resize, &
         term_mouse, term_row, CURSOR_BAR, CURSOR_UNDERLINE
@@ -28,6 +29,8 @@ module fortui_terminal
         !! scrollback), and whether its program was started.
         integer :: back = 0
         logical :: selected = .false., selecting = .false.
+        ! The button went down in the selection: a movement pulls it out.
+        logical :: pulling = .false.
         integer :: anchor(2) = 0, head(2) = 0
         logical :: started = .false.
         logical :: failed = .false.
@@ -203,6 +206,9 @@ contains
                     return
                 end if
             end if
+            if (ev%dropped == UI_DRAG_TEXT) call term_paste(t, ev%drop_text)
+            if (ev%dropped == UI_DRAG_FILES) call term_paste(t, words_of(ev%drop_text))
+            if (ev%dropped > 0) v%back = 0
             m = iand(ev%mods, MOD_CTRL + MOD_ALT)
             if (t%mouse_mode > 0 .and. v%back == 0 .and. iand(ev%mods, MOD_SHIFT) == 0) then
                 if (ev%pressed) call term_mouse(t, row, col, 1, .true., .false., m)
@@ -238,14 +244,23 @@ contains
                 if (steps == 0) steps = merge(1, -1, ev%wheel > 0.0)
                 v%back = max(0, min(t%sb_count, v%back + steps))
             end if
-            if (ev%pressed) then
+            if (ev%pressed .and. is_selected(v, row - v%back, col)) then
+                v%pulling = .true.
+            else if (ev%pressed) then
                 v%anchor = [row - v%back, col]
                 v%head = v%anchor
                 v%selecting = .true.
                 v%selected = .false.
+            else if (ev%dragging .and. v%pulling) then
+                v%pulling = .false.
+                call ui_drag(UI_DRAG_TEXT, terminal_selection(t, v))
             else if (ev%dragging .and. v%selecting) then
                 v%head = [row - v%back, col]
                 v%selected = any(v%head /= v%anchor)
+            end if
+            if (ev%released .and. v%pulling) then
+                v%pulling = .false.
+                v%selected = .false.
             end if
             if (ev%released .and. v%selecting) then
                 v%selecting = .false.
@@ -258,7 +273,7 @@ contains
         subroutine compose()
             !! The visible cells: screen rows, or scrollback rows above them,
             !! with the cursor and the selection drawn in.
-            integer :: line, i, kk, lo(2), hi(2), w
+            integer :: line, i, kk, w
             allocate(cp(cols * rows), fg(cols * rows), bg(cols * rows), attr(cols * rows))
             cp = 32
             fg = t%default_fg
@@ -285,15 +300,9 @@ contains
                 t%exit_status >= 0) &
                 call message("[process exited " // itoa(t%exit_status) // "]")
             if (v%selected) then
-                call ordered(v%anchor, v%head, lo, hi)
                 do r = 0, rows - 1
-                    line = r - v%back
-                    if (line < lo(1) .or. line > hi(1)) cycle
                     do c = 0, cols - 1
-                        if (line == lo(1) .and. c < lo(2)) cycle
-                        if (line == hi(1) .and. c > hi(2)) cycle
-                        i = r * cols + c + 1
-                        call invert(i)
+                        if (is_selected(v, r - v%back, c)) call invert(r * cols + c + 1)
                     end do
                 end do
             end if
@@ -354,6 +363,38 @@ contains
             end do
         end subroutine message
     end subroutine terminal
+
+    logical function is_selected(v, line, col)
+        type(terminal_view_t), intent(in) :: v
+        integer, intent(in) :: line, col
+        integer :: lo(2), hi(2)
+        call ordered(v%anchor, v%head, lo, hi)
+        is_selected = v%selected .and. line >= lo(1) .and. line <= hi(1) .and. &
+            (line /= lo(1) .or. col >= lo(2)) .and. (line /= hi(1) .or. col <= hi(2))
+    end function is_selected
+
+    pure function words_of(paths) result(words)
+        !! Paths, one per line, as words of a shell with a space behind each.
+        character(*), intent(in) :: paths
+        character(len=:), allocatable :: words, path
+        character(*), parameter :: PLAIN = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+,:@%"
+        integer :: first, last, k
+        words = ""
+        first = 1
+        do while (first <= len(paths))
+            last = first + index(paths(first:) // new_line("a"), new_line("a")) - 2
+            path = paths(first:last)
+            first = last + 2
+            if (len(path) == 0) cycle
+            if (verify(path, PLAIN) > 0) then
+                do k = len(path), 1, -1
+                    if (path(k:k) == "'") path = path(:k) // "\''" // path(k + 1:)
+                end do
+                path = "'" // path // "'"
+            end if
+            words = words // path // " "
+        end do
+    end function words_of
 
     function terminal_selection(t, v) result(text)
         !! The selected text, lines joined by newlines, trailing blanks dropped.

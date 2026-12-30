@@ -98,6 +98,8 @@ module fortui_context
         integer :: inject_key_count = 0
         integer :: inject_menu_tag = 0
         logical :: inject_secondary = .false.
+        integer :: inject_drop = 0
+        character(len=:), allocatable :: inject_load
         integer :: inject_keys(32) = 0
         character(len=256) :: inject_text = ""
         integer :: inject_text_len = 0

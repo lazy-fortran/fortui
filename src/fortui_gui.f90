@@ -23,7 +23,7 @@ module fortui_gui
     use fortui_canvas, only: canvas_layer_t, canvas_store_t
     use fortui_job, only: job_t, job_start, job_done, job_wait
     use fortui_mesh, only: canvas_camera_t, mesh_raster
-    use fortui_input, only: input_state_t, input_host_event, input_update_pointer, input_scroll, input_pinch, &
+    use fortui_input, only: input_state_t, input_host_event, input_update_pointer, input_drag_over, input_drop, input_scroll, input_pinch, &
         input_type_text, input_set_time, input_key_press, KEY_NONE, &
         KEY_ENTER, KEY_ESCAPE, KEY_TAB, KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, &
         KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_PAGE_UP, &
@@ -46,6 +46,7 @@ module fortui_gui
         WIN_EV_MENU, WIN_EV_LOOK, &
         WIN_EV_LEAVE, WIN_MOD_SHIFT, WIN_MOD_CTRL, WIN_MOD_ALT, WIN_MOD_META, &
         WIN_CURSOR_DEFAULT, WIN_CURSOR_TEXT, WIN_CURSOR_POINTER
+    use fortwin, only: win_drag, WIN_EV_DRAG, WIN_EV_DROP
     use fortwin, only: win_present_pixels, win_pop_open_file, win_set_menu, win_clipboard_html, win_metal_layer
     use fortwin_keys, only: WIN_KEY_ENTER, WIN_KEY_ESCAPE, WIN_KEY_BACKSPACE, &
         WIN_KEY_TAB, WIN_KEY_SPACE, WIN_KEY_DELETE, WIN_KEY_RIGHT, WIN_KEY_LEFT, WIN_KEY_DOWN, &
@@ -222,6 +223,7 @@ module fortui_gui
         procedure :: open_url => gb_open_url
         procedure :: pop_open_file => gb_pop_open_file
         procedure :: primary_set => gb_primary_set
+        procedure :: drag => gb_drag
         procedure :: primary_get => gb_primary_get
     end type gui_backend_t
 
@@ -546,6 +548,15 @@ contains
 #endif
     end subroutine gb_open_url
 
+    logical function gb_drag(self, kind, text) result(is_carried)
+        class(gui_backend_t), intent(inout) :: self
+        integer, intent(in) :: kind
+        character(*), intent(in) :: text
+        is_carried = .false.
+        if (.not. self%active .or. self%offscreen) return
+        is_carried = win_drag(self%win, kind, text)
+    end function gb_drag
+
     function gb_pop_open_file(self) result(path)
         class(gui_backend_t), intent(inout) :: self
         character(len=:), allocatable :: path
@@ -731,6 +742,10 @@ contains
                     if (abs(ev%wheel_y) > 0.0 .or. abs(ev%wheel_x) > 0.0) &
                         call input_scroll(input, merge(nint(sign(1.0, ev%wheel_y)), 0, &
                             abs(ev%wheel_y) > 0.0), ev%wheel_y, ev%wheel_x)
+                case (WIN_EV_DRAG)
+                    call input_drag_over(input, ev%x / self%scale, ev%y / self%scale, ev%button)
+                case (WIN_EV_DROP)
+                    call input_drop(input, ev%x / self%scale, ev%y / self%scale, ev%button, ev%text)
                 case (WIN_EV_PINCH)
                     call input_update_pointer(input, ev%x / self%scale, ev%y / self%scale, &
                         self%pointer_down)

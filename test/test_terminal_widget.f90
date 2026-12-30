@@ -6,7 +6,8 @@ program test_terminal_widget
     use iso_fortran_env, only: int64
     use fortui
     use fortui_backend_headless, only: headless_backend_t
-    use fortui_testing, only: ui_inject_text, ui_inject_key, ui_focused_id
+    use fortui_testing, only: ui_inject_text, ui_inject_key, ui_inject_pointer, ui_inject_drop, ui_focused_id
+    use fortstd_system, only: time_sleep
     use fortui_term, only: term_t, term_close, term_available
     use fortui_terminal, only: terminal, terminal_view_t, terminal_selection
     implicit none
@@ -26,7 +27,7 @@ program test_terminal_widget
     call ui_init(headless_backend_t(), 640, 400, "terminal", stat=stat)
     cmd(1) = "/bin/sh"
     cmd(2) = "-c"
-    cmd(3) = "read -r x; echo got:$x; read -r y"
+    cmd(3) = "read -r x; echo got:$x; read -r y; echo $y; read -r z"
     call frame()
     call ui_cell_metrics(14.0, cw, ch)
     call check(v%cols == int(640.0 / v%cell_w) .and. v%rows == int(400.0 / v%cell_h), &
@@ -53,12 +54,46 @@ program test_terminal_widget
     v%anchor = [1, 0]
     v%head = [1, 3]
     call check(terminal_selection(t, v) == "got:", "selection text")
+    call check_drag()
     call term_close(t)
     call ui_shutdown()
     if (failures > 0) error stop "terminal widget tests failed"
     print *, "fortui terminal widget tests passed"
 
 contains
+
+    subroutine check_drag()
+        !! The selected text goes where the pointer lets it go, here into the
+        !! same terminal, and the paths of files come as words of a shell.
+        integer :: k
+        call point(1, 5, .false.)
+        call point(1, 1, .true.)
+        call point(4, 9, .true.)
+        call check(v%selected .and. all(v%head == [1, 3]), "a pull out of the selection leaves it as it is")
+        call point(4, 9, .false.)
+        call ui_inject_drop(1.0, 1.0, UI_DRAG_FILES, "/a" // achar(10) // "/it's b")
+        call frame()
+        call ui_inject_key(KEY_ENTER)
+        do k = 1, 300
+            call frame()
+            call time_sleep(10000000_int64)
+            if (index(row(3), "got:") > 0) exit
+        end do
+        call check(row(3) == "got:/a '/it'\''s b'", "a text and two files: " // row(3))
+        v%selected = .true.
+        v%anchor = [1, 0]
+        v%head = [1, 3]
+        call point(1, 1, .true.)
+        call point(1, 1, .false.)
+        call check(.not. v%selected, "a click takes the selection away")
+    end subroutine check_drag
+
+    subroutine point(line, col, down)
+        integer, intent(in) :: line, col
+        logical, intent(in) :: down
+        call ui_inject_pointer((real(col) + 0.5) * v%cell_w, (real(line) + 0.5) * v%cell_h, down)
+        call frame()
+    end subroutine point
 
     subroutine frame()
         call ui_frame_begin()
