@@ -375,7 +375,7 @@ contains
         ah = layout_stack(1)%region_h
         w = min(width, aw)
         h = min(height, ah)
-        pad = min(padding, min(w, h) * 0.05)
+        pad = min(padding, min(w, h) * 0.15)
         x = x + max(0.0, (aw - w) * 0.5)
         y = y + max(0.0, (ah - h) * 0.5)
         call push_region(KIND_DIALOG, DIR_COLUMN, gap, x + pad, y + pad, &
@@ -387,8 +387,15 @@ contains
         if (present(label)) boxes(box_count)%label = label
     end subroutine
 
-    subroutine dialog_end()
+    subroutine dialog_end(content)
+        !! Close the dialog; `content` is the height it needs for what it holds.
+        real, intent(out), optional :: content
         logical :: ok
+        if (present(content)) then
+            associate (e => layout_stack(stack_depth))
+                content = e%cursor_y - e%origin_y + 2.0 * (e%region_y - boxes(max(1, e%box))%bounds(2))
+            end associate
+        end if
         ok = close_kind(KIND_DIALOG, "dialog_end")
     end subroutine
 
@@ -588,7 +595,7 @@ contains
             height = layout_stack(stack_depth)%max_cross
         end if
         if (layout_stack(stack_depth)%fixed_h >= 0.0) then
-            width = layout_stack(stack_depth)%region_w
+            width = boxes(layout_stack(stack_depth)%box)%bounds(3)
             height = layout_stack(stack_depth)%fixed_h
         end if
 
@@ -678,20 +685,24 @@ contains
         n_widths = kept
     end subroutine expire_widths
 
-    subroutine scroll_region_begin(id, height, offset, stick, reports, look)
+    subroutine scroll_region_begin(id, height, offset, stick, reports, look, bar)
         !! A column of the remaining width that shows `height` of its content,
         !! scrolled down by `offset`; nodes outside are clipped. `stick`: the
         !! host keeps the view at the end while it is there; `reports`: the
-        !! host reports the offset it scrolled to (virtual lists).
+        !! host reports the offset it scrolled to (virtual lists). `bar` is the
+        !! width at the right the content leaves to the scroll bar.
         character(*), intent(in) :: id
         real, intent(in) :: height, offset
+        real, intent(in), optional :: bar
         logical, intent(in) :: stick, reports
         character(*), intent(in), optional :: look
-        real :: x, y, w, h
+        real :: x, y, w, h, room
 
         call layout_get_cursor(x, y)
         call layout_available(w, h)
-        call push_region(KIND_SCROLL, DIR_COLUMN, 0.0, x, y - offset, w, 1.0e9, id)
+        room = w
+        if (present(bar)) room = max(0.0, w - bar)
+        call push_region(KIND_SCROLL, DIR_COLUMN, 0.0, x, y - offset, room, 1.0e9, id)
         ! The host reports the offset under the full identity.
         boxes(box_count)%id = layout_stack(stack_depth)%scope
         associate(e => layout_stack(stack_depth), b => boxes(box_count))

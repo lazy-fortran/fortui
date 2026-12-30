@@ -24,6 +24,7 @@ module fortui_widgets
         input_wheel_for, input_wheel_x_for, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ARROW_DOWN, &
         KEY_BACKSPACE, KEY_DELETE, KEY_HOME, KEY_END, KEY_ENTER, KEY_PAGE_UP, KEY_PAGE_DOWN, &
         input_host_value, input_host_submitted, key_press_t, MOD_CTRL, MOD_META, MOD_SHIFT, MOD_ALT
+    use fortui_scroll, only: scroll_by_bar
     use fortui_canvas, only: canvas_events_t, canvas_to_world
     use fortui_text, only: text_width, text_line_height, text_wrap, text_caret_from_x, &
         utf8_boundary, utf8_prev, utf8_next, word_prev, word_next, text_masked, ui_str, text_cell_size
@@ -287,9 +288,9 @@ contains
         integer, intent(in), optional :: run_ends(:, :), run_tones(:, :)
         type(fortui_context_t), pointer :: ctx
         type(ui_node_t) :: node
-        real :: aw, ah, lh, pad, wheel
+        real :: aw, ah, lh, pad, wheel, total
         integer :: st, k, old, ios, picked, first
-        logical :: go, reveal
+        logical :: go, reveal, on_bar
         character(:), allocatable :: typed
         changed = .false.
         if (present(activated)) activated = .false.
@@ -326,18 +327,11 @@ contains
         associate(inp => ctx%input, state => ctx%states(st))
             wheel = input_wheel_for(inp, trim(node%id))
             state%scroll = max(0.0, state%scroll - wheel * 3.0 * lh)
-            if (node%active .and. inp%pointer_pressed .and. &
-                inp%pointer_x >= node%x + node%width - ui_scrollbar_width()) then
-                state%dragging = .true.
-                state%anchor = state%scroll
-            end if
-            if (state%dragging .and. node%active .and. inp%pointer_down) then
-                state%scroll = state%anchor + (inp%pointer_y - inp%press_y) * &
-                    (size(items) * lh + 2 * pad) / max(node%height, 1.0)
-            else
-                state%dragging = .false.
-            end if
-            if (node%active .and. inp%pointer_pressed .and. .not. state%dragging) then
+            total = size(items) * lh + 2 * pad
+            on_bar = total > node%height .and. inp%pointer_x >= node%x + node%width - ui_scrollbar_width()
+            if (node%active .or. state%dragging) call scroll_by_bar(inp, state, [node%x + node%width - &
+                ui_scrollbar_width(), node%y, ui_scrollbar_width(), node%height], node%height, total, lh)
+            if (node%active .and. inp%pointer_pressed .and. .not. on_bar) then
                 picked = 1 + floor((inp%pointer_y - node%y - pad + state%scroll) / lh)
                 if (picked >= 1 .and. picked <= size(items)) then
                     selected = picked
@@ -1517,18 +1511,9 @@ contains
 
             line_h = text_line_height(node%text_size)
             s%scroll = s%scroll - input_wheel_for(inp, trim(node%id)) * 3.0 * line_h
-            active = node%active
-            if (active .and. inp%pointer_pressed .and. &
-                inp%pointer_x >= node%x + node%width - ui_scrollbar_width()) then
-                s%dragging = .true.
-                s%anchor = s%scroll
-            end if
-            if (s%dragging .and. active .and. inp%pointer_down) then
-                s%scroll = s%anchor + (inp%pointer_y - inp%press_y) * &
-                    (s%cache_height + 2.0 * ui_scroll_padding()) / max(node%height, 1.0)
-            else
-                s%dragging = .false.
-            end if
+            if (node%active .or. s%dragging) call scroll_by_bar(inp, s, [node%x + node%width - &
+                ui_scrollbar_width(), node%y, ui_scrollbar_width(), node%height], node%height, &
+                s%cache_height + 2.0 * ui_scroll_padding(), line_h)
             if (node%focused) then
                 do k = 1, inp%key_count
                     select case (inp%keys(k))

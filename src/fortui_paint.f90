@@ -17,6 +17,7 @@ module fortui_paint
     use fortui_layout, only: KIND_DIALOG, KIND_SCROLL, KIND_POPUP, KIND_TOASTS
     use fortui_icons, only: icon_polylines, icon_path
     use fortui_icon_theme, only: icon_theme_lookup
+    use fortui_scroll, only: scroll_thumb, scroll_arrow_size
     use fortui_theme, only: theme, STYLE_CLASSIC, STYLE_NATIVE, FACE_REGULAR, FACE_STRONG, FACE_MONO, &
         ROLE_LABEL
     use fortui_frame, only: ui_frame_t, ui_node_t, UI_TEXT, UI_BUTTON, UI_LINK, UI_SLIDER, &
@@ -1129,7 +1130,7 @@ contains
         !! 95 arrows, dithered track and raised thumb, or a thin rounded M3 thumb.
         type(paint_list_t), intent(inout) :: list
         type(ui_node_t), intent(in) :: node
-        real :: x, y, w, h, top, ly, lh, total, max_scroll, sw, th, ty, pad, tl
+        real :: x, y, w, h, top, ly, lh, total, sw, pad
         integer :: i
         logical :: selected
         integer(int32) :: ink
@@ -1186,31 +1187,38 @@ contains
         end if
         total = node%content_height + 2.0 * theme%scroll_padding
         if (total <= node%height) return
-        max_scroll = total - node%height
-        sw = real(nint(theme%scrollbar_width * s))
+        sw = theme%scrollbar_width * s
         if (theme%kind == STYLE_CLASSIC) then
-            ! Inside the field's 2 px edge: arrow buttons, checker track, thumb.
-            x = x + w - 2.0 * u - sw
-            y = y + 2.0 * u
-            h = h - 4.0 * u
-            call raised(list, x, y, sw, sw)
-            call arrow(list, x, y, sw, .true.)
-            call raised(list, x, y + h - sw, sw, sw)
-            call arrow(list, x, y + h - sw, sw, .false.)
-            tl = h - 2.0 * sw
-            call rect(list, x, y + sw, sw, tl, theme%hilight, stroke=theme%face, &
-                pattern=PATTERN_CHECKER)
-            th = max(8.0 * u, real(nint(tl * node%height / total)))
-            ty = y + sw + real(nint(node%scroll / max_scroll * (tl - th)))
-            call raised(list, x, ty, sw, th)
+            ! Inside the field's 2 px edge.
+            call scroll_bar(list, x + w - 2.0 * u - real(nint(sw)), y + 2.0 * u, real(nint(sw)), &
+                h - 4.0 * u, node%height, total, node%scroll, node%hovered)
         else
-            th = max(24.0 * s, h * node%height / total)
-            ty = y + node%scroll / max_scroll * (h - th)
-            call rect(list, x + w - sw + 2.0 * s, ty + 2.0 * s, sw - 4.0 * s, th - 4.0 * s, &
-                with_alpha(theme%on_surface_muted, merge(200, 140, node%hovered)), &
-                radius=0.5 * (sw - 4.0 * s))
+            call scroll_bar(list, x + w - sw, y, sw, h, node%height, total, node%scroll, node%hovered)
         end if
     end subroutine paint_scroll_text
+
+    subroutine scroll_bar(list, x, y, w, h, viewport, total, offset, lit)
+        !! A scroll bar at (x, y, w, h) in pixels: classic arrows, a dithered
+        !! track and a raised thumb, or a rounded thumb alone, darker when `lit`.
+        type(paint_list_t), intent(inout) :: list
+        real, intent(in) :: x, y, w, h, viewport, total, offset
+        logical, intent(in) :: lit
+        real :: track, top, length, arrow_h
+        arrow_h = real(nint(scroll_arrow_size() * s))
+        track = h - 2.0 * arrow_h
+        call scroll_thumb(track / s, viewport, total, offset, top, length)
+        if (theme%kind == STYLE_CLASSIC) then
+            call raised(list, x, y, w, arrow_h)
+            call arrow(list, x, y, arrow_h, .true.)
+            call raised(list, x, y + h - arrow_h, w, arrow_h)
+            call arrow(list, x, y + h - arrow_h, arrow_h, .false.)
+            call rect(list, x, y + arrow_h, w, track, theme%hilight, stroke=theme%face, pattern=PATTERN_CHECKER)
+            call raised(list, x, y + arrow_h + real(nint(top * s)), w, real(nint(length * s)))
+        else
+            call rect(list, x + 2.0 * s, y + top * s + 2.0 * s, w - 4.0 * s, length * s - 4.0 * s, &
+                with_alpha(theme%on_surface_muted, merge(200, 140, lit)), radius=0.5 * (w - 4.0 * s))
+        end if
+    end subroutine scroll_bar
 
     subroutine thin_thumb(list, x, y, w, h, part, at)
         !! The thumb of a thin scroll bar over [y, y + h): `part` of the content
@@ -1759,13 +1767,13 @@ contains
     end subroutine paint_chip
 
     subroutine scroll_bars(list, frame, layer)
-        !! A thin thumb at the right of every scroll container of the layer that
-        !! holds more than it shows.
+        !! The bar of every scroll container of the layer that holds more than
+        !! it shows.
         type(paint_list_t), intent(inout) :: list
         type(ui_frame_t), intent(in) :: frame
         integer, intent(in) :: layer
         integer :: i
-        real :: x, y, w, h
+        real :: x, y, w, h, sw
         do i = 1, frame%box_count
             associate(b => frame%boxes(i))
                 if (b%kind /= KIND_SCROLL .or. box_layer(frame, i) /= layer) cycle
@@ -1774,8 +1782,8 @@ contains
                 y = px(b%bounds(2))
                 w = px(b%bounds(1) + b%bounds(3)) - x
                 h = px(b%bounds(2) + b%bounds(4)) - y
-                call thin_thumb(list, x + w - 6.0 * s, y, 4.0 * s, h, b%viewport / b%content, &
-                    b%offset / max(1.0, b%content - b%viewport))
+                sw = real(nint(theme%scrollbar_width * s))
+                call scroll_bar(list, x + w - sw, y, sw, h, b%viewport, b%content, b%offset, .false.)
             end associate
         end do
     end subroutine scroll_bars
