@@ -211,7 +211,7 @@ class Headless(unittest.TestCase):
         self.client(state)
         ui.testing.key(ui.KEY_ENTER)
         self.client(state)
-        self.assertEqual(state["created"], "topicx")
+        self.assertEqual(state["created"], "x", "typing replaces the name of the first time, which is selected")
 
     def test_available_shrinks_by_what_is_composed(self):
         with ui.frame():
