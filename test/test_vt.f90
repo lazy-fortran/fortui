@@ -92,6 +92,19 @@ program test_vt
     call check(row(0) == "c" .and. row(1) == "d" .and. row(-1) == "b" .and. vt%cr == 1, &
         "resize keeps the cursor line")
 
+    ! Size reports: none before the program asks, one at once when it does.
+    call vt_tell_size(vt)
+    vt%cell_px_w = 9
+    vt%cell_px_h = 20
+    call feed(E // "[?2048$p" // E // "[?2048h" // E // "[?2048$p")
+    call vt_resize(vt, 3, 7)
+    call vt_tell_size(vt)
+    call feed(E // "[?2048l")
+    call vt_tell_size(vt)
+    call vt_take_output(vt, out)
+    call check(out == E // "[?2048;2$y" // E // "[48;2;8;40;72t" // E // "[?2048;1$y" // &
+        E // "[48;3;7;60;63t", "size reports")
+
     ! Keys.
     call vt_key(vt, 5, 0, .false., .false., .false.)
     call vt_key(vt, 0, iachar("c"), .false., .false., .true.)

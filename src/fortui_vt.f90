@@ -10,7 +10,7 @@ module fortui_vt
     private
 
     public :: vt_t, vt_open, vt_resize, vt_feed, vt_line, vt_key, vt_paste, vt_mouse
-    public :: vt_take_output, vt_set_colors, char_width
+    public :: vt_take_output, vt_tell_size, vt_set_colors, char_width
 
     integer, parameter, public :: VT_EV_NONE = 0, VT_EV_OSC = 1, VT_EV_DCS = 2, VT_EV_APC = 3
     integer, parameter, public :: VT_BOLD = 1, VT_ITALIC = 2, VT_UNDERLINE = 4, VT_STRIKE = 8, &
@@ -44,6 +44,9 @@ module fortui_vt
         logical :: cursor_visible = .true., focus_events = .false.
         ! Synchronized output (mode 2026): the program is between two frames.
         logical :: sync = .false.
+        ! The program wants to hear of a new size in its input (mode 2048), as
+        ! one behind a network or a queue gets no signal.
+        logical :: size_reports = .false.
         integer :: mouse = 0 ! 0, 9, 1000, 1002, 1003
         logical :: mouse_sgr = .false.
         integer :: cursor_style = 0 ! DECSCUSR: 0/1/2 block, 3/4 underline, 5/6 bar
@@ -129,6 +132,7 @@ contains
         vt%mouse_sgr = .false.
         vt%line_drawing = .false.
         vt%sync = .false.
+        vt%size_reports = .false.
         vt%state = GROUND
         call sgr_reset(vt)
         vt%cp = 32
@@ -868,7 +872,7 @@ contains
                 end do
             end select
             if (f == "p" .and. vt%inter == "$") call reply(vt, achar(27) // "[?" // &
-                itoa(vt%params(1)) // ";0$y")
+                itoa(vt%params(1)) // ";" // itoa(mode_state(vt, vt%params(1))) // "$y")
             return
         end if
         if (vt%private == ">") then
@@ -1051,6 +1055,9 @@ contains
             vt%mouse = merge(mode, 0, on)
         case (1004); vt%focus_events = on
         case (2026); vt%sync = on
+        case (2048)
+            vt%size_reports = on
+            call vt_tell_size(vt)
         case (1006); vt%mouse_sgr = on
         case (2004); vt%paste_brackets = on
         case (47, 1047)
@@ -1065,6 +1072,15 @@ contains
             end if
         end select
     end subroutine private_mode
+
+    pure integer function mode_state(vt, mode)
+        !! What DECRQM answers: 1 set, 2 reset, 0 not told.
+        type(vt_t), intent(in) :: vt
+        integer, intent(in) :: mode
+        mode_state = 0
+        if (mode == 2026) mode_state = merge(1, 2, vt%sync)
+        if (mode == 2048) mode_state = merge(1, 2, vt%size_reports)
+    end function mode_state
 
     subroutine alternate(vt, on, cursor)
         type(vt_t), intent(inout) :: vt
@@ -1222,6 +1238,16 @@ contains
         vt%out(vt%nout + 1:vt%nout + len(s)) = s
         vt%nout = vt%nout + len(s)
     end subroutine reply
+
+    subroutine vt_tell_size(vt)
+        !! A report of the size if the program wants one: at once when it asks
+        !! and after each change of cells or pixels.
+        !! Source: rockorager's "Terminal In-Band Resize Notification".
+        type(vt_t), intent(inout) :: vt
+        if (.not. vt%size_reports) return
+        call reply(vt, achar(27) // "[48;" // itoa(vt%rows) // ";" // itoa(vt%cols) // ";" // &
+            itoa(vt%rows * vt%cell_px_h) // ";" // itoa(vt%cols * vt%cell_px_w) // "t")
+    end subroutine vt_tell_size
 
     subroutine vt_take_output(vt, s)
         !! What the terminal answers or encodes for the program, since the last

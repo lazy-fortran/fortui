@@ -16,7 +16,8 @@ module fortui_term
     use fortui_pty, only: pty_t, pty_available, pty_start, pty_end, pty_take, pty_write, pty_resize
     use fortui_sixel, only: sixel_decode
     use fortui_vt, only: vt_t, vt_open, vt_resize, vt_feed, vt_line, vt_key, vt_paste, &
-        vt_mouse, vt_take_output, vt_set_colors, VT_EV_NONE, VT_EV_OSC, VT_EV_DCS, VT_EV_APC
+        vt_mouse, vt_take_output, vt_tell_size, vt_set_colors, VT_EV_NONE, VT_EV_OSC, VT_EV_DCS, &
+        VT_EV_APC
     implicit none
     private
 
@@ -433,6 +434,8 @@ contains
             call snapshot(t)
         end if
         if (.not. t%attached) call pty_resize(t%program, size_of(t))
+        call vt_tell_size(t%vt)
+        call flush_output(t)
         t%dirty = .true.
     end subroutine term_resize
 
