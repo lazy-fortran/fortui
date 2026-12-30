@@ -3,7 +3,7 @@ module fortui_icon_theme
     !! the Icon Theme Specification says: the theme's index.theme lists its
     !! directories with their sizes, a theme inherits from others and from
     !! hicolor, and themes lie in ~/.icons, $XDG_DATA_HOME/icons,
-    !! $XDG_DATA_DIRS/icons and /usr/share/pixmaps (on macOS also in
+    !! $XDG_DATA_DIRS/icons, /opt/fortos/icons and /usr/share/pixmaps (on macOS also in
     !! ~/Library/Application Support/fortui/icons).
     !!
     !! PNG icons keep their colours and are drawn at a size the theme has,
@@ -387,6 +387,7 @@ contains
             if (c > 1) call put(file_join(rest(:c - 1), 'icons'))
             rest = rest(min(c + 1, len(rest) + 1):)
         end do
+        call put('/opt/fortos/icons')         ! the store of FortOS
         call put('/usr/share/pixmaps')
         bases = bases(1:n)
     contains

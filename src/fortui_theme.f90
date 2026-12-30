@@ -7,7 +7,7 @@ module fortui_theme
     !!
     !! - "classic": Windows 95 as the Chicago95 desktop theme draws it: grey
     !!   #C0C0C0 faces, two-pixel bevels, 11 px bitmap Helvetica (Chicago95 fonts),
-    !!   More Perfect DOS VGA for code.
+    !!   PxPlus IBM VGA 8x16 or More Perfect DOS VGA for code.
     !! - "fluent", "fluent-dark": Microsoft Fluent 2 (Fluent UI web themes):
     !!   Segoe UI or its open counterpart Selawik, Cascadia Mono, 32 px controls with
     !!   visible strokes, the default for desktop apps.
@@ -195,8 +195,8 @@ contains
             "Helvetica", "", ""], style="Bold", pixel=.true., grid=11.0, &
             package="chicago95 fonts (chicago95-fonts)")
         t%fonts(FACE_MONO) = ui_font_t(families=[character(64) :: &
-            "More Perfect DOS VGA", "Courier", "", ""], style="Regular", pixel=.true., &
-            grid=16.0, package="More Perfect DOS VGA (ttf-perfectdos)")
+            "More Perfect DOS VGA", "PxPlus IBM VGA 8x16", "", ""], style="Regular", pixel=.true., &
+            grid=16.0, package="PxPlus IBM VGA 8x16 (int10h.org/oldschool-pc-fonts)")
         t%control_height = 23.0
         t%control_padding = 10.0
         t%control_min_width = 75.0

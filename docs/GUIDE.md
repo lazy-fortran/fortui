@@ -172,7 +172,7 @@ CPU alike. Square edges sit on whole pixels and glyphs are drawn
 - `classic`: Windows 95 as the Chicago95 desktop theme draws it: #C0C0C0 faces,
   two-pixel bevels, default buttons with a black frame, dotted focus rectangles,
   sunken fields, 16 px scroll bars with arrows, 11 px bitmap Helvetica from the
-  Chicago95 fonts and More Perfect DOS VGA for code.
+  Chicago95 fonts and PxPlus IBM VGA 8x16 for code.
 - `macos` (the default on macOS): the system's own controls. Labels, buttons,
   check boxes, fields, lists, text views, titled groups, dialogs and
   notifications are AppKit views, which macOS 26 draws with Liquid Glass and
@@ -301,7 +301,7 @@ Theme fonts are used from the system at run time, never shipped or linked:
 
 | Theme | Fonts (Arch Linux package) | Licence |
 |---|---|---|
-| classic | Chicago95 fonts (`chicago95-fonts`), More Perfect DOS VGA (`ttf-perfectdos`) | GPL-3.0-or-later; free |
+| classic | Chicago95 fonts (`chicago95-fonts`); More Perfect DOS VGA (`ttf-perfectdos`) if installed, else PxPlus IBM VGA 8x16 ([int10h.org](https://int10h.org/oldschool-pc-fonts/)) | Cronyx (permissive); free; CC-BY-SA-4.0 |
 | fluent | Segoe UI if installed, else Selawik ([microsoft/Selawik](https://github.com/microsoft/Selawik)); Cascadia Mono (`ttf-cascadia-code`) | Microsoft; OFL-1.1; OFL-1.1 |
 | (all, desktop) | for characters a face lacks, where installed: DejaVu Sans Mono (`ttf-dejavu`), Noto Sans Symbols 2 and Noto Color Emoji (`noto-fonts`, `noto-fonts-emoji`) | Bitstream Vera; OFL-1.1; OFL-1.1 |
 
