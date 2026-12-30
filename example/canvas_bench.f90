@@ -81,7 +81,7 @@ program canvas_bench
     else
         call ui_init("gui", 1600, 1000, "FortUI canvas demo", stat=stat)
     end if
-    if (stat /= 0) error stop "GUI backend unavailable (build with make build-gui)"
+    if (stat /= 0) error stop "GUI backend unavailable"
     if (bench_frames > 0) then
         call ui_set_continuous(.true.)
         allocate(frame_ms(bench_frames))
