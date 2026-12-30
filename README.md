@@ -56,7 +56,7 @@ with ui.app("auto", 900, 600, "Demo"):
 ```
 
 ```sh
-make shared                     # build/capi/lib/libfortui.so
+sh bindings/build.sh               # build/capi/lib/libfortui.so
 FORTUI_LIB=build/capi/lib/libfortui.so PYTHONPATH=bindings/python \
     python3 bindings/python/demo.py
 ```

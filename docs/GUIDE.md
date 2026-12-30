@@ -79,7 +79,7 @@ TUI and headless:
 
 ```sh
 fpm build
-fpm test          # or: make test
+fpm test
 ```
 
 The desktop backend (`fortui_gui`) needs no build flag and links no library:
@@ -93,7 +93,7 @@ render it offscreen and check pixels.
 
 ```sh
 FORTUI_THEME=classic fpm run --example theme_gallery
-make install      # library and modules under PREFIX
+fpm install       # library and modules under ~/.local
 ```
 
 The print tests compare with libcups and talk to a virtual printer
@@ -138,8 +138,8 @@ exports only these functions. `bindings/python/fortui` uses it through the
 standard library's `ctypes` alone.
 
 ```sh
-make shared         # build/capi/lib/libfortui.so
-make test-bindings  # the C interface and the Python package, headless
+sh bindings/build.sh  # build/capi/lib/libfortui.so
+sh bindings/test.sh   # the C interface and the Python package, headless
 cc -Iinclude bindings/c/demo.c -Lbuild/capi/lib -lfortui -o demo && ./demo tui
 FORTUI_LIB=build/capi/lib/libfortui.so PYTHONPATH=bindings/python \
     python3 bindings/python/demo.py tui

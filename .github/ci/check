@@ -17,7 +17,7 @@ export LD_LIBRARY_PATH="$root/env/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export FORTUI_IPPEVEPRINTER="$root/env/bin/ippeveprinter"
 export FORTUI_PRINT_REFERENCE=require
 # The C interface and the Python package against the headless backend.
-make test-bindings
+sh bindings/test.sh
 # The cases the landing affects (its first parent is the main it lands on);
 # all of them for a first commit or a fo without --since.
 since=

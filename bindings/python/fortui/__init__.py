@@ -115,7 +115,7 @@ def _load():
         here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libfortui.so")
         path = here if os.path.exists(here) else ctypes.util.find_library("fortui")
     if not path:
-        raise ImportError("libfortui.so not found: set FORTUI_LIB or run 'make shared'")
+        raise ImportError("libfortui.so not found: set FORTUI_LIB or run bindings/build.sh")
     lib = ctypes.CDLL(path)
     for name, (restype, argtypes) in _SIGNATURES.items():
         fn = getattr(lib, "fortui_" + name)
