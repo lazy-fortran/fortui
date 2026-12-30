@@ -61,6 +61,8 @@ module fortui_context
         ! composed in another container than the request.
         character(len=96) :: focus_name = ""
         character(len=96) :: reveal_name = ""
+        ! The focus of the last presented frame: a new one is scrolled into view.
+        character(len=96) :: focus_shown = ""
         integer :: frame_count = 0
         class(ui_backend_t), allocatable :: backend
         ! The host's network transport (fortui_net); none: requests are unsupported.
@@ -104,7 +106,7 @@ module fortui_context
         logical :: inject_secondary = .false.
         integer :: inject_drop = 0
         character(len=:), allocatable :: inject_load
-        integer :: inject_keys(32) = 0
+        integer :: inject_keys(32) = 0, inject_key_mods(32) = 0
         character(len=256) :: inject_text = ""
         integer :: inject_text_len = 0
         integer :: inject_press_count = 0

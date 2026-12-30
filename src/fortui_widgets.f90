@@ -681,7 +681,9 @@ contains
         end if
         associate(inp => ctx%input)
             if (.not. node%disabled .and. node%active .and. inp%pointer_down) then
-                fraction = (inp%pointer_x - node%x) / max(node%width, 1.0)
+                ! The thumb's centre travels between half its width from both ends.
+                fraction = (inp%pointer_x - node%x - 0.5 * theme%slider_thumb) / &
+                    max(node%width - theme%slider_thumb, 1.0)
                 fraction = max(0.0, min(1.0, fraction))
                 value = lo + fraction * (hi - lo)
                 if (step > 0.0) value = lo + real(nint((value - lo) / step)) * step
@@ -760,16 +762,22 @@ contains
             if (present(width) .or. overflow) node%width_mode = WIDTH_FIXED
             node%height = ui_tab_height()
             node%focusable = .true.
-            node%hovered = input_hovered(ctx%input, node%x, node%y, node%width, node%height)
+            node%hovered = pointed_at(ctx, node)
             node%focused = input_focused(ctx%input, trim(node%id))
             node%active = input_active(ctx%input, trim(node%id))
             if (input_activated(ctx%input, trim(node%id))) selected = k
             if (node%focused) then
                 do j = 1, ctx%input%key_count
                     select case (ctx%input%keys(j))
-                    case (KEY_ARROW_LEFT); selected = max(1, selected - 1)
-                    case (KEY_ARROW_RIGHT); selected = min(n, selected + 1)
+                    case (KEY_ARROW_LEFT); selected = max(1, k - 1)
+                    case (KEY_ARROW_RIGHT); selected = min(n, k + 1)
+                    case (KEY_HOME); selected = 1
+                    case (KEY_END); selected = n
+                    case default; cycle
                     end select
+                    ! The focus goes with the selection, as in every tab bar.
+                    ctx%focus_request = scoped_id(id, selected)
+                    ctx%focus_name = ""
                 end do
             end if
             call layout_node_view(node%clip, node%layer)
@@ -2018,11 +2026,26 @@ contains
         type(ui_node_t), intent(inout) :: node
 
         call layout_place(node%height, node%x, node%y, node%width)
-        node%hovered = input_hovered(ctx%input, node%x, node%y, node%width, node%height)
+        node%hovered = pointed_at(ctx, node)
         if (len_trim(node%id) == 0 .or. node%disabled) return
         node%focused = input_focused(ctx%input, trim(node%id))
         node%active = input_active(ctx%input, trim(node%id))
     end subroutine decorate_from_input
+
+    logical function pointed_at(ctx, node)
+        !! The pointer is over the part of the node that shows, with nothing
+        !! floating above it.
+        type(fortui_context_t), intent(in) :: ctx
+        type(ui_node_t), intent(in) :: node
+        real :: clip(4)
+        integer :: layer
+        pointed_at = input_hovered(ctx%input, node%x, node%y, node%width, node%height)
+        if (.not. pointed_at) return
+        call layout_node_view(clip, layer)
+        pointed_at = layer >= ctx%input%hover_layer
+        if (clip(3) >= 0.0 .and. pointed_at) &
+            pointed_at = input_hovered(ctx%input, clip(1), clip(2), clip(3), clip(4))
+    end function pointed_at
 
     subroutine place_and_emit(ctx, node)
         type(fortui_context_t), intent(inout) :: ctx

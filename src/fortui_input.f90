@@ -1,6 +1,7 @@
 module fortui_input
     !! Backend-neutral input snapshot and routing against the previous semantic frame.
     use fortui_frame, only: ui_frame_t, UI_MENU_ITEM, UI_SEPARATOR
+    use fortui_layout, only: KIND_POPUP, KIND_TOASTS, LAYER_PAGE, LAYER_FLOAT, LAYER_MODAL
     use fortui_text, only: utf8_decode
     implicit none
     private
@@ -168,6 +169,7 @@ module fortui_input
         integer :: keys(MAX_FRAME_KEYS) = KEY_NONE
         ! Typed-text length when each key arrived, preserving key/text ordering.
         integer :: key_text_pos(MAX_FRAME_KEYS) = 0
+        integer :: key_mods(MAX_FRAME_KEYS) = 0
         character(len=MAX_FRAME_TEXT) :: text = ""
         integer :: text_len = 0
         ! Text typed after a key that pressed a chord, for the next frame: that
@@ -186,6 +188,10 @@ module fortui_input
         real :: last_click_x = 0.0
         real :: last_click_y = 0.0
         character(len=96) :: focus_id = ""
+        ! What had the focus when a dialog opened, which gets it back.
+        character(len=96) :: focus_behind = ""
+        ! The layer under the pointer: nothing below it is hovered.
+        integer :: hover_layer = LAYER_PAGE
         character(len=96) :: active_id = ""
         character(len=96) :: activated_id = ""
         character(len=96) :: scroll_id = ""
@@ -527,7 +533,7 @@ contains
         if (key < KEY_NONE .or. key > KEY_LAST) return
         if (key == KEY_NONE .and. code <= 32) return
         if (present(widgets)) then
-            if (widgets) call input_widget_key(input, key)
+            if (widgets) call input_widget_key(input, key, mods)
         end if
         p%key = key
         if (key == KEY_NONE) p%code = code
@@ -542,16 +548,19 @@ contains
         call add_press(input, p)
     end subroutine input_key_press
 
-    subroutine input_widget_key(input, key)
+    subroutine input_widget_key(input, key, mods)
         !! A named key (KEY_*) for the widgets of this frame only, for a host
         !! whose press is already with the shortcuts (input_claims).
         type(input_state_t), intent(inout) :: input
         integer, intent(in) :: key
+        integer, intent(in), optional :: mods
 
         if (key <= KEY_NONE .or. key > KEY_LAST) return
         if (input%key_count >= MAX_FRAME_KEYS) return
         input%key_count = input%key_count + 1
         input%keys(input%key_count) = key
+        input%key_mods(input%key_count) = 0
+        if (present(mods)) input%key_mods(input%key_count) = mods
         input%key_text_pos(input%key_count) = input%text_len
     end subroutine input_widget_key
 
@@ -1010,7 +1019,7 @@ contains
         type(input_state_t), intent(inout) :: input
         type(ui_frame_t), intent(in) :: previous
 
-        integer :: hit, i, focused_index, first_focus, next_focus
+        integer :: hit, i, k
 
         ! Pointer capture ends when its node disappears or the button is up.
         if (len_trim(input%active_id) > 0) then
@@ -1019,33 +1028,18 @@ contains
         if (.not. input%pointer_down .and. &
             .not. input%pointer_released) input%active_id = ""
 
-        i = 0
-        if (len_trim(input%focus_id) > 0) i = previous%find(trim(input%focus_id))
-        if (i > 0) then
-            if (previous%nodes(i)%keyboard) i = -1
-        end if
-        if (input_key_arrived(input, KEY_TAB) .and. i >= 0) then
-            first_focus = 0
-            focused_index = 0
-            do i = 1, previous%count
-                if (.not. previous%nodes(i)%focusable .or. previous%nodes(i)%disabled) cycle
-                if (first_focus == 0) first_focus = i
-                if (trim(previous%nodes(i)%id) == trim(input%focus_id)) focused_index = i
-            end do
-
-            next_focus = 0
-            if (focused_index > 0) then
-                do i = focused_index + 1, previous%count
-                    if (previous%nodes(i)%focusable .and. &
-                        .not. previous%nodes(i)%disabled) then
-                        next_focus = i
-                        exit
-                    end if
-                end do
+        input%hover_layer = layer_under(previous, input%pointer_x, input%pointer_y)
+        call focus_for_dialog(input, previous)
+        do k = 1, input%key_count
+            if (input%keys(k) /= KEY_TAB) cycle
+            i = 0
+            if (len_trim(input%focus_id) > 0) i = previous%find(trim(input%focus_id))
+            if (i > 0) then
+                if (previous%nodes(i)%keyboard) exit
             end if
-            if (next_focus == 0) next_focus = first_focus
-            if (next_focus > 0) input%focus_id = previous%nodes(next_focus)%id
-        end if
+            i = neighbour(previous, i, merge(-1, 1, iand(input%key_mods(k), MOD_SHIFT) /= 0))
+            if (i > 0) input%focus_id = previous%nodes(i)%id
+        end do
 
         if (input%pointer_pressed) then
             hit = hit_test(previous, input%pointer_x, input%pointer_y, .true.)
@@ -1078,6 +1072,67 @@ contains
             if (hit > 0) input%scroll_id = previous%nodes(hit)%id
         end if
     end subroutine input_route
+
+    pure integer function top_layer(frame) result(top)
+        !! LAYER_MODAL while a dialog is open, which has the keyboard alone.
+        type(ui_frame_t), intent(in) :: frame
+        integer :: i
+        top = LAYER_PAGE
+        do i = 1, frame%count
+            if (frame%nodes(i)%layer >= LAYER_MODAL) top = LAYER_MODAL
+        end do
+    end function top_layer
+
+    pure integer function layer_under(frame, x, y) result(layer)
+        type(ui_frame_t), intent(in) :: frame
+        real, intent(in) :: x, y
+        integer :: i
+        layer = top_layer(frame)
+        if (layer >= LAYER_MODAL) return
+        do i = 1, frame%box_count
+            if (frame%boxes(i)%kind /= KIND_POPUP .and. frame%boxes(i)%kind /= KIND_TOASTS) cycle
+            associate (b => frame%boxes(i)%bounds)
+                if (x >= b(1) .and. x < b(1) + b(3) .and. y >= b(2) .and. y < b(2) + b(4)) layer = LAYER_FLOAT
+            end associate
+        end do
+    end function layer_under
+
+    subroutine focus_for_dialog(input, frame)
+        !! Keys do not reach what lies behind an open dialog. The control there
+        !! that had the focus gets it back when the dialog closes.
+        type(input_state_t), intent(inout) :: input
+        type(ui_frame_t), intent(in) :: frame
+        integer :: i
+        i = 0
+        if (len_trim(input%focus_id) > 0) i = frame%find(trim(input%focus_id))
+        if (top_layer(frame) >= LAYER_MODAL) then
+            if (i == 0) return
+            if (frame%nodes(i)%layer >= LAYER_MODAL) return
+            input%focus_behind = input%focus_id
+            input%focus_id = ""
+        else if (len_trim(input%focus_behind) > 0) then
+            if (i == 0) input%focus_id = input%focus_behind
+            input%focus_behind = ""
+        end if
+    end subroutine focus_for_dialog
+
+    pure integer function neighbour(frame, from, step) result(next)
+        !! The control the keyboard reaches after (`step` 1) or before (-1) node
+        !! `from`, around the ends; 0: there is none.
+        type(ui_frame_t), intent(in) :: frame
+        integer, intent(in) :: from, step
+        integer :: k, lowest
+        lowest = top_layer(frame)
+        next = from
+        if (from == 0 .and. step < 0) next = 1
+        do k = 1, frame%count
+            next = modulo(next - 1 + step, frame%count) + 1
+            associate (n => frame%nodes(next))
+                if (n%focusable .and. .not. n%disabled .and. n%layer >= lowest) return
+            end associate
+        end do
+        next = 0
+    end function neighbour
 
     subroutine register_click(input)
         !! A click is press+release on one node without exceeding the drag threshold.

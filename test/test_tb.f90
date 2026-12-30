@@ -331,6 +331,8 @@ contains
         call tb_decode(E // "[1;2C", .false., ev, used)
         call check(used == 6 .and. ev%key == TB_KEY_ARROW_RIGHT .and. ev%mod == TB_MOD_SHIFT, &
             "Shift+Right")
+        call tb_decode(E // "[Z", .false., ev, used)
+        call check(used == 3 .and. ev%key == TB_KEY_TAB .and. ev%mod == TB_MOD_SHIFT, "Shift+Tab")
         call tb_decode(E // "[1;5F", .false., ev, used)
         call check(ev%key == TB_KEY_END .and. ev%mod == TB_MOD_CTRL, "Ctrl+End")
         call tb_decode(E // "[1;6D", .false., ev, used)

@@ -122,15 +122,18 @@ contains
         end if
     end function ui_menu_spec
 
-    subroutine ui_inject_key(key)
-        !! Named key (KEY_*) for the next frame.
+    subroutine ui_inject_key(key, mods)
+        !! Named key (KEY_*) for the next frame, with MOD_* modifiers.
         integer, intent(in) :: key
+        integer, intent(in), optional :: mods
         type(fortui_context_t), pointer :: ctx
         ctx => get_default_context()
         if (.not. associated(ctx)) return
         if (ctx%inject_key_count >= size(ctx%inject_keys)) return
         ctx%inject_key_count = ctx%inject_key_count + 1
         ctx%inject_keys(ctx%inject_key_count) = key
+        ctx%inject_key_mods(ctx%inject_key_count) = 0
+        if (present(mods)) ctx%inject_key_mods(ctx%inject_key_count) = mods
     end subroutine ui_inject_key
 
     subroutine ui_inject_press(key, code, mods, repeat, mac, focus)
