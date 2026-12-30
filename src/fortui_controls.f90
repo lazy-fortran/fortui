@@ -160,7 +160,7 @@ contains
             end if
         end if
         node%height = real(nint(0.875 * ui_control_height()))
-        node%width = text_width(label, node%text_size, style_weight(6)) + node%height
+        node%width = text_width(label, node%text_size) + node%height
         if (allocated(node%icon)) node%width = node%width + icon_size(node%text_size) + ICON_GAP
         call set_enabled(node, enabled)
         call decorate_from_input(ctx, node)

@@ -277,11 +277,9 @@ contains
                             call rect(list, px(b(1)) + 2 * s, px(b(2)) + 4 * s, px(b(3)), &
                                 px(b(4)) + 8 * s, with_alpha(0_int32, 40), radius=8 * s)
                         else if (theme%kind /= STYLE_CLASSIC) then
-                            ! a soft shadow under the frame drawn 4 px around the items
-                            call rect(list, px(b(1)) - 5 * s, px(b(2)) - 2 * s, px(b(3)) + 10 * s, &
-                                px(b(4)) + 10 * s, with_alpha(0_int32, 14), radius=10 * s)
-                            call rect(list, px(b(1)) - 4 * s, px(b(2)) - 3 * s, px(b(3)) + 8 * s, &
-                                px(b(4)) + 9 * s, with_alpha(0_int32, 22), radius=9 * s)
+                            ! under the frame drawn 4 px around the items
+                            call soft_shadow(list, px(b(1)) - 4 * s, px(b(2)) - 4 * s, &
+                                px(b(3)) + 8 * s, px(b(4)) + 8 * s, 4)
                         end if
                         if (kind == KIND_POPUP .and. theme%kind == STYLE_CLASSIC) then
                             call raised(list, px(b(1)) - 3 * u, px(b(2)) - 3 * u, px(b(3)) + 6 * u, &
@@ -297,9 +295,10 @@ contains
                         end if
                     end if
                     if (layer == 2 .and. kind == KIND_DIALOG .and. theme%kind /= STYLE_NATIVE) then
-                        call rect(list, 0.0, 0.0, width, height, with_alpha(theme%dark_shadow, 56))
-                        call rect(list, px(b(1)) + 4 * s, px(b(2)) + 6 * s, px(b(3)), px(b(4)), &
-                            with_alpha(theme%dark_shadow, 56), radius=8 * s)
+                        call rect(list, 0.0, 0.0, width, height, with_alpha(0_int32, &
+                            merge(56, 102, theme%kind == STYLE_CLASSIC)))
+                        if (theme%kind /= STYLE_CLASSIC) &
+                            call soft_shadow(list, px(b(1)), px(b(2)), px(b(3)), px(b(4)), 10)
                         if (theme%kind == STYLE_CLASSIC) then
                             call raised(list, px(b(1)), px(b(2)), px(b(3)), px(b(4)))
                         else
@@ -326,9 +325,25 @@ contains
                     end if
                 end associate
             end do
-            if (layer == 0) call scroll_bars(list, frame)
+            call scroll_bars(list, frame, layer)
         end do
     end subroutine paint_frame
+
+    subroutine soft_shadow(list, x, y, w, h, steps)
+        !! What floats casts a shadow that fades out in `steps` steps of a
+        !! logical unit and lies a little lower than the surface (x, y, w, h).
+        type(paint_list_t), intent(inout) :: list
+        real, intent(in) :: x, y, w, h
+        integer, intent(in) :: steps
+        integer :: k
+        real :: d, low
+        low = real(steps) * s
+        do k = steps, 1, -1
+            d = real(k) * s
+            call rect(list, x - d, y - d + 0.5 * low, w + 2 * d, h + 2 * d, with_alpha(0_int32, 9), &
+                radius=8 * s + d)
+        end do
+    end subroutine soft_shadow
 
     logical function native_node(kind, layer)
         !! The host realizes this kind as a control of the system (theme macos).
@@ -511,8 +526,9 @@ contains
         if (node%kind == UI_LINK) then
             call rect(list, x, y + real(floor(0.5 * (h - lh))) + lh - u, real(nint( &
                 text_width(str, node%text_size, weight) * s)), u, c)
-            if (node%focused) call focus_rect(list, x - u, y, &
-                real(nint(text_width(str, node%text_size, weight) * s)) + 2.0 * u, h)
+            lh = merge(u, 4.0 * s, theme%kind == STYLE_CLASSIC)
+            if (node%focused) call focus_rect(list, x - lh, y - 0.5 * lh, &
+                real(nint(text_width(str, node%text_size, weight) * s)) + 2.0 * lh, h + lh)
         end if
     end subroutine paint_text_node
 
@@ -849,7 +865,7 @@ contains
         case (UI_EMPHASIS_QUIET)
             fill = 0
             if (node%hovered) fill = theme%hilight
-            if (node%active .and. node%hovered) fill = theme%light
+            if (node%active .and. node%hovered) fill = theme%chosen
             stroke = 0
             ink = theme%on_surface
         case default
@@ -863,13 +879,13 @@ contains
             ink = theme%on_surface
         end select
         if (node%toggle .and. node%checked .and. node%emphasis /= UI_EMPHASIS_PRIMARY) then
-            ! Selected toggle: the pressed fill and an accessible stroke.
-            fill = theme%light
+            ! Selected toggle: a fill of its own and an accessible stroke.
+            fill = theme%chosen
             stroke = theme%shadow
         end if
         if (node%disabled) then
             fill = merge(0, theme%surface_high, node%emphasis == UI_EMPHASIS_QUIET)
-            stroke = merge(0, theme%light, node%emphasis == UI_EMPHASIS_QUIET)
+            stroke = merge(0, theme%disabled_edge, node%emphasis == UI_EMPHASIS_QUIET)
             ink = theme%disabled
         end if
         if (fill /= 0 .or. stroke /= 0) call rect(list, x, y, w, h, fill, radius=r, &
@@ -929,7 +945,7 @@ contains
         cx = x + r + slider_fraction(node) * (w - 2.0 * r)
         active = merge(theme%disabled, merge(theme%dark_shadow, theme%primary, node%hovered), &
             node%disabled)
-        call rect(list, x + r, cy - 0.5 * t, w - 2.0 * r, t, merge(theme%light, theme%outline, &
+        call rect(list, x + r, cy - 0.5 * t, w - 2.0 * r, t, merge(theme%disabled_edge, theme%outline, &
             node%disabled), radius=0.5 * t)
         call rect(list, x + r, cy - 0.5 * t, cx - x - r, t, active, radius=0.5 * t)
         call rect(list, cx - r, cy - r, 2.0 * r, 2.0 * r, theme%surface, radius=r, &
@@ -987,7 +1003,7 @@ contains
             ! Fluent: 1 px stroke, a darker bottom stroke that turns into a 2 px
             ! brand underline with the focus.
             call rect(list, x, y, w, h, merge(theme%surface_high, theme%field, node%disabled), &
-                radius=4.0 * s, border=1.0 * s, stroke=merge(theme%light, &
+                radius=4.0 * s, border=1.0 * s, stroke=merge(theme%disabled_edge, &
                 merge(theme%shadow, theme%outline_variant, node%hovered), node%disabled))
             if (.not. node%disabled) then
                 call clip(list, x, y + h - 4.0 * s, w, 4.0 * s)
@@ -1370,7 +1386,7 @@ contains
         call node_box(node, x, y, w, h)
         weight = style_weight(ROLE_LABEL)
         ! Grid cells read as text, not as labels of buttons.
-        if (node%look == 'fui-grid-cell') weight = style_weight(1)
+        if (node%look == 'fui-grid-cell' .or. node%kind == UI_SELECT) weight = style_weight(1)
         ink = button_ink(plain)
         pad = real(nint(ui_pad() * s))
         is = 0.0
@@ -1624,9 +1640,13 @@ contains
         real :: x, y, w, h, is, gap, tw, sx
         integer :: weight
         integer(int32) :: fill, stroke, ink
+        if (node%toggle .and. theme%kind == STYLE_CLASSIC) then
+            ! Windows 95 knows no chips: a button that stays pressed.
+            call symbol_button(list, node)
+            return
+        end if
         call node_box(node, x, y, w, h)
         weight = style_weight(node%style)
-        if (node%toggle) weight = style_weight(ROLE_LABEL)
         ink = tone_colour(node%tone)
         if (node%fill /= 0) then
             ! A person: white initials on their colour, in a circle.
@@ -1659,22 +1679,20 @@ contains
         sx = x + real(floor(0.5 * (w - is - gap - tw)))
         if (is > 0.0) call icon_at(list, node%icon, sx, y + real(floor(0.5 * (h - is))), is, ink)
         call label(list, trim(node%text), sx + is + gap, y, h, node%text_size, weight, ink)
-        if (node%focused .and. .not. node%disabled) then
-            if (theme%kind == STYLE_CLASSIC) call focus_rect(list, x, y, w, h)
-            if (theme%kind /= STYLE_CLASSIC) call fluent_focus(list, x, y, w, h, 0.5 * h)
-        end if
+        if (node%focused .and. .not. node%disabled) call fluent_focus(list, x, y, w, h, 0.5 * h)
     end subroutine paint_chip
 
-    subroutine scroll_bars(list, frame)
-        !! A thin thumb at the right of every scroll container that holds more
-        !! than it shows.
+    subroutine scroll_bars(list, frame, layer)
+        !! A thin thumb at the right of every scroll container of the layer that
+        !! holds more than it shows.
         type(paint_list_t), intent(inout) :: list
         type(ui_frame_t), intent(in) :: frame
+        integer, intent(in) :: layer
         integer :: i
         real :: x, y, w, h
         do i = 1, frame%box_count
             associate(b => frame%boxes(i))
-                if (b%kind /= KIND_SCROLL) cycle
+                if (b%kind /= KIND_SCROLL .or. box_layer(frame, i) /= layer) cycle
                 if (b%content <= b%viewport + 0.5 .or. b%viewport <= 0.0) cycle
                 x = px(b%bounds(1))
                 y = px(b%bounds(2))
@@ -1685,5 +1703,19 @@ contains
             end associate
         end do
     end subroutine scroll_bars
+
+    pure integer function box_layer(frame, box) result(layer)
+        !! What a container floats in: 0 the page, 1 a popup, 2 a dialog.
+        type(ui_frame_t), intent(in) :: frame
+        integer, intent(in) :: box
+        integer :: i
+        layer = 0
+        i = box
+        do while (i > 0 .and. layer == 0)
+            if (frame%boxes(i)%kind == KIND_DIALOG) layer = 2
+            if (frame%boxes(i)%kind == KIND_POPUP .or. frame%boxes(i)%kind == KIND_TOASTS) layer = 1
+            i = frame%boxes(i)%parent
+        end do
+    end function box_layer
 
 end module fortui_paint
