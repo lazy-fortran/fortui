@@ -178,6 +178,8 @@ module fortui_input
         integer :: later_len = 0
         logical :: resized = .false.
         double precision :: time = 0.0d0
+        ! When the frame's clicks happened at the earliest: before `time` if the program was busy.
+        double precision :: click_time = 0.0d0
         real :: press_x = 0.0
         real :: press_y = 0.0
         logical :: drag_exceeded = .false.
@@ -308,6 +310,7 @@ contains
         type(input_state_t), intent(inout) :: input
         double precision, intent(in) :: seconds
         input%time = seconds
+        input%click_time = seconds
     end subroutine input_set_time
 
     real function input_wheel_for(input, id)
@@ -1140,7 +1143,7 @@ contains
 
         input%click_id = input%activated_id
         if (trim(input%last_click_id) == trim(input%click_id) .and. &
-            input%time - input%last_click_time <= DOUBLE_CLICK_SECONDS .and. &
+            input%click_time - input%last_click_time <= DOUBLE_CLICK_SECONDS .and. &
             abs(input%press_x - input%last_click_x) <= DOUBLE_CLICK_DISTANCE .and. &
             abs(input%press_y - input%last_click_y) <= DOUBLE_CLICK_DISTANCE) then
             input%double_click_id = input%click_id
@@ -1148,7 +1151,7 @@ contains
             input%last_click_time = -1.0d9
         else
             input%last_click_id = input%click_id
-            input%last_click_time = input%time
+            input%last_click_time = input%click_time
             input%last_click_x = input%press_x
             input%last_click_y = input%press_y
         end if
