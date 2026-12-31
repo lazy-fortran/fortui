@@ -2942,7 +2942,8 @@ contains
         type(canvas_layer_t), intent(in) :: l
         real, intent(in) :: ox, oy, z
         real :: x0, y0, cw, ch, px, c(4), t, height
-        integer :: r, col, k, first, cp, slot, size26, top, x, thick, base, cells
+        integer :: r, col, k, first, cp, slot, size26, top, x, thick, base, cells, style
+        integer :: opened(0:3), opened_in ! the fonts of the styles, looked for once
         logical :: bold, italic
         if (l%cols <= 0 .or. l%rows <= 0 .or. .not. allocated(l%cp)) return
         x0 = ox + l%rect(1) * z
@@ -2966,6 +2967,8 @@ contains
             end do
         end do
         if (l%extend_edges) call edges()
+        opened = -1
+        opened_in = slot_epoch
         do r = 0, l%rows - 1
             do col = 0, l%cols - 1
                 k = r * l%cols + col + 1
@@ -2980,7 +2983,14 @@ contains
                 end if
                 bold = iand(l%attr(k), CELL_BOLD) /= 0
                 italic = iand(l%attr(k), CELL_ITALIC) /= 0
-                slot = cell_slot(size26, bold, italic)
+                style = merge(1, 0, bold) + merge(2, 0, italic)
+                if (opened(style) < 0) then
+                    slot = cell_slot(size26, bold, italic)
+                    if (slot_epoch /= opened_in) opened = -1 ! this one took the places of the others
+                    opened_in = slot_epoch
+                    opened(style) = slot
+                end if
+                slot = opened(style)
                 if (slot == 0) cycle
                 cells = 1
                 if (iand(l%attr(k), CELL_WIDE) /= 0) then
