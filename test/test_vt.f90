@@ -7,7 +7,7 @@ program test_vt
     implicit none
 
     type(vt_t) :: vt
-    integer :: failures = 0
+    integer :: failures = 0, k
     character(len=*), parameter :: E = achar(27)
     character(len=:), allocatable :: out
 
@@ -83,6 +83,18 @@ program test_vt
     call feed(E // "[3;4H" // E // "[6n" // E // "[c")
     call vt_take_output(vt, out)
     call check(out == E // "[3;4R" // E // "[?62;4;22c", "cursor report and attributes")
+
+    ! Lines that were never on the screen may hold anything.
+    call vt_open(vt, 5, 10, scrollback=20)
+    vt%cp(:, 5:) = 88
+    call feed(repeat(achar(10), 30))
+    call check(vt%sb_count == 20 .and. all([(row(k) == "", k=-20, 4)]), "blank lines come in below")
+    vt%cp = 88
+    call feed(E // "c")
+    call check(all([(row(k) == "", k=0, 4)]), "a reset clears the screen")
+    call feed(repeat("x" // achar(10), 12))
+    call vt_resize(vt, 9, 10)
+    call check(vt%cr == 4 .and. all([(row(k) == "", k=5, 8)]), "a taller screen has blank lines below")
 
     ! Resize: a shorter screen moves lines above the cursor into the scrollback.
     call vt_open(vt, 5, 10, scrollback=20)
