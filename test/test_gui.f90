@@ -9,11 +9,13 @@ program test_gui
     !! - a canvas image shows in the first frame it is composed in.
     !! - a cell grid's last column reaches the canvas's right edge, while the
     !!   strip below its last row keeps the canvas fill;
+    !! - Chinese characters show in a cell grid, each over its two cells;
     !! - an application's window background replaces the theme's window face.
     use iso_c_binding
     use iso_fortran_env, only: int8, int32, int64
     use fortui
     use fortui_gui, only: gui_backend_t, gui_read_pixels, gui_inject, gui_is_available, gui_frame_cursor
+    use fortui_frame, only: CELL_WIDE, CELL_CONT
     use fortui_context, only: fortui_context_t, get_default_context
     use fortwin, only: win_event_t, WIN_EV_MOTION, WIN_EV_BUTTON_DOWN, WIN_EV_BUTTON_UP
     implicit none
@@ -29,6 +31,7 @@ program test_gui
     call test_image_first_frame()
     call test_mesh_depth()
     call test_cell_grid_edges()
+    call test_chinese_cells()
     call test_window_background()
     call test_file_dialog_pixels()
     call test_startup_frame()
@@ -504,6 +507,42 @@ contains
             "the corner below the last row keeps the canvas fill")
         call ui_shutdown()
     end subroutine test_cell_grid_edges
+
+    subroutine test_chinese_cells()
+        !! Two wide characters no monospace face has, each two cells of 20 by 40:
+        !! ink in all four cells, and not the same box for a missing glyph twice.
+        type(gui_backend_t) :: b
+        integer(int8), allocatable :: px(:, :, :)
+        integer :: w, h, stat, k
+        integer(int32) :: cp(4), fg(4), bg(4), attr(4)
+        logical :: ink(80, 40)
+        type(canvas_view_t) :: view
+        if (ui_font_used("Noto Sans CJK SC", .false., .false.) /= "Noto Sans CJK SC") then
+            print '(a)', " skipped: Chinese cells (Noto Sans CJK SC is not installed)"
+            return
+        end if
+        b%offscreen = .true.
+        call ui_init(b, 200, 200, "test", stat=stat, theme_name="fluent-light")
+        if (stat /= 0) return
+        call ui_set_theme("fluent-light")
+        cp = [int(z'4E2D'), 32, int(z'6587'), 32]
+        fg = ui_rgba(255, 255, 255)
+        bg = ui_rgba(0, 0, 0)
+        attr = [CELL_WIDE, CELL_CONT, CELL_WIDE, CELL_CONT]
+        call ui_frame_begin()
+        call canvas_begin("c", view, width=160.0, height=160.0, fill=ui_rgba(0, 0, 0))
+        call canvas_cells("cells", 1, 4, 1, cp, fg, bg, attr, 0.0, 0.0, 80.0, 40.0, 30.0)
+        call canvas_end(view)
+        call ui_present()
+        call read_frame(px, w, h)
+        call ui_shutdown()
+        if (w /= 200) return
+        ink = iand(int(px(1, 17:96, 17:56)), 255) > 128
+        do k = 0, 3
+            call check(count(ink(20 * k + 1:20 * k + 20, :)) > 20, "ink in cell " // ui_str(k + 1))
+        end do
+        call check(any(ink(1:40, :) .neqv. ink(41:80, :)), "two characters differ")
+    end subroutine test_chinese_cells
 
     subroutine read_frame(px, w, h)
         integer(int8), allocatable, intent(out) :: px(:, :, :)
