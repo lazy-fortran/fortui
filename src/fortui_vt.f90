@@ -135,10 +135,7 @@ contains
         vt%size_reports = .false.
         vt%state = GROUND
         call sgr_reset(vt)
-        vt%cp = 32
-        vt%fg = vt%default_fg
-        vt%bg = 0
-        vt%attr = 0
+        call clear_lines(vt%cp, vt%fg, vt%bg, vt%attr, vt%default_fg, vt%rows)
         vt%acp = 32
         vt%afg = vt%default_fg
         vt%abg = 0
@@ -183,6 +180,18 @@ contains
         call resolve_pen(vt)
     end subroutine vt_set_colors
 
+    subroutine clear_lines(cp, fg, bg, attr, default_fg, to)
+        !! Of the ring only lines that were on the screen are ever read. The
+        !! others stay untouched, as the system gives no memory for them then.
+        integer(int32), intent(inout) :: cp(:, :), fg(:, :), bg(:, :), attr(:, :)
+        integer(int32), intent(in) :: default_fg
+        integer, intent(in) :: to
+        cp(:, :to) = 32
+        fg(:, :to) = default_fg
+        bg(:, :to) = 0
+        attr(:, :to) = 0
+    end subroutine clear_lines
+
     subroutine vt_resize(vt, rows, cols)
         !! New size: lines keep their text (cut or padded on the right). A
         !! shorter screen drops blank lines below the cursor first and then
@@ -203,10 +212,7 @@ contains
         nl = nr + vt%sb_max
         first = max(-vt%sb_count, s0 - vt%sb_max)
         allocate(ncp(nc, 0:nl - 1), nfg(nc, 0:nl - 1), nbg(nc, 0:nl - 1), nattr(nc, 0:nl - 1))
-        ncp = 32
-        nfg = vt%default_fg
-        nbg = 0
-        nattr = 0
+        call clear_lines(ncp, nfg, nbg, nattr, vt%default_fg, s0 - first + nr)
         do k = first, last
             src = modulo(vt%top + k, vt%nlines)
             ncp(1:w, k - first) = vt%cp(1:w, src)
