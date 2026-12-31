@@ -311,6 +311,9 @@ contains
         end if
 
         if (.not. ctx%polled) then
+            ! Asked for since the last present
+            if (ctx%frame_requested) ctx%wait_next = .false.
+            ctx%frame_requested = .false.
             call input_begin_frame(ctx%input)
             call ctx%backend%poll(ctx%input, ctx%wait_next)
         end if

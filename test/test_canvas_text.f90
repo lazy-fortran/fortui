@@ -25,6 +25,7 @@ program test_canvas_text
     real :: xy(2, 3), mxy(2, 1)
     integer(int32) :: colours(3)
     integer :: segs(2, 2), point_gen, seg_gen, mark_gen, stat, u, iu, i, nlines, wraps
+    logical :: waited
     logical :: show_canvas, changed, submitted, esc_seen
     real :: bx, by, bw, bh, scroll, content
     double precision :: now
@@ -236,9 +237,9 @@ program test_canvas_text
     call check(st%last_present_waits, "idle frame may wait for events")
     call ui_request_frame()
     call frame()
-    st = ui_stats()
-    call check(.not. st%last_present_waits, "requested frame does not wait")
+    call check(.not. waited, "a frame requested since the last one does not wait")
     call frame()
+    call check(waited, "the one after it does")
     st = ui_stats()
     call check(st%last_present_waits, "request is one-shot")
     call ui_set_continuous(.true.)
@@ -257,8 +258,11 @@ program test_canvas_text
 contains
 
     subroutine frame()
+        type(ui_stats_t) :: begun
         call ui_inject_time(now)
         call ui_frame_begin()
+        begun = ui_stats()
+        waited = begun%last_present_waits
         call split_begin("main", first=200.0)
         changed = text_input("search", query, placeholder="Search", submitted=submitted)
         esc_seen = ui_key_pressed(KEY_ESCAPE)
