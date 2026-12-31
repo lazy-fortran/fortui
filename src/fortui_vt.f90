@@ -6,6 +6,8 @@ module fortui_vt
     !! drawing needs no conversion. Strings for the host (OSC, DCS, APC) end
     !! vt_feed so that the host handles them in stream order.
     use iso_fortran_env, only: int32
+    use fortui_width, only: char_width
+    use fortui_clusters, only: cluster_join, cluster_width
     implicit none
     private
 
@@ -35,6 +37,7 @@ module fortui_vt
         ! Cursor (0-based), the deferred wrap at the right margin, saved cursor.
         integer :: cr = 0, cc = 0
         logical :: wrap_next = .false.
+        integer :: after(2) = -1 ! where the cursor was left by the last character printed
         integer :: saved(2) = 0
         integer(int32) :: saved_pen(4) = 0
         ! Scroll region rows (inclusive) and modes.
@@ -410,15 +413,20 @@ contains
                 vt%cc = vt%cols - 1
                 if (vt%autowrap) vt%wrap_next = .true.
             end if
+            vt%after = [vt%cr, vt%cc]
             if (j < m .or. pos > n) return
         end do
     end subroutine print_run
 
     subroutine put_char(vt, cp)
-        !! One code point: wide ones take two cells, combining marks none.
+        !! One code point: wide ones take two cells, marks and parts of emoji
+        !! join the cell before.
         type(vt_t), intent(inout) :: vt
         integer, intent(in) :: cp
         integer :: w
+        if (cp >= 768) then
+            if (joined_before(vt, cp)) return
+        end if
         w = char_width(cp)
         if (w == 0) return
         if (vt%wrap_next) call wrap_line(vt)
@@ -439,7 +447,64 @@ contains
             vt%cc = vt%cols - 1
             if (vt%autowrap) vt%wrap_next = .true.
         end if
+        vt%after = [vt%cr, vt%cc]
     end subroutine put_char
+
+    logical function joined_before(vt, cp) result(joined)
+        !! Joins a code point to the cell before the cursor where it belongs
+        !! there; the cell may become a wide one.
+        type(vt_t), intent(inout) :: vt
+        integer, intent(in) :: cp
+        integer :: col, row, content
+        integer(int32) :: attr
+        logical :: follows
+        joined = .false.
+        col = vt%cc - merge(0, 1, vt%wrap_next)
+        if (col < 0) return
+        row = vt_line(vt, vt%cr)
+        attr = cell_attr()
+        if (iand(attr, VT_CONT) /= 0 .and. col > 0) then
+            col = col - 1
+            attr = cell_attr()
+        end if
+        if (vt%alt) then
+            content = vt%acp(col + 1, row)
+        else
+            content = vt%cp(col + 1, row)
+        end if
+        follows = all(vt%after == [vt%cr, vt%cc])
+        content = cluster_join(content, cp, follows)
+        joined = content > 0
+        if (.not. joined) return
+        if (vt%alt) then
+            vt%acp(col + 1, row) = content
+        else
+            vt%cp(col + 1, row) = content
+        end if
+        if (iand(attr, VT_WIDE) /= 0 .or. .not. follows .or. col + 1 >= vt%cols) return
+        if (cluster_width(content) < 2) return
+        if (vt%alt) then
+            vt%aattr(col + 1, row) = ior(attr, VT_WIDE)
+        else
+            vt%attr(col + 1, row) = ior(attr, VT_WIDE)
+        end if
+        if (vt%insert) call insert_cells(vt, 1)
+        call set_cell(vt, col + 1, 32, VT_CONT)
+        vt%cc = col + 2
+        if (vt%cc >= vt%cols) then
+            vt%cc = vt%cols - 1
+            if (vt%autowrap) vt%wrap_next = .true.
+        end if
+        vt%after = [vt%cr, vt%cc]
+    contains
+        integer(int32) function cell_attr()
+            if (vt%alt) then
+                cell_attr = vt%aattr(col + 1, row)
+            else
+                cell_attr = vt%attr(col + 1, row)
+            end if
+        end function cell_attr
+    end function joined_before
 
     subroutine set_cell(vt, col, cp, extra)
         type(vt_t), intent(inout) :: vt
@@ -466,29 +531,6 @@ contains
         vt%cc = 0
         call index_down(vt)
     end subroutine wrap_line
-
-    pure integer function char_width(cp) result(w)
-        !! Cells a code point takes (Unicode East Asian Wide/Fullwidth and
-        !! emoji: 2; combining marks and zero-width characters: 0).
-        integer, intent(in) :: cp
-        w = 1
-        if (cp < 768) return
-        if ((cp >= 768 .and. cp <= 879) .or. (cp >= 1155 .and. cp <= 1161) .or. &
-            (cp >= 1425 .and. cp <= 1469) .or. (cp >= 6832 .and. cp <= 6911) .or. &
-            (cp >= 7616 .and. cp <= 7679) .or. (cp >= 8203 .and. cp <= 8207) .or. &
-            (cp >= 8400 .and. cp <= 8447) .or. (cp >= 65024 .and. cp <= 65039) .or. &
-            (cp >= 65056 .and. cp <= 65071) .or. cp == 65279 .or. &
-            (cp >= 917760 .and. cp <= 917999)) then
-            w = 0
-        else if ((cp >= 4352 .and. cp <= 4447) .or. (cp >= 11904 .and. cp <= 42191) .or. &
-                (cp >= 44032 .and. cp <= 55203) .or. (cp >= 63744 .and. cp <= 64255) .or. &
-                (cp >= 65040 .and. cp <= 65049) .or. (cp >= 65072 .and. cp <= 65135) .or. &
-                (cp >= 65280 .and. cp <= 65376) .or. (cp >= 65504 .and. cp <= 65510) .or. &
-                (cp >= 127744 .and. cp <= 128591) .or. (cp >= 128640 .and. cp <= 128767) .or. &
-                (cp >= 129280 .and. cp <= 129791) .or. (cp >= 131072 .and. cp <= 262141)) then
-            w = 2
-        end if
-    end function char_width
 
     ! --- lines and scrolling ---------------------------------------------------------
 
@@ -1081,11 +1123,12 @@ contains
     end subroutine private_mode
 
     pure integer function mode_state(vt, mode)
-        !! What DECRQM answers: 1 set, 2 reset, 0 not told.
+        !! What DECRQM answers: 1 set, 2 reset, 3 always set, 0 not told.
         type(vt_t), intent(in) :: vt
         integer, intent(in) :: mode
         mode_state = 0
         if (mode == 2026) mode_state = merge(1, 2, vt%sync)
+        if (mode == 2027) mode_state = 3 ! emoji of several code points take one place, always
         if (mode == 2048) mode_state = merge(1, 2, vt%size_reports)
     end function mode_state
 
@@ -1196,13 +1239,7 @@ contains
         case (-2); b = vt%bg_rgb
         case default; b = vt%palette(vt%bg_index)
         end select
-        if (iand(vt%pen_attr, VT_DIM) /= 0) then
-            if (b == 0) then
-                f = blend(f, vt%default_bg)
-            else
-                f = blend(f, b)
-            end if
-        end if
+        if (iand(vt%pen_attr, VT_DIM) /= 0) f = dimmed(f)
         if (vt%reverse) then
             swap = f
             f = b
@@ -1216,17 +1253,15 @@ contains
         if (.not. vt%allow_bold) vt%wattr = iand(vt%wattr, not(VT_BOLD))
     end subroutine resolve_pen
 
-    pure integer(int32) function blend(a, b) result(c)
-        !! Two thirds of a on b, VTE's faint text.
-        integer(int32), intent(in) :: a, b
-        integer :: k, v
+    pure integer(int32) function dimmed(a) result(c)
+        !! Two thirds of the brightness, VTE's faint text on any background.
+        integer(int32), intent(in) :: a
+        integer :: k
         c = ishft(-1_int32, 24)
         do k = 0, 2
-            v = (2 * int(iand(ishft(a, -8 * k), 255_int32)) + &
-                int(iand(ishft(b, -8 * k), 255_int32))) / 3
-            c = ior(c, ishft(int(v, int32), 8 * k))
+            c = ior(c, ishft(2 * iand(ishft(a, -8 * k), 255_int32) / 3, 8 * k))
         end do
-    end function blend
+    end function dimmed
 
     pure integer(int32) function rgb(r, g, b) result(c)
         integer, intent(in) :: r, g, b

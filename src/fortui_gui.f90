@@ -35,7 +35,9 @@ module fortui_gui
     use fortui_records, only: frame_records
     use fortui_text, only: text_use_measurement, text_use_cell_measure, utf8_encode
     use fortui_fonts, only: font_for, font_lookup
-    use fortui_vt, only: char_width
+    use fortui_boxes, only: is_box, box_margin, box_coverage
+    use fortui_width, only: char_width
+    use fortui_clusters, only: cluster_points, cluster_is_emoji
     use fortui_measure, only: ui_font_used
     use fortui_error, only: report_error
     use fortwin, only: window_t, win_event_t, win_open, win_close, win_next_event, win_wait, &
@@ -61,7 +63,8 @@ module fortui_gui
         gpu_texture_release, gpu_layer_set, gpu_layer_release
     use fortgfx_cpu, only: gfx_cpu_t, cpu_render, cpu_texture_create, cpu_texture_update, &
         cpu_texture_share, cpu_texture_release, cpu_layer_set, cpu_layer_release
-    use fortfont, only: font_glyph_at, font_advance_units
+    use fortfont, only: font_glyph_at, font_glyph_index, font_sequence_glyph, font_advance_units, &
+        font_set_char_size
     use fortui_icon_theme, only: icon_art_t, icon_theme_art
     use fortfont, only: font_t, glyph_t, font_open_file, font_set_hinting, font_set_style, font_has, font_glyph, font_kerning_units, &
         font_advance, font_advance26, font_glyph_box
@@ -76,28 +79,47 @@ module fortui_gui
     integer, parameter :: ATLAS_FIRST = 256 ! height of the first page, each further one is twice as high
     integer, parameter :: MAX_SLOTS = 256
     integer, parameter :: MIP_LEVELS = 16 ! halvings of an image kept on the GPU
-    character(len=*), parameter :: FALLBACK_FAMILIES(10) = [character(len=20) :: &
-        "DejaVu Sans Mono", "Noto Sans Symbols 2", "Noto Color Emoji", &
-        "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", &
-        "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB"]
-    ! The families from here on are East Asian, files of up to 20 MB: read only
-    ! for wide characters.
-    integer, parameter :: FIRST_EAST_ASIAN = 4
+    ! Families asked for what a font lacks, in the order of the usual Linux desktop.
+    character(len=*), parameter :: FALLBACK_FAMILIES(18) = [character(len=21) :: &
+        "Noto Sans", "DejaVu Sans", "Noto Sans Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", &
+        "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", &
+        "PingFang SC", "Hiragino Sans GB", "Adwaita Mono", "Cascadia Code", &
+        "Noto Sans Symbols 2", "Noto Color Emoji", "Symbols Nerd Font", "* Nerd Font", &
+        "PowerlineSymbols"]
+    integer, parameter :: EMOJI_FAMILY = 15, FIRST_ICONS = 16
+    ! For a font of code the monospaced ones come first.
+    integer, parameter :: AFTER_MONO(18) = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 2, 1, 14, 15, &
+        16, 17, 18]
+    integer, parameter :: UNTRIED = -1
+    integer, parameter :: RECENT = 8192
+
+    type :: shared_font_t
+        !! A fallback font, of up to 20 MB: read once and set to the size and
+        !! style of the slot that draws with it.
+        character(len=:), allocatable :: path
+        integer :: index = 0, size26 = 0
+        logical :: bold = .false., italic = .false.
+        logical :: ok = .false.
+        type(font_t) :: font
+    end type shared_font_t
 
     type :: face_slot_t
         !! A theme face at a pixel size, or a family of canvas runs (face
         !! FACE_RUN): its font, the fallbacks, metrics.
         integer :: face = 0, px = 0
+        integer :: size26 = 0 ! the exact size, 26.6
         character(len=64) :: family = ""
         logical :: bold = .false., italic = .false.
         character(len=:), allocatable :: path ! of the font, and its face there
         integer :: index = 0
+        logical :: own_face = .false. ! the font is the family's bold or italic one, not that of path
         ! Slots are reused; the epoch tells a glyph of an earlier occupant apart.
         integer :: epoch = 0
         type(font_t) :: font
-        type(font_t) :: fallback(size(FALLBACK_FAMILIES))
-        logical :: has_fallback(size(FALLBACK_FAMILIES)) = .false.
-        logical :: tried_fallback(size(FALLBACK_FAMILIES)) = .false.
+        ! In shared_fonts, 0 if there is none: the regular face of a bold or
+        ! italic slot, and each family in the slot's style and its regular face.
+        integer :: regular = UNTRIED
+        integer :: fallback(2, size(FALLBACK_FAMILIES)) = UNTRIED
         logical :: mono = .false. ! monochrome (pixel designs)
         logical :: light = .false. ! light hinting: fractional advances (as SDL_ttf)
         integer :: height = 0, ascent = 0
@@ -114,6 +136,7 @@ module fortui_gui
         integer :: slot = 0, cp = -1, epoch = 0
         integer :: page = 0, x = 0, y = 0, w = 0, h = 0
         integer :: left = 0, top = 0
+        integer :: cells = 0 ! fitted into so many cells, 0: as the font has it
         logical :: colour = .false.
     end type glyph_entry_t
 
@@ -194,8 +217,7 @@ module fortui_gui
         type(icon_entry_t), allocatable :: icons(:)
         integer :: nicons = 0
         ! Per-backend atlas lookup for code points 0..255 per font slot.
-        integer :: glyph_of(0:255, MAX_SLOTS) = 0
-        integer :: slot_epochs(MAX_SLOTS) = -1
+        integer :: recent(0:RECENT - 1) = 0 ! entry last found for a slot and code point, by hash
         ! Smooth zooming: reuse cached glyph atlases while zoom changes, then sharpen.
         real :: last_run_z = -1.0
         double precision :: zoom_settled_at = -1d0
@@ -245,6 +267,8 @@ module fortui_gui
 
     ! Fonts, shared with text measurement across active GUI windows.
     type(face_slot_t), save, target :: slots(MAX_SLOTS)
+    type(shared_font_t), allocatable, save, target :: shared_fonts(:)
+    integer, save :: nshared = 0
     integer, save :: nslots = 0, slot_epoch = 0, active_backends = 0
     integer, parameter :: FACE_RUN = -1
     character(len=192), save :: slots_theme = ""
@@ -450,6 +474,8 @@ contains
         if (active_backends == 0) then
             nslots = 0
             slot_epoch = slot_epoch + 1
+            nshared = 0
+            if (allocated(shared_fonts)) deallocate (shared_fonts)
             measuring = .false.
         end if
     end subroutine gb_shutdown
@@ -880,20 +906,24 @@ contains
         key = trim(theme%name) // "|" // trim(cell_font_family)
     end function slots_key
 
-    integer function font_slot(face, px) result(k)
-        !! The fonts of a theme face at `px` pixels (opened once, kept).
+    integer function font_slot(face, px, size26) result(k)
+        !! The fonts of a theme face at `px` pixels, or at just size26 / 64
+        !! (opened once, kept).
         integer, intent(in) :: face, px
+        integer, intent(in), optional :: size26
         character(len=:), allocatable :: path
         logical :: pixel
-        integer :: size_px, idx, j
+        integer :: size_px, exact, idx, j
         if (slots_theme /= slots_key()) then
             nslots = 0
             slot_epoch = slot_epoch + 1
             slots_theme = slots_key()
         end if
         size_px = max(1, px)
+        exact = 64 * size_px
+        if (present(size26)) exact = size26
         do j = 1, nslots
-            if (slots(j)%face == face .and. slots(j)%px == size_px .and. .not. slots(j)%bold .and. &
+            if (slots(j)%face == face .and. slots(j)%size26 == exact .and. .not. slots(j)%bold .and. &
                 .not. slots(j)%italic) then
                 k = j
                 if (.not. slots(j)%ok) k = 0
@@ -917,13 +947,13 @@ contains
             ! A pixel design at a whole multiple of its grid is drawn crisp.
             pixel = any(theme%fonts(FACE_MONO)%families == cell_font_family) .and. &
                 theme%fonts(FACE_MONO)%pixel .and. theme%fonts(FACE_MONO)%grid > 0.0
-            if (pixel) pixel = modulo(size_px, nint(theme%fonts(FACE_MONO)%grid)) == 0
+            if (pixel) pixel = modulo(exact, 64 * nint(theme%fonts(FACE_MONO)%grid)) == 0
         end if
         if (len(path) == 0) call font_for(theme%fonts(min(face, FACE_MONO)), min(face, FACE_MONO), &
             size_px, theme%name, path, pixel, idx)
         k = nslots + 1
         nslots = k
-        slots(k) = face_slot_t(face=face, px=size_px, epoch=slot_epoch, path=path, index=idx)
+        slots(k) = face_slot_t(face=face, px=size_px, size26=exact, epoch=slot_epoch, path=path, index=idx)
         slots(k)%ok = len(path) > 0
         if (slots(k)%ok) slots(k)%ok = font_open_file(slots(k)%font, path, size_px, idx)
         if (.not. slots(k)%ok) then
@@ -938,14 +968,25 @@ contains
         ! A named cell font is hinted fully (whole-pixel advances), others lightly.
         slots(k)%light = .not. slots(k)%mono .and. .not. (face == FACE_CELL .and. &
             len_trim(cell_font_family) > 0)
+        call font_set_char_size(slots(k)%font, exact)
         slots(k)%height = slots(k)%font%height
         slots(k)%ascent = slots(k)%font%ascent
+        ! Rows of cells begin on whole pixels, and so does every baseline.
+        if (face == FACE_CELL) slots(k)%height = slots(k)%font%ascent + slots(k)%font%depth
     end function font_slot
 
-    integer function cell_slot(px, bold, italic) result(k)
+    integer function cell_size26(px) result(size26)
+        !! The cell font's size in 26.6 pixels: just what is asked for, as in
+        !! other terminals, if it is a named one.
+        real, intent(in) :: px
+        size26 = 64 * face_px(FACE_CELL, px)
+        if (len_trim(cell_font_family) > 0) size26 = max(64, int(64.0 * px))
+    end function cell_size26
+
+    integer function cell_slot(size26, bold, italic) result(k)
         !! The font of a grid's cells: the family of FACE_CELL in the face asked
         !! for, or its regular one with what is missing made up.
-        integer, intent(in) :: px
+        integer, intent(in) :: size26
         logical, intent(in) :: bold, italic
         character(len=:), allocatable :: path
         integer :: regular, idx, j
@@ -953,11 +994,11 @@ contains
             nslots = 0
             slot_epoch = slot_epoch + 1
         end if
-        regular = font_slot(FACE_CELL, px)
+        regular = font_slot(FACE_CELL, max(1, (size26 + 32) / 64), size26)
         k = regular
         if (regular == 0 .or. .not. (bold .or. italic)) return
         do j = 1, nslots
-            if (slots(j)%face == FACE_CELL .and. slots(j)%px == slots(regular)%px .and. &
+            if (slots(j)%face == FACE_CELL .and. slots(j)%size26 == size26 .and. &
                 (slots(j)%bold .eqv. bold) .and. (slots(j)%italic .eqv. italic)) then
                 k = j
                 return
@@ -965,8 +1006,8 @@ contains
         end do
         k = nslots + 1
         nslots = k
-        slots(k) = face_slot_t(face=FACE_CELL, px=slots(regular)%px, epoch=slot_epoch, bold=bold, &
-            italic=italic, path=slots(regular)%path, index=slots(regular)%index, &
+        slots(k) = face_slot_t(face=FACE_CELL, px=slots(regular)%px, size26=size26, &
+            epoch=slot_epoch, bold=bold, italic=italic, path=slots(regular)%path, index=slots(regular)%index, &
             mono=slots(regular)%mono, light=slots(regular)%light, height=slots(regular)%height, &
             ascent=slots(regular)%ascent)
         path = ""
@@ -974,6 +1015,7 @@ contains
             call font_lookup(slots(regular)%font%sfnt%family, style_name(bold, italic), 0, path, index=idx)
         slots(k)%ok = len(path) > 0
         if (slots(k)%ok) slots(k)%ok = font_open_file(slots(k)%font, path, slots(k)%px, idx)
+        slots(k)%own_face = slots(k)%ok
         if (.not. slots(k)%ok) slots(k)%ok = font_open_file(slots(k)%font, slots(k)%path, &
             slots(k)%px, slots(k)%index)
         if (.not. slots(k)%ok) then ! the regular one is open and stays
@@ -982,6 +1024,7 @@ contains
             return
         end if
         call font_set_hinting(slots(k)%font, .true.)
+        call font_set_char_size(slots(k)%font, size26)
         call font_set_style(slots(k)%font, bold, italic)
     end function cell_slot
 
@@ -1020,7 +1063,7 @@ contains
         if (len(path) == 0) call font_lookup(used, "", 0, path, index=idx)
         k = nslots + 1
         nslots = k
-        slots(k) = face_slot_t(face=FACE_RUN, px=px, epoch=slot_epoch, family=family, bold=bold, &
+        slots(k) = face_slot_t(face=FACE_RUN, px=px, size26=64 * px, epoch=slot_epoch, family=family, bold=bold, &
             italic=italic)
         slots(k)%ok = len(path) > 0
         if (slots(k)%ok) slots(k)%ok = font_open_file(slots(k)%font, path, px, idx)
@@ -1341,39 +1384,128 @@ contains
     end subroutine record_runs
 
     subroutine pick(slot, cp, which)
-        !! Which font draws a code point: 0 the face, else a fallback (the face's
-        !! own glyph for missing characters when no font has it).
+        !! Which font draws a code point or a cell's cluster of them: 0 the
+        !! slot's own (also for characters no font has), else one of
+        !! shared_fonts, ready for the slot. A family's regular face stands in
+        !! for a bold or italic one that lacks it, the emoji font for the
+        !! slot's own where a picture is meant.
         integer, intent(in) :: slot, cp
         integer, intent(out) :: which
-        integer :: j, idx
-        character(:), allocatable :: path
+        integer :: order(size(FALLBACK_FAMILIES)), j, k, first
+        logical :: styled, emoji
+        character(len=:), allocatable :: path
         which = 0
-        if (font_has(slots(slot)%font, cp)) return
-        do j = 1, size(FALLBACK_FAMILIES)
-            if (j == FIRST_EAST_ASIAN) then
-                if (char_width(cp) /= 2) return
+        first = cp
+        emoji = .false.
+        if (cp >= 768) then
+            emoji = cluster_is_emoji(cp)
+            first = first_point(cp)
+        end if
+        if (.not. emoji .and. font_has(slots(slot)%font, first)) return
+        associate (s => slots(slot))
+            styled = s%bold .or. s%italic
+            if (s%regular == UNTRIED) then
+                s%regular = 0
+                if (s%own_face) s%regular = shared_font(s%path, s%index)
             end if
-            if (.not. slots(slot)%tried_fallback(j)) then
-                slots(slot)%tried_fallback(j) = .true.
-                call font_lookup(trim(FALLBACK_FAMILIES(j)), style_name(slots(slot)%bold, &
+            if (.not. emoji .and. has(s%regular)) return
+            order = [(j, j = 1, size(order))]
+            if (allocated(s%font%sfnt%family)) then
+                if (is_mono_name(s%font%sfnt%family)) order = AFTER_MONO
+            end if
+            if (emoji) order = [EMOJI_FAMILY, pack(order, order /= EMOJI_FAMILY)]
+            if (is_icon(cp)) order = cshift(order, FIRST_ICONS - 1)
+            do j = 1, size(order)
+                do k = merge(1, 2, styled), 2
+                    if (s%fallback(k, order(j)) == UNTRIED) s%fallback(k, order(j)) = &
+                        family_font(order(j), k == 1)
+                    if (has(s%fallback(k, order(j)))) return
+                end do
+            end do
+        end associate
+    contains
+        integer function family_font(family, in_style) result(f)
+            integer, intent(in) :: family
+            logical, intent(in) :: in_style
+            integer :: idx
+            f = 0
+            if (in_style) then
+                call font_lookup(trim(FALLBACK_FAMILIES(family)), style_name(slots(slot)%bold, &
                     slots(slot)%italic), 0, path, index=idx)
-                if (len(path) > 0) then
-                    slots(slot)%has_fallback(j) = font_open_file(slots(slot)%fallback(j), path, &
-                        slots(slot)%px, idx)
-                    if (slots(slot)%has_fallback(j)) then
-                        call font_set_hinting(slots(slot)%fallback(j), .true.)
-                        call font_set_style(slots(slot)%fallback(j), slots(slot)%bold, &
-                            slots(slot)%italic)
-                    end if
-                end if
+            else
+                call font_lookup(trim(FALLBACK_FAMILIES(family)), "", 0, path, index=idx)
             end if
-            if (.not. slots(slot)%has_fallback(j)) cycle
-            if (font_has(slots(slot)%fallback(j), cp)) then
-                which = j
-                return
-            end if
-        end do
+            if (len(path) > 0) f = shared_font(path, idx)
+        end function family_font
+
+        logical function has(f)
+            integer, intent(in) :: f
+            has = .false.
+            if (f <= 0) return
+            has = font_has(shared_fonts(f)%font, first)
+            if (.not. has) return
+            which = f
+            associate (t => shared_fonts(f), s => slots(slot))
+                if (t%size26 /= s%size26) call font_set_char_size(t%font, s%size26)
+                t%size26 = s%size26
+                if ((t%bold .neqv. s%bold) .or. (t%italic .neqv. s%italic)) &
+                    call font_set_style(t%font, s%bold, s%italic)
+                t%bold = s%bold
+                t%italic = s%italic
+            end associate
+        end function has
     end subroutine pick
+
+    pure integer function first_point(cell) result(cp)
+        integer, intent(in) :: cell
+        integer, allocatable :: p(:)
+        p = cluster_points(cell)
+        cp = p(1)
+    end function first_point
+
+    integer function shared_font(path, index) result(f)
+        !! The fallback font of a file, read when first asked for; 0 if it cannot be.
+        character(len=*), intent(in) :: path
+        integer, intent(in) :: index
+        integer :: k
+        f = 0
+        if (.not. allocated(shared_fonts)) allocate (shared_fonts(8 * size(FALLBACK_FAMILIES)))
+        do k = 1, nshared
+            if (shared_fonts(k)%index /= index .or. shared_fonts(k)%path /= path) cycle
+            if (shared_fonts(k)%ok) f = k
+            return
+        end do
+        if (nshared == size(shared_fonts)) return
+        nshared = nshared + 1
+        associate (t => shared_fonts(nshared))
+            t%path = path
+            t%index = index
+            t%size26 = 64
+            t%ok = font_open_file(t%font, path, 1, index)
+            if (.not. t%ok) return
+            call font_set_hinting(t%font, .true.)
+        end associate
+        f = nshared
+    end function shared_font
+
+    pure logical function is_mono_name(family) result(mono)
+        !! Whether a family is one for code, by its name, as fontconfig guesses.
+        character(len=*), intent(in) :: family
+        character(len=*), parameter :: MARKS(9) = [character(len=7) :: "Mono", "Courier", "Consol", &
+            "consol", "Code", "Fixed", "Menlo", "Monaco", "mono"]
+        integer :: k
+        mono = .false.
+        do k = 1, size(MARKS)
+            mono = mono .or. index(family, trim(MARKS(k))) > 0
+        end do
+    end function is_mono_name
+
+    pure logical function is_icon(cp)
+        !! Private use areas, where Nerd Fonts have their icons.
+        integer, intent(in) :: cp
+        is_icon = (cp >= int(z'E000') .and. cp <= int(z'F8FF')) .or. &
+            (cp >= int(z'F0000') .and. cp <= int(z'10FFFD'))
+    end function is_icon
 
     integer function advance_of(slot, cp) result(adv)
         integer, intent(in) :: slot, cp
@@ -1382,7 +1514,7 @@ contains
         if (which == 0) then
             adv = font_advance(slots(slot)%font, cp)
         else
-            adv = font_advance(slots(slot)%fallback(which), cp)
+            adv = font_advance(shared_fonts(which)%font, cp)
         end if
     end function advance_of
 
@@ -1404,8 +1536,8 @@ contains
             adv26 = font_advance26(slots(slot)%font, cp, slots(slot)%light)
             call font_glyph_box(slots(slot)%font, cp, left, width)
         else
-            adv26 = font_advance26(slots(slot)%fallback(which), cp, slots(slot)%light)
-            call font_glyph_box(slots(slot)%fallback(which), cp, left, width)
+            adv26 = font_advance26(shared_fonts(which)%font, cp, slots(slot)%light)
+            call font_glyph_box(shared_fonts(which)%font, cp, left, width)
         end if
         if (cp >= 0 .and. cp <= 255) then
             slots(slot)%known(cp) = .true.
@@ -1486,16 +1618,25 @@ contains
     end function native_advance
 
     subroutine measure_cell(size, width, height)
-        !! The cell font's advance of "M" and its line height (ascent plus descent).
+        !! The cell font's advance of "M" at the exact size, and ascent plus
+        !! descent, each in whole pixels.
         real, intent(in) :: size
         real, intent(out) :: width, height
         integer :: k
         width = 0.5 * size
         height = 1.25 * size
         if (.not. measuring) return
-        k = font_slot(FACE_CELL, face_px(FACE_CELL, size * px_scale))
+        k = cell_slot(cell_size26(size * px_scale), .false., .false.)
         if (k == 0) return
-        width = real(font_advance(slots(k)%font, iachar("M"))) / px_scale
+        associate (font => slots(k)%font)
+            if (font%sfnt%outlines) then
+                width = real(font_advance_units(font, font_glyph_index(font, iachar("M")))) * &
+                    real(slots(k)%size26) / real(64 * max(1, font%sfnt%units_per_em))
+            else
+                width = real(font_advance(font, iachar("M")))
+            end if
+        end associate
+        width = real(max(1, nint(width))) / px_scale
         height = real(slots(k)%height) / px_scale
     end subroutine measure_cell
 
@@ -1565,24 +1706,12 @@ contains
         !! The atlas entry of a glyph, rendered and placed when first drawn.
         type(gui_backend_t), intent(inout) :: self
         integer, intent(in) :: slot, cp
-        type(glyph_entry_t), allocatable :: grown(:)
         type(glyph_t) :: gl
         integer(int8), allocatable :: rgba(:, :, :)
-        integer :: which, page, x, y
+        integer :: which
         logical :: found
-        if (self%slot_epochs(slot) /= slots(slot)%epoch) then
-            self%glyph_of(:, slot) = 0
-            self%slot_epochs(slot) = slots(slot)%epoch
-        end if
-        if (cp >= 0 .and. cp <= 255) then
-            g = self%glyph_of(cp, slot)
-            if (g > 0) return
-        else
-            do g = self%nglyphs, 1, -1
-                if (self%glyphs(g)%cp == cp .and. self%glyphs(g)%slot == slot .and. &
-                    self%glyphs(g)%epoch == slots(slot)%epoch) return
-            end do
-        end if
+        g = placed_glyph(self, glyph_entry_t(slot=slot, cp=cp, epoch=slots(slot)%epoch))
+        if (g > 0) return
         if (cp < 0) then
             found = font_glyph_at(slots(slot)%font, -cp, gl)
         else
@@ -1590,9 +1719,220 @@ contains
             if (which == 0) then
                 found = font_glyph(slots(slot)%font, cp, gl)
             else
-                found = font_glyph(slots(slot)%fallback(which), cp, gl)
+                found = font_glyph(shared_fonts(which)%font, cp, gl)
             end if
         end if
+        g = glyph_entry(self, slot, cp, 0, gl, slots(slot)%mono)
+    end function glyph_index
+
+    integer function glyph_entry(self, slot, cp, cells, gl, crisp) result(g)
+        !! Places a rendered glyph in the atlas; crisp: without grey edges.
+        type(gui_backend_t), intent(inout) :: self
+        integer, intent(in) :: slot, cp, cells
+        type(glyph_t), intent(in) :: gl
+        logical, intent(in) :: crisp
+        integer(int8), allocatable :: rgba(:, :, :)
+        allocate (rgba(4, gl%width, gl%height))
+        if (gl%width > 0 .and. gl%height > 0) then
+            if (gl%colour) then
+                rgba = gl%rgba
+            else
+                rgba(1:3, :, :) = -1_int8
+                if (crisp) then
+                    rgba(4, :, :) = merge(-1_int8, 0_int8, iand(int(gl%alpha), 255) >= 128)
+                else
+                    rgba(4, :, :) = gl%alpha
+                end if
+            end if
+        end if
+        g = new_glyph(self, glyph_entry_t(slot=slot, cp=cp, epoch=slots(slot)%epoch, w=gl%width, &
+            h=gl%height, left=gl%left, top=gl%top, cells=cells, colour=gl%colour), rgba)
+    end function glyph_entry
+
+    integer function cell_glyph(self, slot, cell, cells, cw, ch) result(g)
+        !! The atlas entry of what a cell shows: the characters the cell font
+        !! has as they are, those of other fonts and icons within `cells` cells
+        !! of cw x ch pixels, so that they neither touch their neighbours nor
+        !! are cut off.
+        type(gui_backend_t), intent(inout) :: self
+        integer, intent(in) :: slot, cell, cells, cw, ch
+        type(glyph_t) :: gl, mark
+        integer, allocatable :: p(:)
+        integer :: which, k, width, base
+        logical :: wide
+        g = placed_glyph(self, glyph_entry_t(slot=slot, cp=cell, epoch=slots(slot)%epoch, cells=cells))
+        if (g > 0) return
+        p = cluster_points(cell)
+        base = slots(slot)%ascent + nint(0.5 * real(ch - slots(slot)%height)) ! as text_base
+        call pick(slot, cell, which)
+        if (which == 0 .and. .not. is_icon(cell)) then
+            if (.not. font_glyph(slots(slot)%font, p(1), gl)) gl = glyph_t()
+        else
+            wide = char_width(p(1)) == 2 .or. cluster_is_emoji(cell)
+            width = cells * cw
+            if (cells == 2 .and. .not. wide) width = width - max(1, cw / 6) ! apart from the next
+            call fitted_glyph(slot, which, p, width, ch, base, wide, gl)
+        end if
+        if (.not. allocated(gl%alpha) .and. .not. gl%colour) allocate (gl%alpha(0, 0))
+        if (.not. cluster_is_emoji(cell)) then
+            do k = 2, size(p)
+                call pick(slot, p(k), which)
+                if (which == 0) then
+                    if (.not. font_has(slots(slot)%font, p(k))) cycle
+                    if (.not. font_glyph(slots(slot)%font, p(k), mark)) cycle
+                else
+                    if (.not. font_glyph(shared_fonts(which)%font, p(k), mark)) cycle
+                end if
+                call add_mark(gl, mark, base, base - ch)
+            end do
+        end if
+        g = glyph_entry(self, slot, cell, cells, gl, slots(slot)%mono .and. which == 0)
+    end function cell_glyph
+
+    subroutine fitted_glyph(slot, which, p, width, height, base, wide, gl)
+        !! A glyph of a fallback font (which > 0) or the slot's own, no larger
+        !! than width x height and inside a cell with the baseline `base` below
+        !! its top.
+        integer, intent(in) :: slot, which, p(:), width, height, base
+        logical, intent(in) :: wide
+        type(glyph_t), intent(out) :: gl
+        ! The square of East Asian characters above and below the baseline, em.
+        real, parameter :: SQUARE_TOP = 0.86, SQUARE_BOTTOM = 0.10
+        integer :: size26, try, pen, above, below
+        logical :: found
+        real :: shrink
+        size26 = slots(slot)%size26
+        if (which > 0 .and. wide) size26 = min(size26, int(64.0 * real(height) / (SQUARE_TOP + SQUARE_BOTTOM)))
+        do try = 1, 4
+            if (which == 0) then
+                found = draw(slots(slot)%font)
+                exit
+            end if
+            if (shared_fonts(which)%size26 /= size26) call font_set_char_size(shared_fonts(which)%font, size26)
+            shared_fonts(which)%size26 = size26
+            found = draw(shared_fonts(which)%font)
+            if (.not. found .or. gl%width == 0 .or. gl%height == 0) return
+            if (wide .and. .not. gl%colour) exit
+            if (gl%width <= width .and. gl%height <= height) exit
+            shrink = min(real(width) / real(gl%width), real(height) / real(gl%height))
+            size26 = max(64, int(real(size26) * shrink) - merge(0, 16, try == 1))
+        end do
+        if (gl%width == 0 .or. gl%height == 0) return
+        if (gl%colour) then
+            gl%left = (width - gl%width) / 2
+            gl%top = base - (height - gl%height) / 2
+            return
+        end if
+        if (wide) then ! all on one line, whatever the ink of each
+            pen = (width - nint(real(size26) / 64.0)) / 2
+            gl%left = gl%left + max(0, pen)
+            above = nint(SQUARE_TOP * real(size26) / 64.0)
+            below = nint(SQUARE_BOTTOM * real(size26) / 64.0)
+            if (above > base) then
+                gl%top = gl%top - (above - base)
+            else
+                gl%top = gl%top + max(0, base + below - height)
+            end if
+        end if
+        gl%left = max(0, min(gl%left, width - gl%width))
+        gl%top = min(base, max(gl%top, base + gl%height - height))
+    contains
+        logical function draw(font)
+            type(font_t), intent(in) :: font
+            integer :: glyph
+            glyph = 0
+            if (size(p) > 1) glyph = font_sequence_glyph(font, p)
+            if (glyph > 0) then
+                draw = font_glyph_at(font, glyph, gl)
+            else
+                draw = font_glyph(font, p(1), gl)
+            end if
+        end function draw
+    end subroutine fitted_glyph
+
+    subroutine add_mark(gl, mark, highest, lowest)
+        !! Paints a combining mark over a glyph: centred on it, and above it if
+        !! it is a mark above, between the edges of the row.
+        type(glyph_t), intent(inout) :: gl
+        type(glyph_t), intent(in) :: mark
+        integer, intent(in) :: highest, lowest
+        type(glyph_t) :: both
+        integer :: left, top, x0, x1, y0, y1, i, j
+        if (gl%colour .or. mark%colour .or. mark%width == 0 .or. mark%height == 0) return
+        if (gl%width == 0) return
+        left = gl%left + (gl%width - mark%width) / 2
+        top = mark%top
+        if (top - mark%height > 0 .and. top - mark%height > gl%top / 2) &
+            top = max(top, gl%top + 1 + mark%height)
+        top = min(highest, max(top, lowest + mark%height))
+        x0 = min(gl%left, left)
+        x1 = max(gl%left + gl%width, left + mark%width)
+        y0 = max(gl%top, top)
+        y1 = min(gl%top - gl%height, top - mark%height)
+        both = gl
+        both%left = x0
+        both%top = y0
+        both%width = x1 - x0
+        both%height = y0 - y1
+        deallocate (both%alpha)
+        allocate (both%alpha(both%width, both%height), source=0_int8)
+        i = gl%left - x0
+        j = y0 - gl%top
+        both%alpha(i + 1:i + gl%width, j + 1:j + gl%height) = gl%alpha
+        i = left - x0
+        j = y0 - top
+        associate (part => both%alpha(i + 1:i + mark%width, j + 1:j + mark%height))
+            part = int(max(iand(int(part), 255), iand(int(mark%alpha), 255)), int8)
+        end associate
+        gl = both
+    end subroutine add_mark
+
+    integer function box_index(self, cp, w, h) result(g)
+        !! The atlas entry of a line, block or mosaic filling a w x h cell.
+        type(gui_backend_t), intent(inout) :: self
+        integer, intent(in) :: cp, w, h
+        integer(int8) :: rgba(4, w + 2 * box_margin(cp, w), h)
+        type(glyph_entry_t) :: entry
+        entry = glyph_entry_t(slot=0, cp=cp, w=size(rgba, 2), h=h, left=-box_margin(cp, w))
+        g = placed_glyph(self, entry)
+        if (g > 0) return
+        rgba(1:3, :, :) = -1_int8
+        rgba(4, :, :) = box_coverage(cp, w, h)
+        g = new_glyph(self, entry, rgba)
+    end function box_index
+
+    integer function placed_glyph(self, key) result(g)
+        !! The entry of a slot and code point (slot 0: and size), 0 if there is none.
+        type(gui_backend_t), intent(inout) :: self
+        type(glyph_entry_t), intent(in) :: key
+        g = self%recent(recent_at(key))
+        if (g > 0) then
+            if (same(self%glyphs(g))) return
+        end if
+        do g = self%nglyphs, 1, -1
+            if (same(self%glyphs(g))) exit
+        end do
+        if (g > 0) self%recent(recent_at(key)) = g
+    contains
+        pure logical function same(e)
+            type(glyph_entry_t), intent(in) :: e
+            same = e%cp == key%cp .and. e%slot == key%slot .and. e%epoch == key%epoch .and. &
+                e%cells == key%cells
+            if (key%slot == 0) same = same .and. e%w == key%w .and. e%h == key%h
+        end function same
+    end function placed_glyph
+
+    pure integer function recent_at(key) result(at)
+        type(glyph_entry_t), intent(in) :: key
+        at = modulo(key%cp + 331 * key%slot + 1777 * key%cells, RECENT)
+    end function recent_at
+
+    integer function new_glyph(self, entry, rgba) result(g)
+        type(gui_backend_t), intent(inout) :: self
+        type(glyph_entry_t), intent(in) :: entry
+        integer(int8), intent(in) :: rgba(:, :, :)
+        type(glyph_entry_t), allocatable :: grown(:)
+        integer :: page, x, y
         if (self%nglyphs == size(self%glyphs)) then
             allocate (grown(2 * size(self%glyphs)))
             grown(1:self%nglyphs) = self%glyphs(1:self%nglyphs)
@@ -1600,28 +1940,16 @@ contains
         end if
         g = self%nglyphs + 1
         self%nglyphs = g
-        self%glyphs(g) = glyph_entry_t(slot=slot, cp=cp, epoch=slots(slot)%epoch, w=gl%width, &
-            h=gl%height, left=gl%left, top=gl%top, colour=gl%colour)
-        if (cp >= 0 .and. cp <= 255) self%glyph_of(cp, slot) = g
-        if (gl%width == 0 .or. gl%height == 0) return
-        call place(self, gl%width, gl%height, page, x, y)
+        self%glyphs(g) = entry
+        self%recent(recent_at(entry)) = g
+        if (entry%w == 0 .or. entry%h == 0) return
+        call place(self, entry%w, entry%h, page, x, y)
         if (page == 0) return
         self%glyphs(g)%page = page
         self%glyphs(g)%x = x
         self%glyphs(g)%y = y
-        allocate (rgba(4, gl%width, gl%height))
-        if (gl%colour) then
-            rgba = gl%rgba
-        else
-            rgba(1:3, :, :) = -1_int8
-            if (slots(slot)%mono) then
-                rgba(4, :, :) = merge(-1_int8, 0_int8, iand(int(gl%alpha), 255) >= 128)
-            else
-                rgba(4, :, :) = gl%alpha
-            end if
-        end if
         call texture_update(self, self%pages(page)%texture, x, y, rgba)
-    end function glyph_index
+    end function new_glyph
 
     subroutine place(self, w, h, page, x, y)
         !! Shelf packing over atlas pages, a new page when the last is full.
@@ -1682,8 +2010,7 @@ contains
         self%npages = 0
         self%nglyphs = 0
         self%nicons = 0
-        self%glyph_of = 0
-        self%slot_epochs = -1
+        self%recent = 0
     end subroutine release_pages
 
     ! --- renderer resources (GPU, else CPU) --------------------------------------------------------------
@@ -2073,13 +2400,9 @@ contains
         integer, intent(in) :: slot
         integer(int32), intent(in) :: colour
         integer :: pos, cp, g, pen, base, pen26, adv26, left, w, width, xstart
-        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4)
         if (slot == 0) return
-        call unpack(colour, c)
-        white = [1.0, 1.0, 1.0, c(4)]
         base = text_base(self, slot, y, line_h)
-        xstart = 0 ! a cell's character stands at the cell, wherever its ink begins
-        if (slots(slot)%face /= FACE_CELL) call line_extent(slot, str, width, xstart)
+        call line_extent(slot, str, width, xstart)
         pen26 = 0
         pos = 1
         do while (pos <= len(str))
@@ -2087,25 +2410,34 @@ contains
             g = glyph_index(self, slot, cp)
             call layout_metrics(slot, cp, adv26, left, w)
             pen = nint(x) + xstart + floor26(pen26)
-            associate (e => self%glyphs(g))
-                if (e%page > 0) then
-                    x0 = real(pen + e%left)
-                    y0 = real(base - e%top)
-                    x1 = x0 + real(e%w)
-                    y1 = y0 + real(e%h)
-                    u0 = real(e%x) / ATLAS
-                    v0 = real(e%y) / self%pages(e%page)%height
-                    u1 = real(e%x + e%w) / ATLAS
-                    v1 = real(e%y + e%h) / self%pages(e%page)%height
-                    call gfx_add_quad(self%list, self%clip, self%pages(e%page)%texture, .false., &
-                        reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4]), &
-                        reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), &
-                        merge(white, c, e%colour))
-                end if
-            end associate
+            call add_glyph(self, g, pen, base, colour)
             pen26 = pen26 + adv26
         end do
     end subroutine add_line
+
+    subroutine add_glyph(self, g, pen, base, colour)
+        !! Atlas entry g with its origin at (pen, base), whole pixels.
+        type(gui_backend_t), intent(inout) :: self
+        integer, intent(in) :: g, pen, base
+        integer(int32), intent(in) :: colour
+        real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1
+        call unpack(colour, c)
+        associate (e => self%glyphs(g))
+            if (e%page == 0) return
+            if (e%colour) c(1:3) = 1.0
+            x0 = real(pen + e%left)
+            y0 = real(base - e%top)
+            x1 = x0 + real(e%w)
+            y1 = y0 + real(e%h)
+            u0 = real(e%x) / ATLAS
+            v0 = real(e%y) / self%pages(e%page)%height
+            u1 = real(e%x + e%w) / ATLAS
+            v1 = real(e%y + e%h) / self%pages(e%page)%height
+            call gfx_add_quad(self%list, self%clip, self%pages(e%page)%texture, .false., &
+                reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4]), &
+                reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), c)
+        end associate
+    end subroutine add_glyph
 
     ! --- canvas ------------------------------------------------------------------------------------------------
 
@@ -2609,15 +2941,15 @@ contains
         type(gui_backend_t), intent(inout) :: self
         type(canvas_layer_t), intent(in) :: l
         real, intent(in) :: ox, oy, z
-        real :: x0, y0, cw, ch, px, c(4), t
-        integer :: r, col, k, first, cp, nb
-        character(len=4) :: buf
+        real :: x0, y0, cw, ch, px, c(4), t, height
+        integer :: r, col, k, first, cp, slot, size26, top, x, thick, base, cells
+        logical :: bold, italic
         if (l%cols <= 0 .or. l%rows <= 0 .or. .not. allocated(l%cp)) return
         x0 = ox + l%rect(1) * z
         y0 = oy + l%rect(2) * z
         cw = l%rect(3) * z / real(l%cols)
         ch = l%rect(4) * z / real(l%rows)
-        px = l%cell_size * self%scale
+        size26 = cell_size26(l%cell_size * self%scale)
         do r = 0, l%rows - 1
             k = r * l%cols
             first = 0
@@ -2639,13 +2971,41 @@ contains
                 k = r * l%cols + col + 1
                 cp = l%cp(k)
                 if (cp <= 32 .or. iand(l%attr(k), CELL_CONT) /= 0) cycle
-                call encode(cp, buf, nb)
-                call add_line(self, buf(1:nb), real(nint(x0 + real(col) * cw)), y0 + real(r) * ch, ch, &
-                    cell_slot(face_px(FACE_CELL, px), &
-                    iand(l%attr(k), CELL_BOLD) /= 0 .and. .not. is_drawing(cp), &
-                    iand(l%attr(k), CELL_ITALIC) /= 0 .and. .not. is_drawing(cp)), l%fg(k))
+                x = nint(x0 + real(col) * cw)
+                if (is_box(cp)) then ! from edge to edge, the same in every style
+                    top = nint(y0 + real(r) * ch)
+                    call add_glyph(self, box_index(self, cp, max(1, nint(x0 + real(col + 1) * cw) - x), &
+                        max(1, nint(y0 + real(r + 1) * ch) - top)), x, top, l%fg(k))
+                    cycle
+                end if
+                bold = iand(l%attr(k), CELL_BOLD) /= 0
+                italic = iand(l%attr(k), CELL_ITALIC) /= 0
+                slot = cell_slot(size26, bold, italic)
+                if (slot == 0) cycle
+                cells = 1
+                if (iand(l%attr(k), CELL_WIDE) /= 0) then
+                    cells = 2
+                else if (col + 1 < l%cols) then
+                    ! A symbol between spaces may reach into the one behind it.
+                    if (l%cp(k + 1) <= 32 .and. l%bg(k + 1) == l%bg(k)) cells = 2
+                    if (col > 0) then
+                        if (l%cp(k - 1) > 32) cells = 1
+                    end if
+                end if
+                call add_glyph(self, cell_glyph(self, slot, cp, cells, nint(cw), nint(ch)), x, &
+                    text_base(self, slot, y0 + real(r) * ch, ch), l%fg(k))
             end do
         end do
+        ! The underline keeps its thickness of room below the baseline, the
+        ! strike-through is a quarter of the height above it.
+        slot = cell_slot(size26, .false., .false.)
+        base = nint(0.8 * ch)
+        height = ch
+        if (slot > 0) then
+            base = slots(slot)%ascent
+            height = real(slots(slot)%height)
+        end if
+        thick = max(1, min((nint(height) - base) / 2, nint(height) / 14))
         t = max(1.0, real(nint(self%scale)))
         do k = 1, l%cols * l%rows
             if (iand(l%attr(k), CELL_BAR) /= 0) then
@@ -2659,11 +3019,12 @@ contains
             call unpack(l%fg(k), c)
             px = cw
             if (iand(l%attr(k), CELL_WIDE) /= 0) px = 2.0 * cw
+            top = nint(y0 + real(r) * ch + 0.5 * (ch - height)) + base
             if (iand(l%attr(k), CELL_UNDERLINE) /= 0) call gfx_add_shape(self%list, self%clip, &
-                [x0 + real(col) * cw, real(nint(y0 + real(r + 1) * ch - 2.0 * t)), px, t], c, c, &
-                [0.0, 0.0, 0.0, 0.0])
+                [x0 + real(col) * cw, real(top + min(thick, nint(height) - thick - base)), px, &
+                real(thick)], c, c, [0.0, 0.0, 0.0, 0.0])
             if (iand(l%attr(k), CELL_STRIKE) /= 0) call gfx_add_shape(self%list, self%clip, &
-                [x0 + real(col) * cw, real(nint(y0 + (real(r) + 0.5) * ch)), px, t], c, c, &
+                [x0 + real(col) * cw, real(top - nint(height) / 4), px, real(thick)], c, c, &
                 [0.0, 0.0, 0.0, 0.0])
         end do
     contains
@@ -2685,42 +3046,10 @@ contains
                     ch], c, c, [0.0, 0.0, 0.0, 0.0])
             end do
         end subroutine edges
-        pure logical function is_drawing(cp)
-            !! Lines, blocks and mosaics: they join their neighbours, so they
-            !! have no bold or slanted form.
-            integer, intent(in) :: cp
-            is_drawing = (cp >= int(z'2500') .and. cp <= int(z'259F')) .or. &
-                (cp >= int(z'25E2') .and. cp <= int(z'25E5')) .or. &
-                (cp >= int(z'1FB00') .and. cp <= int(z'1FBAF'))
-        end function is_drawing
         pure integer function alpha(rgba)
             integer(int32), intent(in) :: rgba
             alpha = iand(ishft(rgba, -24), 255_int32)
         end function alpha
-        pure subroutine encode(cp, out, n)
-            integer, intent(in) :: cp
-            character(len=4), intent(out) :: out
-            integer, intent(out) :: n
-            if (cp < 128) then
-                out(1:1) = achar(cp)
-                n = 1
-            else if (cp < 2048) then
-                out(1:1) = achar(ior(192, ishft(cp, -6)))
-                out(2:2) = achar(ior(128, iand(cp, 63)))
-                n = 2
-            else if (cp < 65536) then
-                out(1:1) = achar(ior(224, ishft(cp, -12)))
-                out(2:2) = achar(ior(128, iand(ishft(cp, -6), 63)))
-                out(3:3) = achar(ior(128, iand(cp, 63)))
-                n = 3
-            else
-                out(1:1) = achar(ior(240, ishft(cp, -18)))
-                out(2:2) = achar(ior(128, iand(ishft(cp, -12), 63)))
-                out(3:3) = achar(ior(128, iand(ishft(cp, -6), 63)))
-                out(4:4) = achar(ior(128, iand(cp, 63)))
-                n = 4
-            end if
-        end subroutine encode
     end subroutine record_cells
 
     subroutine add_label(self, str, cx, y, size, rgba, fill)
