@@ -8,7 +8,7 @@ program test_term
     use fortui_term, only: term_t, term_open, term_close, term_pump, term_key, &
         term_available, term_attach, term_feed, term_take_typed, term_resize
     use fortui_input, only: key_press_t, KEY_NONE, KEY_ENTER, KEY_ARROW_UP, MOD_CTRL
-    use fortui_frame, only: CELL_DIM
+    use fortui_frame, only: CELL_DIM, CELL_BOLD, CELL_ITALIC
     implicit none
 
     type(term_t), target, save :: t
@@ -92,13 +92,23 @@ contains
             iand(ishft(t%fg(6), -8), 255_int32) < 100, "red is red")
         call check(t%exit_status == 0, "exit status")
         call term_close(t)
-        ! Faint (SGR 2) halves the colour; a truecolour argument 2 is no faint.
+        ! Faint (SGR 2) is two thirds of the colour, as in VTE; a truecolour
+        ! argument 2 is no faint.
         call run("printf 'n\033[2mf\033[22mn\033[38;2;200;100;0mc'")
         call check(iand(t%attr(2), CELL_DIM) /= 0 .and. iand(t%attr(1), CELL_DIM) == 0 .and. &
             iand(t%attr(3), CELL_DIM) == 0, "faint text and its end")
-        call check(iand(t%fg(2), 255_int32) < iand(t%fg(1), 255_int32), "faint is darker")
+        call check(abs(3 * iand(t%fg(2), 255_int32) - 2 * iand(t%fg(1), 255_int32) - &
+            iand(t%default_bg, 255_int32)) < 3, "faint is two thirds of the colour")
         call check(iand(t%attr(4), CELL_DIM) == 0 .and. iand(t%fg(4), 255_int32) == 200, &
             "truecolour argument is not faint")
+        call term_close(t)
+        ! Without bold faces bold text still has its bright colour and is italic.
+        t%allow_bold = .false.
+        call run("printf 'n\033[1;3;31mb\033[0;91mr'")
+        t%allow_bold = .true.
+        call check(iand(t%attr(2), CELL_BOLD) == 0 .and. iand(t%attr(2), CELL_ITALIC) /= 0, &
+            "bold text in the regular weight")
+        call check(t%fg(2) == t%fg(3), "bold text is bright all the same")
         call term_close(t)
         ! Bold blue shows bright blue (palette 12), plain blue stays blue.
         call run("printf '\033[34mb\033[1;34mB'")

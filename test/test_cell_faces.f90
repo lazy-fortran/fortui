@@ -32,19 +32,38 @@ contains
     subroutine look_at(family)
         character(*), intent(in) :: family
         real :: ink(4), lean(4)
-        integer(int32) :: cp(4), fg(4), bg(4), attr(4)
+        call ui_set_cell_font(family)
+        call show(iachar("H"), ink, lean)
+        call check(ink(1) > 100.0, family // ": the regular cell")
+        call check(ink(2) > 1.1 * ink(1), family // ": a bold cell is heavier")
+        call check(ink(4) > 1.1 * ink(3), family // ": and so is a bold italic one")
+        call check(all(lean([3, 4]) > lean([1, 2]) + 2.0), family // ": italic cells lean")
+        call check(all(abs(lean([1, 2])) < 1.0), family // ": the others stand")
+        ! Lines join their neighbours, so they have no bold or slanted form.
+        call show(int(z'253C'), ink, lean)
+        call check(ink(1) > 50.0 .and. all(abs(ink - ink(1)) < 0.5) .and. &
+            all(abs(lean - lean(1)) < 0.1), family // ": lines are the same in every face")
+    end subroutine look_at
+
+    subroutine show(code, ink, lean)
+        !! A character in a regular, a bold, an italic and a bold italic cell.
+        integer, intent(in) :: code
+        real, intent(out) :: ink(4), lean(4)
+        integer(int32) :: cp(5), fg(5), bg(5), attr(5)
         integer(int8), allocatable :: px(:, :, :)
         type(fortui_context_t), pointer :: ctx
         type(canvas_view_t) :: view
+        integer, save :: generation = 0
         integer :: w, h, i
-        call ui_set_cell_font(family)
-        cp = iachar("H")
+        generation = generation + 1
+        cp = code ! a fifth cell: each one gets the same overhang of its neighbour
         fg = ui_rgba(0, 0, 0)
         bg = ui_rgba(255, 255, 255)
-        attr = [0, CELL_BOLD, CELL_ITALIC, CELL_BOLD + CELL_ITALIC]
+        attr = [0, CELL_BOLD, CELL_ITALIC, CELL_BOLD + CELL_ITALIC, 0]
         call ui_frame_begin()
         call canvas_begin("c", view, width=200.0, height=80.0, fill=ui_rgba(255, 255, 255))
-        call canvas_cells("cells", 1, 4, 1, cp, fg, bg, attr, 0.0, 0.0, real(4 * CW), real(CH), 40.0)
+        call canvas_cells("cells", generation, 5, 1, cp, fg, bg, attr, 0.0, 0.0, real(5 * CW), &
+            real(CH), 40.0)
         call canvas_end(view)
         call ui_present()
         ctx => get_default_context()
@@ -52,12 +71,7 @@ contains
         do i = 1, 4
             call measure(px, LEFT + (i - 1) * CW, ink(i), lean(i))
         end do
-        call check(ink(1) > 100.0, family // ": the regular cell")
-        call check(ink(2) > 1.1 * ink(1), family // ": a bold cell is heavier")
-        call check(ink(4) > 1.1 * ink(3), family // ": and so is a bold italic one")
-        call check(all(lean([3, 4]) > lean([1, 2]) + 2.0), family // ": italic cells lean")
-        call check(all(abs(lean([1, 2])) < 1.0), family // ": the others stand")
-    end subroutine look_at
+    end subroutine show
 
     subroutine measure(px, x, ink, lean)
         !! Darkness of the cell at x, and how far its upper half is to the right

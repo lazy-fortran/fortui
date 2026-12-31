@@ -62,6 +62,7 @@ module fortui_vt
         integer(int32) :: default_fg = int(z'FFAAAAAA', int32), default_bg = int(z'FF000000', int32)
         integer(int32) :: palette(0:255) = 0
         logical :: bold_bright = .true.
+        logical :: allow_bold = .true. ! else bold text has the regular weight
         ! Parser.
         integer :: state = GROUND
         integer :: params(MAX_PARAMS) = 0, nparams = 0
@@ -1212,14 +1213,17 @@ contains
         vt%wfg = f
         vt%wbg = b
         vt%wattr = vt%pen_attr
+        if (.not. vt%allow_bold) vt%wattr = iand(vt%wattr, not(VT_BOLD))
     end subroutine resolve_pen
 
     pure integer(int32) function blend(a, b) result(c)
+        !! Two thirds of a on b, VTE's faint text.
         integer(int32), intent(in) :: a, b
         integer :: k, v
         c = ishft(-1_int32, 24)
         do k = 0, 2
-            v = (int(iand(ishft(a, -8 * k), 255_int32)) + int(iand(ishft(b, -8 * k), 255_int32))) / 2
+            v = (2 * int(iand(ishft(a, -8 * k), 255_int32)) + &
+                int(iand(ishft(b, -8 * k), 255_int32))) / 3
             c = ior(c, ishft(int(v, int32), 8 * k))
         end do
     end function blend
