@@ -72,6 +72,8 @@ module fortui_term
         ! Bold text in the first eight colours shows the bright eight, as VTE
         ! and xterm do by default (ls draws directories in bold blue).
         logical :: bold_bright = .true.
+        ! Bold text in the font's bold face; off, only its colour shows it.
+        logical :: allow_bold = .true.
         ! Cursor colour (ui_rgba; 0: the text colour) and shape (CURSOR_*);
         ! a program's DECSCUSR overrides the shape until it resets it.
         integer(int32) :: cursor_color = 0
@@ -183,6 +185,7 @@ contains
         t%cell_px_w = max(1, cell_px_w)
         t%cell_px_h = max(1, cell_px_h)
         t%vt%bold_bright = t%bold_bright
+        t%vt%allow_bold = t%allow_bold
         call vt_open(t%vt, t%rows, t%cols)
         t%vt%cell_px_w = t%cell_px_w
         t%vt%cell_px_h = t%cell_px_h

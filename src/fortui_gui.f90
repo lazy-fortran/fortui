@@ -63,7 +63,7 @@ module fortui_gui
         cpu_texture_share, cpu_texture_release, cpu_layer_set, cpu_layer_release
     use fortfont, only: font_glyph_at, font_advance_units
     use fortui_icon_theme, only: icon_art_t, icon_theme_art
-    use fortfont, only: font_t, glyph_t, font_open_file, font_set_hinting, font_has, font_glyph, font_kerning_units, &
+    use fortfont, only: font_t, glyph_t, font_open_file, font_set_hinting, font_set_style, font_has, font_glyph, font_kerning_units, &
         font_advance, font_advance26, font_glyph_box
     use fortui_system, only: appkit_present, appkit_event, appkit_pending, appkit_appearance, &
         appkit_text_width, native_open, native_poll, native_result, native_close
@@ -90,8 +90,6 @@ module fortui_gui
         integer :: face = 0, px = 0
         character(len=64) :: family = ""
         logical :: bold = .false., italic = .false.
-        ! The font has no such face: glyphs are drawn twice or slanted instead.
-        logical :: embolden = .false., slant = .false.
         character(len=:), allocatable :: path ! of the font, and its face there
         integer :: index = 0
         ! Slots are reused; the epoch tells a glyph of an earlier occupant apart.
@@ -973,8 +971,7 @@ contains
             ascent=slots(regular)%ascent)
         path = ""
         if (allocated(slots(regular)%font%sfnt%family) .and. .not. slots(regular)%mono) &
-            call font_lookup(slots(regular)%font%sfnt%family, trim(adjustl(trim(merge("Bold", "    ", &
-            bold)) // " " // merge("Italic", "      ", italic))), 0, path, index=idx)
+            call font_lookup(slots(regular)%font%sfnt%family, style_name(bold, italic), 0, path, index=idx)
         slots(k)%ok = len(path) > 0
         if (slots(k)%ok) slots(k)%ok = font_open_file(slots(k)%font, path, slots(k)%px, idx)
         if (.not. slots(k)%ok) slots(k)%ok = font_open_file(slots(k)%font, slots(k)%path, &
@@ -985,9 +982,16 @@ contains
             return
         end if
         call font_set_hinting(slots(k)%font, .true.)
-        slots(k)%embolden = bold .and. slots(k)%font%sfnt%weight < 600
-        slots(k)%slant = italic .and. .not. slots(k)%font%sfnt%italic
+        call font_set_style(slots(k)%font, bold, italic)
     end function cell_slot
+
+    pure function style_name(bold, italic) result(style)
+        logical, intent(in) :: bold, italic
+        character(len=:), allocatable :: style
+        style = ""
+        if (bold) style = "Bold"
+        if (italic) style = trim(adjustl(style // " Italic"))
+    end function style_name
 
     integer function run_slot(family, bold, italic, px) result(k)
         !! The font of a canvas run's family at `px` pixels: the same family
@@ -1011,8 +1015,7 @@ contains
             slot_epoch = slot_epoch + 1
         end if
         used = ui_font_used(family, bold, italic)
-        style = trim(adjustl(trim(merge("Bold  ", "      ", bold)) // " " // &
-            trim(merge("Italic", "      ", italic))))
+        style = style_name(bold, italic)
         call font_lookup(used, style, 0, path, index=idx)
         if (len(path) == 0) call font_lookup(used, "", 0, path, index=idx)
         k = nslots + 1
@@ -1025,6 +1028,7 @@ contains
             k = 0
             return
         end if
+        call font_set_style(slots(k)%font, bold, italic)
         slots(k)%light = .true.
         slots(k)%height = slots(k)%font%height
         slots(k)%ascent = slots(k)%font%ascent
@@ -1351,12 +1355,16 @@ contains
             end if
             if (.not. slots(slot)%tried_fallback(j)) then
                 slots(slot)%tried_fallback(j) = .true.
-                call font_lookup(trim(FALLBACK_FAMILIES(j)), "", 0, path, index=idx)
+                call font_lookup(trim(FALLBACK_FAMILIES(j)), style_name(slots(slot)%bold, &
+                    slots(slot)%italic), 0, path, index=idx)
                 if (len(path) > 0) then
                     slots(slot)%has_fallback(j) = font_open_file(slots(slot)%fallback(j), path, &
                         slots(slot)%px, idx)
-                    if (slots(slot)%has_fallback(j)) &
+                    if (slots(slot)%has_fallback(j)) then
                         call font_set_hinting(slots(slot)%fallback(j), .true.)
+                        call font_set_style(slots(slot)%fallback(j), slots(slot)%bold, &
+                            slots(slot)%italic)
+                    end if
                 end if
             end if
             if (.not. slots(slot)%has_fallback(j)) cycle
@@ -2064,14 +2072,14 @@ contains
         real, intent(in) :: x, y, line_h
         integer, intent(in) :: slot
         integer(int32), intent(in) :: colour
-        integer :: pos, cp, g, pen, base, pen26, adv26, left, w, width, xstart, k
-        integer :: first, last, lean
+        integer :: pos, cp, g, pen, base, pen26, adv26, left, w, width, xstart
         real :: c(4), x0, y0, x1, y1, u0, v0, u1, v1, white(4)
         if (slot == 0) return
         call unpack(colour, c)
         white = [1.0, 1.0, 1.0, c(4)]
         base = text_base(self, slot, y, line_h)
-        call line_extent(slot, str, width, xstart)
+        xstart = 0 ! a cell's character stands at the cell, wherever its ink begins
+        if (slots(slot)%face /= FACE_CELL) call line_extent(slot, str, width, xstart)
         pen26 = 0
         pos = 1
         do while (pos <= len(str))
@@ -2081,30 +2089,18 @@ contains
             pen = nint(x) + xstart + floor26(pen26)
             associate (e => self%glyphs(g))
                 if (e%page > 0) then
-                    do k = 0, merge(1, 0, slots(slot)%embolden)
-                        first = 0
-                        do while (first < e%h) ! rows of a slanted glyph move by whole pixels
-                            last = e%h
-                            lean = 0
-                            if (slots(slot)%slant) then
-                                lean = floor(real(e%top - first - 1) / 5.0)
-                                last = min(e%h, e%top - 5 * lean)
-                            end if
-                            x0 = real(pen + e%left + lean + k * max(1, slots(slot)%px / 16))
-                            y0 = real(base - e%top + first)
-                            x1 = x0 + real(e%w)
-                            y1 = real(base - e%top + last)
-                            u0 = real(e%x) / ATLAS
-                            v0 = real(e%y + first) / self%pages(e%page)%height
-                            u1 = real(e%x + e%w) / ATLAS
-                            v1 = real(e%y + last) / self%pages(e%page)%height
-                            call gfx_add_quad(self%list, self%clip, self%pages(e%page)%texture, &
-                                .false., reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4]), &
-                                reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), &
-                                merge(white, c, e%colour))
-                            first = last
-                        end do
-                    end do
+                    x0 = real(pen + e%left)
+                    y0 = real(base - e%top)
+                    x1 = x0 + real(e%w)
+                    y1 = y0 + real(e%h)
+                    u0 = real(e%x) / ATLAS
+                    v0 = real(e%y) / self%pages(e%page)%height
+                    u1 = real(e%x + e%w) / ATLAS
+                    v1 = real(e%y + e%h) / self%pages(e%page)%height
+                    call gfx_add_quad(self%list, self%clip, self%pages(e%page)%texture, .false., &
+                        reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4]), &
+                        reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), &
+                        merge(white, c, e%colour))
                 end if
             end associate
             pen26 = pen26 + adv26
@@ -2645,8 +2641,9 @@ contains
                 if (cp <= 32 .or. iand(l%attr(k), CELL_CONT) /= 0) cycle
                 call encode(cp, buf, nb)
                 call add_line(self, buf(1:nb), real(nint(x0 + real(col) * cw)), y0 + real(r) * ch, ch, &
-                    cell_slot(face_px(FACE_CELL, px), iand(l%attr(k), CELL_BOLD) /= 0, &
-                    iand(l%attr(k), CELL_ITALIC) /= 0), l%fg(k))
+                    cell_slot(face_px(FACE_CELL, px), &
+                    iand(l%attr(k), CELL_BOLD) /= 0 .and. .not. is_drawing(cp), &
+                    iand(l%attr(k), CELL_ITALIC) /= 0 .and. .not. is_drawing(cp)), l%fg(k))
             end do
         end do
         t = max(1.0, real(nint(self%scale)))
@@ -2688,6 +2685,14 @@ contains
                     ch], c, c, [0.0, 0.0, 0.0, 0.0])
             end do
         end subroutine edges
+        pure logical function is_drawing(cp)
+            !! Lines, blocks and mosaics: they join their neighbours, so they
+            !! have no bold or slanted form.
+            integer, intent(in) :: cp
+            is_drawing = (cp >= int(z'2500') .and. cp <= int(z'259F')) .or. &
+                (cp >= int(z'25E2') .and. cp <= int(z'25E5')) .or. &
+                (cp >= int(z'1FB00') .and. cp <= int(z'1FBAF'))
+        end function is_drawing
         pure integer function alpha(rgba)
             integer(int32), intent(in) :: rgba
             alpha = iand(ishft(rgba, -24), 255_int32)
