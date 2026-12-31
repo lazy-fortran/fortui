@@ -6,6 +6,7 @@ module fortui_canvas
     !! layer's internal `version`. Vertex layers hold positions shared by several
     !! point/line layers. Backends own a `canvas_realizer_t` that remembers which
     !! versions they realized, so data is uploaded only after a real change.
+    use iso_c_binding, only: c_f_pointer, c_loc
     use iso_fortran_env, only: int32
     use fortui_frame, only: canvas_view_t, ui_frame_t, ui_layer_ref_t, LAYER_POINTS, &
         LAYER_LINES, LAYER_VERTICES, LAYER_IMAGE, LAYER_CELLS, LAYER_MESH, LAYER_SPRITES
@@ -15,6 +16,9 @@ module fortui_canvas
 
     public :: canvas_view_t, LAYER_POINTS, LAYER_LINES, LAYER_VERTICES, LAYER_IMAGE, LAYER_CELLS, &
         LAYER_MESH, LAYER_SPRITES
+
+    integer, parameter, public :: LENT_AREAS = 32
+    public :: image_pixels
 
     type, public :: canvas_events_t
         !! Pointer semantics for one canvas in one frame. World coordinates use the
@@ -97,6 +101,10 @@ module fortui_canvas
         real, allocatable :: xy(:, :)
         real, allocatable :: sizes(:)
         integer(int32), allocatable :: rgba(:)
+        ! An image that its owner keeps, instead of rgba. Its last changed areas in
+        ! a ring, and how many there were: more than fit mean all of the image
+        integer(int32), pointer, contiguous :: lent(:, :) => null()
+        integer :: area(4, LENT_AREAS) = 0, area_count = 0
         integer(int32), allocatable :: indices(:)
         logical :: world_size = .true.
         real :: min_pixels = 1.0
@@ -138,6 +146,7 @@ module fortui_canvas
         procedure :: submit_points => store_submit_points
         procedure :: submit_lines => store_submit_lines
         procedure :: submit_image => store_submit_image
+        procedure :: submit_lent => store_submit_lent
         procedure :: submit_sprites => store_submit_sprites
         procedure :: submit_cells => store_submit_cells
         procedure :: submit_mesh => store_submit_mesh
@@ -306,6 +315,9 @@ contains
         if (allocated(from%xy)) call move_alloc(from%xy, to%xy)
         if (allocated(from%sizes)) call move_alloc(from%sizes, to%sizes)
         if (allocated(from%rgba)) call move_alloc(from%rgba, to%rgba)
+        to%lent => from%lent
+        to%area = from%area
+        to%area_count = from%area_count
         if (allocated(from%indices)) call move_alloc(from%indices, to%indices)
         to%world_size = from%world_size
         to%min_pixels = from%min_pixels
@@ -513,6 +525,7 @@ contains
             if (l%has_data .and. l%generation == generation .and. &
                 l%image_width == w .and. l%image_height == h) return
             if (allocated(l%rgba)) deallocate(l%rgba)
+            nullify(l%lent)
             allocate(l%rgba(w * h))
             do j = 1, h
                 l%rgba((j - 1) * w + 1:j * w) = rgba(:, j)
@@ -524,6 +537,57 @@ contains
             l%has_data = .true.
         end associate
     end function store_submit_image
+
+    integer function store_submit_lent(self, key, generation, pixels, areas, rect, frame_no) &
+            result(slot)
+        !! An image layer without a copy: `pixels` stay where they are and as
+        !! they are until the frame is painted. Since the last generation only
+        !! `areas` (x, y from 0, width, height) have changed.
+        class(canvas_store_t), intent(inout) :: self
+        character(*), intent(in) :: key
+        integer, intent(in) :: generation, frame_no, areas(:, :)
+        integer(int32), intent(in), contiguous, target :: pixels(:, :)
+        real, intent(in) :: rect(4)
+        integer :: k
+        logical :: is_same_size
+
+        slot = self%acquire(key, LAYER_IMAGE, frame_no)
+        if (slot == 0) return
+        associate(l => self%layers(slot))
+            if (any(l%rect /= rect)) l%index_version = l%index_version + 1
+            l%rect = rect
+            is_same_size = l%has_data .and. associated(l%lent) .and. &
+                l%image_width == size(pixels, 1) .and. l%image_height == size(pixels, 2)
+            l%lent => pixels                          ! its owner may have moved it
+            if (is_same_size .and. l%generation == generation) return
+            if (allocated(l%rgba)) deallocate(l%rgba)
+            if (is_same_size) then
+                do k = 1, size(areas, 2)
+                    l%area(:, 1 + mod(l%area_count, LENT_AREAS)) = areas(:, k)
+                    l%area_count = l%area_count + 1
+                end do
+            else
+                l%area_count = l%area_count + LENT_AREAS + 1
+            end if
+            l%image_width = size(pixels, 1)
+            l%image_height = size(pixels, 2)
+            l%generation = generation
+            l%version = l%version + 1
+            l%has_data = .true.
+        end associate
+    end function store_submit_lent
+
+    subroutine image_pixels(l, pixels)
+        !! Of an image layer, row by row from the top.
+        type(canvas_layer_t), intent(in), target :: l
+        integer(int32), intent(out), pointer, contiguous :: pixels(:)
+        nullify(pixels)
+        if (associated(l%lent)) then
+            call c_f_pointer(c_loc(l%lent), pixels, [size(l%lent)])
+        else if (allocated(l%rgba)) then
+            pixels => l%rgba
+        end if
+    end subroutine image_pixels
 
     integer function store_submit_sprites(self, key, texture, generation, xy, uv, alpha, frame_no) &
             result(slot)

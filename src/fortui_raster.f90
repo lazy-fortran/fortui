@@ -14,7 +14,7 @@ module fortui_raster
     use iso_fortran_env, only: int32
     use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, LAYER_POINTS, &
         LAYER_LINES, LAYER_IMAGE, LAYER_SPRITES
-    use fortui_canvas, only: canvas_store_t, canvas_layer_t
+    use fortui_canvas, only: canvas_store_t, canvas_layer_t, image_pixels
     !$ use omp_lib, only: omp_get_max_threads
     implicit none
     private
@@ -290,10 +290,12 @@ contains
         type(raster_map_t), intent(in) :: map
         integer :: i, n, a, ia, ib, aa, ab
         real :: scale, rad, thick
+        integer(int32), pointer, contiguous :: pixels(:)
 
         if (ref%slot <= 0) return
         if (ref%kind == LAYER_IMAGE) then
-            call raster_image(r, store%layers(ref%slot)%rgba, &
+            call image_pixels(store%layers(ref%slot), pixels)
+            call raster_image(r, pixels, &
                 store%layers(ref%slot)%image_width, store%layers(ref%slot)%image_height, &
                 store%layers(ref%slot)%rect, node, map, y0, y1)
             return
