@@ -196,6 +196,9 @@ module fortui_gui
         integer :: npages = 0
         type(win_event_t), allocatable :: queue(:)
         integer :: nqueue = 0
+        logical :: has_rest = .false.               ! the queue is what the last frame left
+        ! When the last frame had taken all events, and when those of this one came at the earliest
+        double precision :: listened_at = 0d0, heard_at = 0d0
         logical :: pointer_down = .false.
         logical :: redraw = .false.
         real :: retry_delay = 0.0
@@ -359,6 +362,7 @@ contains
         self%window_bg = -1.0
         self%frame_no = 0
         self%nqueue = 0
+        self%has_rest = .false.
         self%redraw = .false.
         self%retry_delay = 0.0
         self%last_run_z = -1.0
@@ -625,6 +629,9 @@ contains
             do while (win_next_event(self%win, ev))
                 call enqueue(self, ev)
             end do
+        end if
+        if (.not. self%has_rest) self%heard_at = merge(self%listened_at, now, self%nqueue > 0)
+        if (.not. self%offscreen) then
             if (wait .and. self%nqueue == 0 .and. .not. self%close_requested .and. .not. file_ready &
                 .and. appkit_pending() == 0) then
                 timeout = self%wake_in
@@ -653,12 +660,15 @@ contains
                 end do
                 now = real(win_time(), kind(1.0d0))
                 call input_set_time(input, now)
+                self%heard_at = now
                 if (self%zoom_settled_at > 0d0 .and. now >= self%zoom_settled_at) then
                     self%zoom_settled_at = -1d0
                     self%redraw = .true.
                 end if
             end if
         end if
+        self%listened_at = now
+        input%click_time = self%heard_at
         call apply_events(self, input)
         if (theme%kind == STYLE_NATIVE) call native_events(input)
         if (file_ready) input%resized = .true.
@@ -705,8 +715,15 @@ contains
         type(gui_backend_t), intent(inout) :: self
         type(input_state_t), intent(inout) :: input
         integer :: k
+        logical :: has_press
+        has_press = .false.
         do k = 1, self%nqueue
             associate (ev => self%queue(k))
+                ! A frame knows one press. The next one belongs to the next frame.
+                if (ev%kind == WIN_EV_BUTTON_DOWN .and. ev%button == 1) then
+                    if (has_press) exit
+                    has_press = .true.
+                end if
                 select case (ev%kind)
                 case (WIN_EV_CLOSE)
                     self%close_requested = .true.
@@ -766,7 +783,9 @@ contains
                 end select
             end associate
         end do
-        self%nqueue = 0
+        self%queue(:self%nqueue - k + 1) = self%queue(k:self%nqueue)
+        self%nqueue = self%nqueue - k + 1
+        self%has_rest = self%nqueue > 0
     end subroutine apply_events
 
     pure integer function mods_of(m)

@@ -11,7 +11,7 @@ program test_gui
     !!   strip below its last row keeps the canvas fill;
     !! - an application's window background replaces the theme's window face.
     use iso_c_binding
-    use iso_fortran_env, only: int8, int32
+    use iso_fortran_env, only: int8, int32, int64
     use fortui
     use fortui_gui, only: gui_backend_t, gui_read_pixels, gui_inject, gui_is_available, gui_frame_cursor
     use fortui_context, only: fortui_context_t, get_default_context
@@ -25,6 +25,7 @@ program test_gui
     call test_theme_text()
     call test_fluent_corner()
     call test_quick_click()
+    call test_double_click()
     call test_image_first_frame()
     call test_mesh_depth()
     call test_cell_grid_edges()
@@ -353,6 +354,68 @@ contains
         call check(clicks == 100, "quick click activates the button under it")
         call ui_shutdown()
     end subroutine test_quick_click
+
+    subroutine test_double_click()
+        !! Two clicks are a double click also for a program that was busy: when
+        !! both wait for its next frame, and when the second came while it worked.
+        type(gui_backend_t) :: b
+        integer :: stat, clicked(2)                  ! frames with a click, and with a double click
+        b%offscreen = .true.
+        call ui_init(b, 120, 80, "test", stat=stat)
+        if (stat /= 0) return
+        call push_motion(40.0, 40.0)
+        call canvas_clicks(3, clicked)
+        call push_click()
+        call push_click()
+        call canvas_clicks(4, clicked)
+        call check(all(clicked == [2, 1]), "two waiting clicks are a double click")
+        call push_click()
+        call canvas_clicks(2, clicked)
+        call work()
+        call push_click()
+        call canvas_clicks(2, clicked)
+        call check(all(clicked == [1, 1]), "a click during work comes in time")
+        call push_click()
+        call canvas_clicks(2, clicked)
+        call work()
+        call canvas_clicks(1, clicked)
+        call push_click()
+        call canvas_clicks(2, clicked)
+        call check(all(clicked == [1, 0]), "a late click is a single one")
+        call ui_shutdown()
+    end subroutine test_double_click
+
+    subroutine push_click()
+        call push_button(.true., 40.0, 40.0)
+        call push_button(.false., 40.0, 40.0)
+    end subroutine push_click
+
+    subroutine canvas_clicks(frames, clicked)
+        integer, intent(in) :: frames
+        integer, intent(out) :: clicked(2)
+        type(canvas_view_t) :: view
+        type(canvas_events_t) :: events
+        integer :: k
+        clicked = 0
+        do k = 1, frames
+            call ui_frame_begin()
+            call canvas_begin("c", view, events, width=100.0, height=60.0)
+            call canvas_end()
+            call ui_present()
+            if (events%clicked) clicked(1) = clicked(1) + 1
+            if (events%double_clicked) clicked(2) = clicked(2) + 1
+        end do
+    end subroutine canvas_clicks
+
+    subroutine work()
+        !! Longer than the time between two clicks.
+        integer(int64) :: start, now, rate
+        call system_clock(start, rate)
+        do
+            call system_clock(now)
+            if (now - start > rate / 2) exit
+        end do
+    end subroutine work
 
     subroutine test_image_first_frame()
         !! One frame, then read: the image's red pixels are on screen at once.
