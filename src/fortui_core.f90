@@ -314,6 +314,7 @@ contains
             ! Asked for since the last present
             if (ctx%frame_requested) ctx%wait_next = .false.
             ctx%frame_requested = .false.
+            if (ctx%wait_next .and. ctx%wake_at >= 0d0) call wake_no_later(ctx)
             call input_begin_frame(ctx%input)
             call ctx%backend%poll(ctx%input, ctx%wait_next)
         end if
@@ -371,6 +372,14 @@ contains
         ctx%in_frame = .true.
     end subroutine ui_frame_begin
 
+    subroutine wake_no_later(ctx)
+        !! The backend waits for input at most until the time of ui_wake_after.
+        type(fortui_context_t), intent(inout) :: ctx
+        real :: left
+        left = real(max(0d0, ctx%wake_at - ui_time()))
+        if (ctx%backend%wake_in < 0.0 .or. left < ctx%backend%wake_in) ctx%backend%wake_in = left
+    end subroutine wake_no_later
+
     subroutine ui_present()
         !! Close the composition: check container balance, release absent widgets
         !! and layers, decide idle waiting and hand the frame to the backend.
@@ -403,7 +412,7 @@ contains
                 ctx%wake_at = -1d0
                 ctx%wait_next = .false.
             else if (ctx%wait_next) then
-                ctx%backend%wake_in = real(ctx%wake_at - ui_time())
+                call wake_no_later(ctx)
             end if
         end if
         if (ctx%wait_next .and. theme_follows_desktop()) then

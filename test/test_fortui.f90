@@ -174,6 +174,11 @@ program test_fortui
     st = ui_stats()
     call check(st%last_present_waits .and. st%wake_in > 0.2 .and. st%wake_in <= 0.3, &
         "a timer bounds the idle wait")
+    call ui_wake_after(0.1)
+    call ui_frame_begin()
+    st = ui_stats()
+    call check(st%wake_in <= 0.1, "also one set between two frames")
+    call ui_present()
     call execute_command_line("sleep 0.31")
     call ui_frame_begin()
     call ui_present()
