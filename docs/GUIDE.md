@@ -250,6 +250,14 @@ type(terminal_view_t), save :: v
 call terminal("term", t, v, 14.0, UI_FILL, UI_FILL)   ! the user's shell
 ```
 
+A cell shows one character or one cluster of them: flags, skin tones, joined
+emoji, keycaps and letters with marks, as wide as tmux 3.8 counts them (mode
+2027). Lines, blocks, braille dots and powerline separators are drawn to the
+size of the cell, so that they join. What the cell font lacks comes from the
+installed Noto, DejaVu, CJK, emoji and Nerd fonts, and each such glyph is
+moved and, where needed, shrunk into its cells. A symbol between two spaces may
+reach into the space behind it.
+
 The widget takes every key while focused (Tab included; Ctrl+Shift chords stay
 with the application), copies the pointer selection with Ctrl+Shift+C, pastes
 with Ctrl+Shift+V, scrolls back with the wheel and Shift+Page Up/Down, forwards

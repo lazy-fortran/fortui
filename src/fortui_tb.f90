@@ -13,7 +13,7 @@ module fortui_tb
     use fortui_text, only: utf8_encode
     use fortui_tty, only: tty_open, tty_close, tty_read, tty_write, tty_size, TTY_NOTHING, &
         TTY_RESIZED, TTY_WOKEN, TTY_LOST
-    use fortui_vt, only: char_width
+    use fortui_clusters, only: cluster_width
     implicit none
     private
 
@@ -318,7 +318,7 @@ contains
             x = 1
             do while (x <= back%w)
                 ch = back%ch(x, y)
-                w = max(1, char_width(int(ch)))
+                w = max(1, cluster_width(int(ch)))
                 if (x + w - 1 > back%w) then
                     w = 1
                     ch = 32

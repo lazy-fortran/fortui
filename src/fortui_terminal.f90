@@ -15,6 +15,7 @@ module fortui_terminal
     use fortui_canvas, only: canvas_view_t, canvas_events_t
     use fortui_input, only: key_press_t, KEY_NONE, KEY_PAGE_UP, KEY_PAGE_DOWN, MOD_CTRL, MOD_ALT, &
         MOD_SHIFT, UI_DRAG_TEXT, UI_DRAG_FILES
+    use fortui_text, only: utf8_encode
     use fortui_frame, only: CELL_UNDERLINE, CELL_CONT, CELL_CURSOR, CELL_BAR
     use fortui_term, only: term_t, term_open, term_pump, term_key, term_paste, term_resize, &
         term_mouse, term_row, CURSOR_BAR, CURSOR_UNDERLINE
@@ -423,7 +424,7 @@ contains
                     if (iand(rattr(c + 1), CELL_CONT) /= 0) cycle
                     cpv = rcp(c + 1)
                 end if
-                line_text = line_text // utf8(cpv)
+                line_text = line_text // utf8_encode(int(cpv))
             end do
             text = text // trim(line_text)
             if (line < hi(1)) text = text // new_line("a")
@@ -570,24 +571,6 @@ contains
         integer(int32), intent(in) :: rgba
         opaque = ior(iand(rgba, int(z'00FFFFFF', int32)), ishft(-1_int32, 24))
     end function opaque
-
-    pure function utf8(cp) result(s)
-        integer(int32), intent(in) :: cp
-        character(len=:), allocatable :: s
-        integer :: c
-        c = int(cp)
-        if (c < 128) then
-            s = achar(c)
-        else if (c < 2048) then
-            s = achar(ior(192, ishft(c, -6))) // achar(ior(128, iand(c, 63)))
-        else if (c < 65536) then
-            s = achar(ior(224, ishft(c, -12))) // achar(ior(128, iand(ishft(c, -6), 63))) // &
-                achar(ior(128, iand(c, 63)))
-        else
-            s = achar(ior(240, ishft(c, -18))) // achar(ior(128, iand(ishft(c, -12), 63))) // &
-                achar(ior(128, iand(ishft(c, -6), 63))) // achar(ior(128, iand(c, 63)))
-        end if
-    end function utf8
 
     function itoa(i) result(s)
         integer, intent(in) :: i

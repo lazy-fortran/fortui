@@ -4,6 +4,8 @@ program test_vt
     !! characters, autowrap, the scrollback ring, resizing and key encoding.
     use iso_fortran_env, only: int32
     use fortui_vt
+    use fortui_text, only: utf8_encode
+    use fortui_clusters, only: cluster_is_emoji
     implicit none
 
     type(vt_t) :: vt
@@ -129,6 +131,9 @@ program test_vt
     call vt_take_output(vt, out)
     call check(out == E // "OA", "application cursor keys")
 
+    call test_widths()
+    call test_clusters()
+
     if (failures > 0) error stop "terminal engine tests failed"
     print *, "fortui terminal engine tests passed"
 
@@ -142,6 +147,80 @@ contains
             call vt_feed(vt, s, pos, ev)
         end do
     end subroutine feed
+
+    subroutine test_widths()
+        !! Widths as Unicode 16 has them: EastAsianWidth.txt, and 0 for marks.
+        integer, parameter :: CELLS(2, 14) = reshape([int(z'26A1'), 2, int(z'2705'), 2, &
+            int(z'2764'), 1, int(z'26A0'), 1, int(z'1F321'), 1, int(z'1F389'), 2, int(z'1FAE0'), 2, &
+            int(z'3042'), 2, int(z'FF76'), 1, int(z'FF21'), 2, int(z'303F'), 1, int(z'0E31'), 0, &
+            int(z'0301'), 0, int(z'F015'), 1], [2, 14])
+        integer :: j
+        do j = 1, size(CELLS, 2)
+            call check(char_width(CELLS(1, j)) == CELLS(2, j), "width of " // utf8_encode(CELLS(1, j)))
+        end do
+    end subroutine test_widths
+
+    subroutine test_clusters()
+        !! What programs and tmux 3.8 count as one place takes one: the cell
+        !! holds all of it and gives it back when copied.
+        integer, parameter :: Z = int(z'200D'), V = int(z'FE0F')
+        call one([int(z'1F1E6'), int(z'1F1F9')], 2, "a flag")
+        call one([int(z'1F44D'), int(z'1F3FD')], 2, "a skin tone")
+        call one([int(z'261D'), int(z'1F3FD')], 2, "a skin tone on a narrow hand")
+        call one([int(z'1F468'), Z, int(z'1F469'), Z, int(z'1F467'), Z, int(z'1F466')], 2, "a family")
+        call one([int(z'1F3F3'), V, Z, int(z'1F308')], 2, "a joined flag")
+        call one([int(z'2764'), V], 2, "a coloured heart")
+        call one([iachar("1"), V, int(z'20E3')], 2, "a keycap")
+        call one([int(z'1F3F4'), int(z'E0067'), int(z'E0062'), int(z'E007F')], 2, "a tag flag")
+        call one([iachar("x"), int(z'0302')], 1, "a letter with a mark")
+        call feed(E // "c" // text([int(z'1F1E6'), int(z'1F1F9'), int(z'1F1E9'), int(z'1F1EA')]))
+        call check(vt%cc == 4 .and. vt%cp(3, vt_line(vt, 0)) /= vt%cp(1, vt_line(vt, 0)), "two flags")
+        call feed(E // "c" // text([int(z'2605'), int(z'1F3FD')]))
+        call check(vt%cc == 3 .and. vt%cp(1, vt_line(vt, 0)) == int(z'2605'), "a star takes no skin tone")
+        call feed(E // "c" // text([int(z'1F1E6')]) // E // "[1;5H" // E // "[1;2H" // "b" // E // &
+            "[1;2H" // text([int(z'1F1F9')]))
+        call check(vt%cp(2, vt_line(vt, 0)) == int(z'1F1F9'), "half a flag written elsewhere is alone")
+        ! Composed characters are the font's own.
+        call feed(E // "c" // text([iachar("e"), int(z'0301'), int(z'1112'), int(z'1161'), int(z'11AB')]))
+        call check(vt%cc == 3 .and. vt%cp(1, vt_line(vt, 0)) == int(z'E9') .and. &
+            vt%cp(2, vt_line(vt, 0)) == int(z'D55C'), "letters and syllables compose")
+        ! At the right margin nothing moves to the next line.
+        call feed(E // "c" // E // "[1;10H" // text([int(z'2764'), V]) // "a")
+        call check(vt%cp(1, vt_line(vt, 1)) == iachar("a"), "a heart in the last column")
+        call feed(E // "c" // text([int(z'0301')]) // "a")
+        call check(vt%cp(1, vt_line(vt, 0)) == iachar("a"), "a mark with nothing before it")
+        call vt_take_output(vt, out)
+        call feed(E // "[?2027$p")
+        call vt_take_output(vt, out)
+        call check(out == E // "[?2027;3$y", "programs can ask for it (mode 2027)")
+    end subroutine test_clusters
+
+    subroutine one(points, width, what)
+        !! Printed code point by code point over itself, as tmux does.
+        integer, intent(in) :: points(:), width
+        character(len=*), intent(in) :: what
+        integer :: j, cell
+        call feed(E // "c")
+        do j = 1, size(points)
+            call feed(E // "[1;1H" // text(points(:j)))
+        end do
+        call check(vt%cc == width, what // " takes its cells")
+        cell = vt%cp(1, vt_line(vt, 0))
+        call check(utf8_encode(cell) == text(points), what // " is copied whole")
+        call check(cluster_is_emoji(cell) .eqv. width == 2, what // " in colour or not")
+        call feed("|")
+        call check(vt%cp(width + 1, vt_line(vt, 0)) == iachar("|"), what // " ends there")
+    end subroutine one
+
+    function text(points) result(s)
+        integer, intent(in) :: points(:)
+        character(len=:), allocatable :: s
+        integer :: j
+        s = ""
+        do j = 1, size(points)
+            s = s // utf8_encode(points(j))
+        end do
+    end function text
 
     function row(r) result(s)
         integer, intent(in) :: r

@@ -5,6 +5,7 @@ module fortui_text
     !! (advance = factor * size per code point); a graphical backend installs a
     !! measured per-code-point advance table for the font it actually draws with.
     use iso_fortran_env, only: int64, real64
+    use fortui_clusters, only: cluster_points
     implicit none
     private
 
@@ -117,11 +118,22 @@ contains
         nbytes = need + 1
     end subroutine utf8_decode
 
-    pure function utf8_encode(cp) result(out)
+    pure recursive function utf8_encode(cp) result(out)
+        !! The bytes of a code point, or of all those a cell shows as one.
         integer, intent(in) :: cp
         character(len=:), allocatable :: out
-        integer :: c
+        integer, allocatable :: points(:)
+        integer :: c, k
 
+        if (cp > 1114111) then
+            points = cluster_points(cp)
+            out = ""
+            if (points(1) == cp) return ! no such cluster
+            do k = 1, size(points)
+                out = out // utf8_encode(points(k))
+            end do
+            return
+        end if
         c = cp
         if (c < 0 .or. c > 1114111) c = REPLACEMENT
         if (c < 128) then
