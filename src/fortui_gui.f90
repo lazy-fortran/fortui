@@ -35,6 +35,7 @@ module fortui_gui
     use fortui_records, only: frame_records
     use fortui_text, only: text_use_measurement, text_use_cell_measure, utf8_encode
     use fortui_fonts, only: font_for, font_lookup
+    use fortui_vt, only: char_width
     use fortui_measure, only: ui_font_used
     use fortui_error, only: report_error
     use fortwin, only: window_t, win_event_t, win_open, win_close, win_next_event, win_wait, &
@@ -75,8 +76,13 @@ module fortui_gui
     integer, parameter :: ATLAS_FIRST = 256 ! height of the first page, each further one is twice as high
     integer, parameter :: MAX_SLOTS = 256
     integer, parameter :: MIP_LEVELS = 16 ! halvings of an image kept on the GPU
-    character(len=*), parameter :: FALLBACK_FAMILIES(3) = [character(len=20) :: &
-        "DejaVu Sans Mono", "Noto Sans Symbols 2", "Noto Color Emoji"]
+    character(len=*), parameter :: FALLBACK_FAMILIES(10) = [character(len=20) :: &
+        "DejaVu Sans Mono", "Noto Sans Symbols 2", "Noto Color Emoji", &
+        "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", &
+        "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB"]
+    ! The families from here on are East Asian, files of up to 20 MB: read only
+    ! for wide characters.
+    integer, parameter :: FIRST_EAST_ASIAN = 4
 
     type :: face_slot_t
         !! A theme face at a pixel size, or a family of canvas runs (face
@@ -91,8 +97,9 @@ module fortui_gui
         ! Slots are reused; the epoch tells a glyph of an earlier occupant apart.
         integer :: epoch = 0
         type(font_t) :: font
-        type(font_t) :: fallback(3)
-        logical :: has_fallback(3) = .false., tried_fallback(3) = .false.
+        type(font_t) :: fallback(size(FALLBACK_FAMILIES))
+        logical :: has_fallback(size(FALLBACK_FAMILIES)) = .false.
+        logical :: tried_fallback(size(FALLBACK_FAMILIES)) = .false.
         logical :: mono = .false. ! monochrome (pixel designs)
         logical :: light = .false. ! light hinting: fractional advances (as SDL_ttf)
         integer :: height = 0, ascent = 0
@@ -1330,7 +1337,7 @@ contains
     end subroutine record_runs
 
     subroutine pick(slot, cp, which)
-        !! Which font draws a code point: 0 the face, 1..3 a fallback (the face's
+        !! Which font draws a code point: 0 the face, else a fallback (the face's
         !! own glyph for missing characters when no font has it).
         integer, intent(in) :: slot, cp
         integer, intent(out) :: which
@@ -1339,6 +1346,9 @@ contains
         which = 0
         if (font_has(slots(slot)%font, cp)) return
         do j = 1, size(FALLBACK_FAMILIES)
+            if (j == FIRST_EAST_ASIAN) then
+                if (char_width(cp) /= 2) return
+            end if
             if (.not. slots(slot)%tried_fallback(j)) then
                 slots(slot)%tried_fallback(j) = .true.
                 call font_lookup(trim(FALLBACK_FAMILIES(j)), "", 0, path, index=idx)
