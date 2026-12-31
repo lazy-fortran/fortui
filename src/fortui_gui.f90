@@ -20,7 +20,7 @@ module fortui_gui
     use fortui_frame, only: ui_frame_t, ui_node_t, ui_layer_ref_t, LAYER_POINTS, LAYER_IMAGE, LAYER_CELLS, LAYER_MESH, LAYER_SPRITES, &
         CELL_BOLD, CELL_ITALIC, CELL_UNDERLINE, CELL_STRIKE, CELL_CONT, CELL_WIDE, CELL_CURSOR, CELL_BAR, &
         UI_TEXT_INPUT, UI_TEXT_AREA, UI_LINK
-    use fortui_canvas, only: canvas_layer_t, canvas_store_t
+    use fortui_canvas, only: canvas_layer_t, canvas_store_t, image_pixels, LENT_AREAS
     use fortui_job, only: job_t, job_start, job_done, job_wait
     use fortui_mesh, only: canvas_camera_t, mesh_raster
     use fortui_input, only: input_state_t, input_host_event, input_update_pointer, input_drag_over, input_drop, input_scroll, input_pinch, &
@@ -59,7 +59,7 @@ module fortui_gui
         gpu_resize, gpu_render, gpu_read, gpu_texture_create, gpu_texture_update, &
         gpu_texture_release, gpu_layer_set, gpu_layer_release
     use fortgfx_cpu, only: gfx_cpu_t, cpu_render, cpu_texture_create, cpu_texture_update, &
-        cpu_texture_release, cpu_layer_set, cpu_layer_release
+        cpu_texture_share, cpu_texture_release, cpu_layer_set, cpu_layer_release
     use fortfont, only: font_glyph_at, font_advance_units
     use fortui_icon_theme, only: icon_art_t, icon_theme_art
     use fortfont, only: font_t, glyph_t, font_open_file, font_set_hinting, font_has, font_glyph, font_kerning_units, &
@@ -71,7 +71,8 @@ module fortui_gui
 
     public :: gui_backend_t, gui_is_available, gui_read_pixels, gui_inject, gui_frame_cursor
 
-    integer, parameter :: ATLAS = 1024 ! side of an atlas page in pixels
+    integer, parameter :: ATLAS = 1024 ! width of an atlas page in pixels, and its largest height
+    integer, parameter :: ATLAS_FIRST = 256 ! height of the first page, each further one is twice as high
     integer, parameter :: MAX_SLOTS = 256
     integer, parameter :: MIP_LEVELS = 16 ! halvings of an image kept on the GPU
     character(len=*), parameter :: FALLBACK_FAMILIES(3) = [character(len=20) :: &
@@ -112,7 +113,7 @@ module fortui_gui
     end type glyph_entry_t
 
     type :: page_t
-        integer :: texture = 0, shelf_y = 0, shelf_h = 0, cursor_x = 0
+        integer :: texture = 0, height = 0, shelf_y = 0, shelf_h = 0, cursor_x = 0
     end type page_t
 
     type :: icon_entry_t
@@ -139,6 +140,7 @@ module fortui_gui
         integer :: serial = 0, version = -1, index_version = -1, vertex_version = -1
         integer :: count = 0, width = 0, height = 0, texture = 0
         logical :: is_old = .true. ! the texture has not got the present image
+        integer :: areas_shown = 0 ! of a lent image: its area_count when last drawn
         ! An image drawn much smaller than it is uses mip(k), the image halved
         ! k times by averaging, so thin lines grey out instead of flickering
         ! away. Levels are made on a thread when first drawn, each from the one
@@ -1119,9 +1121,9 @@ contains
                         y1 = y0 + real(e%h)
                     end if
                     u0 = real(e%x) / ATLAS
-                    v0 = real(e%y) / ATLAS
+                    v0 = real(e%y) / self%pages(e%page)%height
                     u1 = real(e%x + e%w) / ATLAS
-                    v1 = real(e%y + e%h) / ATLAS
+                    v1 = real(e%y + e%h) / self%pages(e%page)%height
                     xy = reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4])
                     ! a turned run: each corner turned clockwise about the run's start
                     quarter = 0
@@ -1610,6 +1612,7 @@ contains
         integer, intent(out) :: page, x, y
         type(page_t), allocatable :: grown(:)
         integer(int8), allocatable :: blank(:, :, :)
+        integer :: height
         page = 0
         if (w + 2 > ATLAS .or. h + 2 > ATLAS) return
         if (self%npages > 0) then
@@ -1619,7 +1622,7 @@ contains
                     p%shelf_h = 0
                     p%cursor_x = 0
                 end if
-                if (p%shelf_y + h + 1 <= ATLAS) then
+                if (p%shelf_y + h + 1 <= p%height) then
                     page = self%npages
                     x = p%cursor_x
                     y = p%shelf_y
@@ -1634,11 +1637,14 @@ contains
             grown(1:self%npages) = self%pages(1:self%npages)
             call move_alloc(grown, self%pages)
         end if
+        height = ATLAS_FIRST
+        if (self%npages > 0) height = min(ATLAS, 2 * self%pages(self%npages)%height)
+        height = max(height, h + 2)
         self%npages = self%npages + 1
         page = self%npages
-        self%pages(page) = page_t(texture=texture_create(self, ATLAS, ATLAS))
+        self%pages(page) = page_t(texture=texture_create(self, ATLAS, height), height=height)
         ! Initialize atlas to white-transparent so bilinear edge filtering has no dark fringe.
-        allocate (blank(4, ATLAS, ATLAS))
+        allocate (blank(4, ATLAS, height))
         blank(1:3, :, :) = -1_int8
         blank(4, :, :) = 0_int8
         call texture_update(self, self%pages(page)%texture, 0, 0, blank)
@@ -1927,7 +1933,7 @@ contains
         integer, intent(in) :: px, state
         integer(int32), intent(in) :: colour
         integer :: e, lf
-        real :: c(4), x0, y0
+        real :: c(4), x0, y0, u0, v0, u1, v1
         lf = index(what, achar(10))
         if (lf == 0) return
         e = icon_index(self, what(:lf - 1), what(lf + 1:), px, state)
@@ -1937,10 +1943,13 @@ contains
             if (ic%page == 0) return
             x0 = real(nint(x + 0.5 * real(px - ic%w)))
             y0 = real(nint(y + 0.5 * real(px - ic%h)))
+            u0 = real(ic%x) / ATLAS
+            v0 = real(ic%y) / self%pages(ic%page)%height
+            u1 = real(ic%x + ic%w) / ATLAS
+            v1 = real(ic%y + ic%h) / self%pages(ic%page)%height
             call gfx_add_quad(self%list, self%clip, self%pages(ic%page)%texture, .false., &
                 reshape([x0, y0, x0 + ic%w, y0, x0 + ic%w, y0 + ic%h, x0, y0 + ic%h], [2, 4]), &
-                reshape([real(ic%x), real(ic%y), real(ic%x + ic%w), real(ic%y), &
-                real(ic%x + ic%w), real(ic%y + ic%h), real(ic%x), real(ic%y + ic%h)] / ATLAS, [2, 4]), &
+                reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), &
                 merge([1.0, 1.0, 1.0, 1.0], c, ic%colour))
         end associate
     end subroutine add_icon
@@ -2076,9 +2085,9 @@ contains
                             x1 = x0 + real(e%w)
                             y1 = real(base - e%top + last)
                             u0 = real(e%x) / ATLAS
-                            v0 = real(e%y + first) / ATLAS
+                            v0 = real(e%y + first) / self%pages(e%page)%height
                             u1 = real(e%x + e%w) / ATLAS
-                            v1 = real(e%y + last) / ATLAS
+                            v1 = real(e%y + last) / self%pages(e%page)%height
                             call gfx_add_quad(self%list, self%clip, self%pages(e%page)%texture, &
                                 .false., reshape([x0, y0, x1, y0, x1, y1, x0, y1], [2, 4]), &
                                 reshape([u0, v0, u1, v0, u1, v1, u0, v1], [2, 4]), &
@@ -2176,16 +2185,43 @@ contains
         type(gui_backend_t), intent(inout) :: self
         type(canvas_store_t), intent(in), target :: store
         integer, intent(in) :: slot
-        associate (g => self%layers(slot))
-            if (g%texture == 0) then
+        integer(int32), pointer, contiguous :: pixels(:)
+        logical :: is_new
+        associate (g => self%layers(slot), l => store%layers(slot))
+            is_new = g%texture == 0
+            if (is_new) then
                 g%texture = texture_create(self, g%width, g%height)
                 g%is_old = .true.
             end if
-            if (g%is_old) call upload_pixels(self, g%texture, store%layers(slot)%rgba, g%width, g%height)
+            if (associated(l%lent) .and. .not. self%gpu) then
+                call share_pixels(self, g, l, is_new)
+            else if (g%is_old) then
+                call image_pixels(l, pixels)
+                call upload_pixels(self, g%texture, pixels, g%width, g%height)
+            end if
             g%is_old = .false.
             tex = g%texture
         end associate
     end function full_texture
+
+    subroutine share_pixels(self, g, l, is_new)
+        !! The texture shows a lent image where it is, which may be another
+        !! place than in the last frame.
+        type(gui_backend_t), intent(inout) :: self
+        type(gpu_layer_t), intent(inout) :: g
+        type(canvas_layer_t), intent(in) :: l
+        logical, intent(in) :: is_new
+        integer :: k, n
+        n = l%area_count - g%areas_shown
+        if (is_new .or. n > LENT_AREAS) then
+            call cpu_texture_share(self%cpu, g%texture, l%lent, &
+                reshape([0, 0, g%width, g%height], [4, 1]))
+        else
+            call cpu_texture_share(self%cpu, g%texture, l%lent, &
+                l%area(:, [(1 + mod(k, LENT_AREAS), k = g%areas_shown, l%area_count - 1)]))
+        end if
+        g%areas_shown = l%area_count
+    end subroutine share_pixels
 
     subroutine start_halving(self, store, slot, level)
         !! Levels down to `level` made on a thread, from the smallest made so
@@ -2194,6 +2230,7 @@ contains
         type(canvas_store_t), intent(in), target :: store
         integer, intent(in) :: slot, level
         type(halving_t), pointer :: hv
+        integer(int32), pointer, contiguous :: pixels(:)
         associate (g => self%layers(slot))
             allocate (hv)
             if (allocated(g%deep) .and. g%deep_level < level) then
@@ -2205,7 +2242,8 @@ contains
             else
                 hv%src%w = g%width
                 hv%src%h = g%height
-                hv%src%px = store%layers(slot)%rgba(1:g%width * g%height)
+                call image_pixels(store%layers(slot), pixels)
+                hv%src%px = pixels(1:g%width * g%height)
             end if
             hv%last = level
             g%halving => hv

@@ -26,6 +26,7 @@ program test_canvas_image
     call test_raster()
     call scenario(headless_backend_t(), "headless")
     call scenario(gui_backend_t(offscreen=.true.), "gui")
+    call test_lent()
     call test_order()
     call test_turned_run()
     call test_minified()
@@ -177,6 +178,82 @@ contains
         call canvas_end(view)
         call ui_present()
     end subroutine compose
+
+    subroutine test_lent()
+        !! A lent picture shows the same as a copied one: at first, after a
+        !! change in one place, from another place in memory, after more changes
+        !! than are kept and in another size.
+        integer(int8), allocatable :: copied(:, :, :, :), lent(:, :, :, :)
+        character(24), parameter :: names(5) = [character(24) :: "first picture", &
+            "one changed place", "another place in memory", "many changed places", "another size"]
+        integer :: k
+        call show_pictures(.false., copied)
+        call show_pictures(.true., lent)
+        do k = 1, 5
+            call check(all(copied(:, :, :, k) == lent(:, :, :, k)), "lent: " // trim(names(k)))
+            if (k > 1) call check(k == 3 .or. any(copied(:, :, :, k) /= copied(:, :, :, k - 1)), &
+                "lent: a new picture for " // trim(names(k)))
+        end do
+        call check(all(lent(:, :, :, 6) == lent(:, :, :, 5)), "lent: a place not named is not painted")
+    end subroutine test_lent
+
+    subroutine show_pictures(is_lent, seen)
+        logical, intent(in) :: is_lent
+        integer(int8), allocatable, intent(out) :: seen(:, :, :, :)
+        integer(int32), allocatable, target :: a(:, :), b(:, :)
+        integer :: none(4, 0), k, many(4, 40), stat
+        call ui_init(gui_backend_t(offscreen=.true., cpu_only=.true.), 320, 240, "FortUI lent", &
+            target_fps=0, vsync=.false., stat=stat)
+        call check(stat == 0, "lent: init")
+        if (stat /= 0) return
+        allocate (a(200, 150), b(200, 150))
+        a = ui_rgba(10, 60, 90)
+        call show(a, 1, none, is_lent, 1, seen)
+        a(50:80, 40:60) = ui_rgba(250, 60, 90)
+        call show(a, 2, reshape([49, 39, 31, 21], [4, 1]), is_lent, 2, seen)
+        b = a
+        a = ui_rgba(0, 0, 0)
+        call show(b, 2, none, is_lent, 3, seen)
+        do k = 1, 40 ! a diagonal
+            many(:, k) = [4 * k, 3 * k, 1, 1]
+            b(4 * k + 1, 3 * k + 1) = ui_rgba(1, 250, 3)
+        end do
+        call show(b, 3, many, is_lent, 4, seen)
+        deallocate (a)
+        allocate (a(100, 100), source=ui_rgba(70, 80, 90))
+        call show(a, 4, none, is_lent, 5, seen)
+        a = ui_rgba(7, 8, 9)
+        call show(a, 5, none, is_lent, 6, seen)
+        call ui_shutdown()
+    end subroutine show_pictures
+
+    subroutine show(picture, generation, areas, is_lent, k, seen)
+        !! One frame with this picture, read back as seen(:, :, :, k).
+        integer(int32), intent(in), contiguous, target :: picture(:, :)
+        integer, intent(in) :: generation, areas(:, :), k
+        logical, intent(in) :: is_lent
+        integer(int8), allocatable, intent(inout) :: seen(:, :, :, :)
+        integer(int8), allocatable :: pix(:, :, :)
+        type(fortui_context_t), pointer :: ctx
+        type(canvas_view_t) :: view
+        type(canvas_events_t) :: ev
+        integer :: w, h
+        call ui_frame_begin()
+        call canvas_begin("lent", view, ev, width=200.0, height=150.0, fill=ui_rgba(0, 0, 0))
+        if (is_lent) then
+            call canvas_image_lent("picture", generation, picture, areas, 0.0, 0.0, &
+                real(size(picture, 1)), real(size(picture, 2)))
+        else
+            call canvas_image("picture", generation, picture, 0.0, 0.0, &
+                real(size(picture, 1)), real(size(picture, 2)))
+        end if
+        call canvas_end(view)
+        call ui_present()
+        ctx => get_default_context()
+        call gui_read_pixels(ctx%backend, pix, w, h)
+        if (.not. allocated(seen)) allocate (seen(size(pix, 1), size(pix, 2), size(pix, 3), 6))
+        seen(:, :, :, k) = pix
+    end subroutine show
 
     subroutine test_order()
         !! Rectangles, paths, text and images drawn in the order they came: a

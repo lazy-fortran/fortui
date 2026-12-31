@@ -59,7 +59,7 @@ module fortui_widgets
     public :: text, button, link, slider, checkbox, tabs, list_box
     public :: canvas_begin, canvas_end, canvas_vertices, canvas_points, canvas_lines, canvas_mesh
     public :: canvas_run, canvas_rect, canvas_path, canvas_clip, canvas_unclip
-    public :: canvas_label, canvas_image, canvas_texture, canvas_sprites, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal, ui_has_focus
+    public :: canvas_label, canvas_image, canvas_image_lent, canvas_texture, canvas_sprites, canvas_cells, canvas_keys, ui_cell_metrics, ui_set_cell_font, scroll_text, text_input, ui_focus, ui_reveal, ui_has_focus
 
     ! Space on each side of a tab's label.
     real, parameter :: TAB_PADDING = 14.0
@@ -1192,6 +1192,25 @@ contains
             [x, y, width, height], ctx%frame_count)
         if (slot > 0) call add_layer_ref(ctx, slot)
     end subroutine canvas_image
+
+    subroutine canvas_image_lent(key, generation, rgba, areas, x, y, width, height)
+        !! canvas_image without a copy, for large pictures that change often.
+        !! The caller keeps `rgba` as it is until the frame is painted, and
+        !! declares it in each frame. With a new `generation` only `areas`
+        !! (x, y from 0, width, height in pixels) differ from the last one.
+        character(*), intent(in) :: key
+        integer, intent(in) :: generation, areas(:, :)
+        integer(int32), intent(in), contiguous, target :: rgba(:, :)
+        real, intent(in) :: x, y, width, height
+        type(fortui_context_t), pointer :: ctx
+        integer :: slot
+
+        ctx => get_default_context()
+        if (.not. canvas_ready(ctx, "canvas_image_lent")) return
+        slot = ctx%canvas%submit_lent(layer_key(ctx, key), generation, rgba, areas, &
+            [x, y, width, height], ctx%frame_count)
+        if (slot > 0) call add_layer_ref(ctx, slot)
+    end subroutine canvas_image_lent
 
     subroutine canvas_texture(key, generation, rgba)
         !! A retained image that is not drawn by itself, for canvas_sprites:
