@@ -27,10 +27,10 @@ cpp.directories = ["src", "app", "test", "example"]
 fortzip = { git = "https://github.com/lazy-fortran/fortzip.git", rev = "cf269336896bcb33afbd03cdedda32fda4756c34" }
 fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "68af295c1a034f5fd9705b3ceb99ad7da15fd56a" }
 fortfont = { git = "https://github.com/lazy-fortran/fortfont.git", rev = "b56fdf124cccc9e5343e2bf45cda9d01543587cd" }
-fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "efee7066020eca4e7912541776254ab280f6ce82" }
+fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "d943e8aeb7ef06d94ecead4b70a852bed27b4b9d" }
 fortgfx = { git = "https://github.com/lazy-fortran/fortgfx.git", rev = "27284c62786215797a77f27e1b39da6ce6486cbf" }
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "6ecef9d0ccc33817b6fc8398061ef749d118e2e1" }
-fortweb = { git = "https://github.com/lazy-fortran/fortweb.git", rev = "4bfcc83280c2e288b855ab2c319d9763e28e4740" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "d2916a1fb772fe8fcf8c60c3f6aca780e56a3e8e" }
+fortweb = { git = "https://github.com/lazy-fortran/fortweb.git", rev = "f2a828668776d82a7eb88d2fa3a52be3ff7f9cb3" }
 
 [features]
 platform.macos.preprocess.cpp.macros = ["__APPLE__"]
