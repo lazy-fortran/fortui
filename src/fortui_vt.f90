@@ -178,6 +178,13 @@ contains
         type(vt_t), intent(inout) :: vt
         integer(int32), intent(in) :: fg, bg
         integer(int32), intent(in), optional :: palette(16)
+        integer :: k, line
+        ! Empty cells take the new colour too, as the cursor shows it.
+        do k = 0, vt%rows - 1
+            line = modulo(vt%top + k, vt%nlines)
+            where (vt%cp(:, line) == 32 .and. vt%fg(:, line) == vt%default_fg) vt%fg(:, line) = fg
+            where (vt%acp(:, k) == 32 .and. vt%afg(:, k) == vt%default_fg) vt%afg(:, k) = fg
+        end do
         vt%default_fg = fg
         vt%default_bg = bg
         if (present(palette)) vt%palette(0:15) = palette

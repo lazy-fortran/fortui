@@ -131,6 +131,11 @@ program test_vt
     call vt_take_output(vt, out)
     call check(out == E // "OA", "application cursor keys")
 
+    call feed(E // "c")
+    call vt_set_colors(vt, int(z'FF102030', int32), int(z'FFFFFFFF', int32))
+    call check(all(vt%fg(:, vt_line(vt, 0)) == int(z'FF102030', int32)), &
+        "empty cells have the new default colour, as the cursor on them")
+
     call test_widths()
     call test_clusters()
 
