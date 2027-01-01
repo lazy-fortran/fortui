@@ -26,9 +26,9 @@ cpp.directories = ["src", "app", "test", "example"]
 [dependencies]
 fortzip = { git = "https://github.com/lazy-fortran/fortzip.git", rev = "cf269336896bcb33afbd03cdedda32fda4756c34" }
 fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "68af295c1a034f5fd9705b3ceb99ad7da15fd56a" }
-fortfont = { git = "https://github.com/lazy-fortran/fortfont.git", rev = "3944b0e6381367b02f7523d20b1474d70817df65" }
+fortfont = { git = "https://github.com/lazy-fortran/fortfont.git", rev = "9565ce2a5b1184cb412dda552f357faf76fd6b1a" }
 fortwin = { git = "https://github.com/lazy-fortran/fortwin.git", rev = "e595492ad47f77ea655cb0ff8d38c13893c5885a" }
-fortgfx = { git = "https://github.com/lazy-fortran/fortgfx.git", rev = "27284c62786215797a77f27e1b39da6ce6486cbf" }
+fortgfx = { git = "https://github.com/lazy-fortran/fortgfx.git", rev = "b5d6cd109fd5dd1c2f2bd3ade2f2ba028357cb3e" }
 fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "d2916a1fb772fe8fcf8c60c3f6aca780e56a3e8e" }
 fortweb = { git = "https://github.com/lazy-fortran/fortweb.git", rev = "f2a828668776d82a7eb88d2fa3a52be3ff7f9cb3" }
 

@@ -26,6 +26,7 @@ module fortui_core
     ! Seconds the pointer rests on a control before its tooltip shows.
     double precision, parameter :: TIP_DELAY = 0.5d0
     real, parameter :: FOCUS_ROOM = 4.0
+    integer, parameter :: MOST_UNPAINTED = 3
 
     type, public :: ui_window_t
         !! Handle to one FortUI window context (for multi-window applications).
@@ -425,9 +426,16 @@ contains
         end if
         if (ctx%wait_next) ctx%waiting_presents = ctx%waiting_presents + 1
         if (ctx%followup) ctx%followups = ctx%followups + 1
+        ! The next composition follows at once and changes this picture: painting it
+        ! would only delay the right one. A frame the program asked for is shown.
+        if (ctx%followup .and. .not. ctx%frame_requested .and. ctx%unpainted < MOST_UNPAINTED) then
+            ctx%unpainted = ctx%unpainted + 1
+        else
+            ctx%unpainted = 0
+        end if
         ctx%frame_requested = .false.
         ctx%followup = .false.
-        call ctx%backend%present(ctx%current_frame, ctx%canvas)
+        if (ctx%unpainted == 0) call ctx%backend%present(ctx%current_frame, ctx%canvas)
         call ctx%swap_frames()
         ctx%in_frame = .false.
     end subroutine ui_present
@@ -1202,9 +1210,12 @@ contains
         again = .false.
         ctx => get_default_context()
         if (.not. associated(ctx) .or. .not. associated(driven_frame)) return
-        call ui_frame_begin()
-        call driven_frame()
-        call ui_present()
+        do
+            call ui_frame_begin()
+            call driven_frame()
+            call ui_present()
+            if (ctx%unpainted == 0) exit
+        end do
         again = .not. ctx%wait_next
     end function ui_run_step
 

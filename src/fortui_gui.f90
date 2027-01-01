@@ -58,10 +58,11 @@ module fortui_gui
     use fortgfx_list, only: gfx_list_t, gfx_list_reset, gfx_add_shape, gfx_add_quad, &
         gfx_add_layer
     use fortgfx_gpu_async, only: gpu_start_window, gpu_start_ready, gpu_start_finish
-    use fortgfx_gpu, only: gfx_gpu_t, gpu_open_window, gpu_open_metal, gpu_open_offscreen, gpu_close, &
-        gpu_resize, gpu_render, gpu_read, gpu_texture_create, gpu_texture_update, &
+    use fortgfx_gpu, only: gfx_gpu_t, gpu_open_metal, gpu_open_offscreen, gpu_close, &
+        gpu_resize, gpu_render, gpu_await_image, gpu_read, gpu_texture_create, gpu_texture_update, &
         gpu_texture_release, gpu_layer_set, gpu_layer_release
-    use fortgfx_cpu, only: gfx_cpu_t, cpu_render, cpu_texture_create, cpu_texture_update, &
+    use fortgfx_card, only: gfx_card_t, card_render, card_close, card_open_later
+    use fortgfx_cpu, only: gfx_cpu_t, cpu_texture_create, cpu_texture_update, &
         cpu_texture_share, cpu_texture_release, cpu_layer_set, cpu_layer_release
     use fortfont, only: font_glyph_at, font_glyph_index, font_sequence_glyph, font_advance_units, &
         font_set_char_size
@@ -198,7 +199,9 @@ module fortui_gui
         type(window_t) :: win
         type(gfx_gpu_t), pointer :: dev => null()
         type(c_ptr) :: gpu_start = c_null_ptr
+        logical :: gpu_asked = .false. ! for the window, which may have none
         type(gfx_cpu_t) :: cpu
+        type(gfx_card_t) :: card ! paints what cpu knows, alone or with a GPU
         type(gfx_list_t) :: list
         type(paint_list_t) :: paint
         !> The frame's records for the system's controls (theme macos).
@@ -388,6 +391,7 @@ contains
         class(gui_backend_t), intent(inout) :: self
         gb_init = .false.
         self%gpu = .false.
+        self%gpu_asked = .false.
         self%close_requested = .false.
         self%drawn = .false.
         self%window_bg = -1.0
@@ -415,8 +419,9 @@ contains
             self%ph = self%win%height
             self%scale = self%win%scale
 #if !defined(_WIN32) && !defined(__APPLE__)
-            ! Without an X server the CPU draws, for Vulkan has no window there.
-            if (c_associated(self%win%conn)) call open_gpu(self)
+            ! Without an X server Vulkan has no window. The system takes pixels there,
+            ! painted by the CPU and by the GPU functions that the program brings.
+            if (.not. (c_associated(self%win%conn) .or. self%cpu_only)) call card_open_later(self%card)
 #elif defined(__APPLE__)
             ! Vulkan through MoltenVK onto a CAMetalLayer under the system's
             ! controls; without a loader or device the CPU draws.
@@ -435,14 +440,12 @@ contains
 
 #if !defined(_WIN32) && !defined(__APPLE__)
     subroutine open_gpu(self)
+        !! Once large frames follow each other. The first ones are painted by the
+        !! CPU: loading a driver holds up everything else that loads a library, and
+        !! a program with small frames never needs it.
         class(gui_backend_t), intent(inout) :: self
-        if (self%win%depth == 24) self%gpu_start = gpu_start_window(self%dev, &
-            self%win%conn, self%win%id, self%pw, self%ph)
-        if (c_associated(self%gpu_start)) return
-        self%gpu = gpu_open_window(self%dev, self%win%conn, self%win%id, self%pw, self%ph)
-        if (self%gpu) return
-        call report_error("fortui_gui", "init", "no Vulkan device can draw the window, drawing on the CPU")
-        call gpu_close(self%dev)
+        self%gpu_asked = .true.
+        self%gpu_start = gpu_start_window(self%dev, self%win%conn, self%win%id, self%pw, self%ph, self%waker())
     end subroutine open_gpu
 #endif
 
@@ -468,6 +471,7 @@ contains
         end if
         if (.not. self%offscreen) call win_close(self%win)
         self%active = .false.
+        call card_close(self%card)
         self%cpu = gfx_cpu_t()
         deallocate(self%layers, self%glyphs, self%pages, self%queue)
         active_backends = max(0, active_backends - 1)
@@ -640,6 +644,7 @@ contains
                 if (self%gpu) then
                     call release_pages(self)
                     self%layers = gpu_layer_t()
+                    call card_close(self%card)
                     self%cpu = gfx_cpu_t()
                     call gpu_resize(self%dev, self%pw, self%ph)
                     self%redraw = .true.
@@ -662,6 +667,14 @@ contains
             do while (win_next_event(self%win, ev))
                 call enqueue(self, ev)
             end do
+            ! Pictures that follow each other wait for the screen here: what is entered
+            ! meanwhile still goes into the next one.
+            if (self%gpu .and. .not. self%win%hidden .and. (self%nqueue > 0 .or. .not. wait)) then
+                call gpu_await_image(self%dev)
+                do while (win_next_event(self%win, ev))
+                    call enqueue(self, ev)
+                end do
+            end if
         end if
         if (.not. self%has_rest) self%heard_at = merge(self%listened_at, now, self%nqueue > 0)
         if (.not. self%offscreen) then
@@ -676,10 +689,6 @@ contains
                 if (c_associated(self%file_request) .and. self%file_status == FILE_PENDING) then
                     if (timeout < 0.0) timeout = 0.05
                     timeout = min(timeout, 0.05)
-                end if
-                if (c_associated(self%gpu_start)) then
-                    if (timeout < 0.0) timeout = 0.01
-                    timeout = min(timeout, 0.01)
                 end if
                 if (self%zoom_settled_at > 0d0) then
                     rem = real(max(0d0, self%zoom_settled_at - now))
@@ -2138,9 +2147,13 @@ contains
                     self%retry_delay = 0.0
                 end if
             else
-                call cpu_render(self%cpu, self%list)
-                if (.not. self%offscreen) call win_present_pixels(self%win, self%cpu%rgba, &
+                call card_render(self%card, self%cpu, self%list)
+                if (.not. self%offscreen) call win_present_pixels(self%win, self%card%rgba, &
                     self%cpu%areas(:, :self%cpu%nareas))
+#if !defined(_WIN32) && !defined(__APPLE__)
+                if (self%card%is_wanted .and. c_associated(self%win%conn) .and. &
+                    .not. (self%gpu_asked .or. self%cpu_only)) call open_gpu(self)
+#endif
             end if
         end if
         if (.not. self%offscreen) then
@@ -3109,7 +3122,7 @@ contains
             if (self%gpu) then
                 call gpu_read(self%dev, rgba)
             else
-                rgba = self%cpu%rgba
+                rgba = self%card%rgba
             end if
             width = self%pw
             height = self%ph
