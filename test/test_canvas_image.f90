@@ -183,22 +183,24 @@ contains
         !! A lent picture shows the same as a copied one: at first, after a
         !! change in one place, from another place in memory, after more changes
         !! than are kept and in another size.
-        integer(int8), allocatable :: copied(:, :, :, :), lent(:, :, :, :)
+        integer(int8), allocatable :: copied(:, :, :, :), lent(:, :, :, :), news(:, :, :, :)
         character(24), parameter :: names(5) = [character(24) :: "first picture", &
             "one changed place", "another place in memory", "many changed places", "another size"]
         integer :: k
-        call show_pictures(.false., copied)
-        call show_pictures(.true., lent)
+        call show_pictures(.false., .false., copied)
+        call show_pictures(.true., .false., lent)
+        call show_pictures(.true., .true., news)
         do k = 1, 5
             call check(all(copied(:, :, :, k) == lent(:, :, :, k)), "lent: " // trim(names(k)))
+            call check(all(copied(:, :, :, k) == news(:, :, :, k)), "without composing: " // trim(names(k)))
             if (k > 1) call check(k == 3 .or. any(copied(:, :, :, k) /= copied(:, :, :, k - 1)), &
                 "lent: a new picture for " // trim(names(k)))
         end do
         call check(all(lent(:, :, :, 6) == lent(:, :, :, 5)), "lent: a place not named is not painted")
     end subroutine test_lent
 
-    subroutine show_pictures(is_lent, seen)
-        logical, intent(in) :: is_lent
+    subroutine show_pictures(is_lent, is_kept, seen)
+        logical, intent(in) :: is_lent, is_kept     ! is_kept: as news for the last frame
         integer(int8), allocatable, intent(out) :: seen(:, :, :, :)
         integer(int32), allocatable, target :: a(:, :), b(:, :)
         integer :: none(4, 0), k, many(4, 40), stat
@@ -208,47 +210,57 @@ contains
         if (stat /= 0) return
         allocate (a(200, 150), b(200, 150))
         a = ui_rgba(10, 60, 90)
-        call show(a, 1, none, is_lent, 1, seen)
+        call show(a, 1, none, is_lent, is_kept, 1, seen)
         a(50:80, 40:60) = ui_rgba(250, 60, 90)
-        call show(a, 2, reshape([49, 39, 31, 21], [4, 1]), is_lent, 2, seen)
+        call show(a, 2, reshape([49, 39, 31, 21], [4, 1]), is_lent, is_kept, 2, seen)
         b = a
         a = ui_rgba(0, 0, 0)
-        call show(b, 2, none, is_lent, 3, seen)
+        call show(b, 2, none, is_lent, is_kept, 3, seen)
         do k = 1, 40 ! a diagonal
             many(:, k) = [4 * k, 3 * k, 1, 1]
             b(4 * k + 1, 3 * k + 1) = ui_rgba(1, 250, 3)
         end do
-        call show(b, 3, many, is_lent, 4, seen)
+        call show(b, 3, many, is_lent, is_kept, 4, seen)
         deallocate (a)
         allocate (a(100, 100), source=ui_rgba(70, 80, 90))
-        call show(a, 4, none, is_lent, 5, seen)
+        call show(a, 4, none, is_lent, is_kept, 5, seen)
         a = ui_rgba(7, 8, 9)
-        call show(a, 5, none, is_lent, 6, seen)
+        call show(a, 5, none, is_lent, is_kept, 6, seen)
         call ui_shutdown()
     end subroutine show_pictures
 
-    subroutine show(picture, generation, areas, is_lent, k, seen)
+    subroutine show(picture, generation, areas, is_lent, is_kept, k, seen)
         !! One frame with this picture, read back as seen(:, :, :, k).
         integer(int32), intent(in), contiguous, target :: picture(:, :)
         integer, intent(in) :: generation, areas(:, :), k
-        logical, intent(in) :: is_lent
+        logical, intent(in) :: is_lent, is_kept
         integer(int8), allocatable, intent(inout) :: seen(:, :, :, :)
         integer(int8), allocatable :: pix(:, :, :)
         type(fortui_context_t), pointer :: ctx
         type(canvas_view_t) :: view
         type(canvas_events_t) :: ev
         integer :: w, h
+        logical :: is_shown
         call ui_frame_begin()
-        call canvas_begin("lent", view, ev, width=200.0, height=150.0, fill=ui_rgba(0, 0, 0))
-        if (is_lent) then
-            call canvas_image_lent("picture", generation, picture, areas, 0.0, 0.0, &
-                real(size(picture, 1)), real(size(picture, 2)))
-        else
-            call canvas_image("picture", generation, picture, 0.0, 0.0, &
-                real(size(picture, 1)), real(size(picture, 2)))
+        is_shown = .false.
+        if (is_kept) then
+            call canvas_image_news("lent", "picture", generation, picture, areas, is_shown)
+            call check(is_shown .eqv. k > 1 .and. k /= 5, "a picture of the same size is news")
+            if (is_shown) is_shown = ui_keep_frame()
+            call check(is_shown .eqv. k > 1 .and. k /= 5, "the frame stays")
         end if
-        call canvas_end(view)
-        call ui_present()
+        if (.not. is_shown) then
+            call canvas_begin("lent", view, ev, width=200.0, height=150.0, fill=ui_rgba(0, 0, 0))
+            if (is_lent) then
+                call canvas_image_lent("picture", generation, picture, areas, 0.0, 0.0, &
+                    real(size(picture, 1)), real(size(picture, 2)))
+            else
+                call canvas_image("picture", generation, picture, 0.0, 0.0, &
+                    real(size(picture, 1)), real(size(picture, 2)))
+            end if
+            call canvas_end(view)
+            call ui_present()
+        end if
         ctx => get_default_context()
         call gui_read_pixels(ctx%backend, pix, w, h)
         if (.not. allocated(seen)) allocate (seen(size(pix, 1), size(pix, 2), size(pix, 3), 6))

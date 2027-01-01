@@ -214,7 +214,7 @@ module fortui_input
         type(key_track_t) :: track
     end type input_state_t
 
-    public :: input_drag_over, input_drop, input_carry
+    public :: input_drag_over, input_drop, input_carry, hit_test
     public :: input_begin_frame, input_update_pointer, input_scroll, input_pinch, input_set_key
     public :: input_pointer_event
     public :: input_route, input_activated, input_focused, input_active

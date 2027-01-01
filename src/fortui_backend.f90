@@ -87,6 +87,7 @@ module fortui_backend
         procedure(backend_should_close_i), deferred :: should_close
         procedure(backend_metrics_i), deferred :: install_text_metrics
         procedure(backend_caps_i), deferred :: capabilities
+        procedure :: present_news => backend_present_news
         procedure :: stats => backend_stats
         procedure :: hand_over => backend_hand_over
         procedure :: describe => backend_describe
@@ -181,6 +182,15 @@ module fortui_backend
     end interface
 
 contains
+    logical function backend_present_news(self, store) result(is_shown)
+        !! The last presented frame again, with the images that have changed in
+        !! the store since. False: this backend needs the whole frame.
+        class(ui_backend_t), intent(inout) :: self
+        type(canvas_store_t), intent(in), target :: store
+        is_shown = .false.
+        if (self%presents < 0 .or. .not. allocated(store%layers)) return
+    end function backend_present_news
+
     logical function backend_file_open(self, request, title, folder, extensions, directory) &
             result(started)
         !! `directory`: choose a folder instead of a file.

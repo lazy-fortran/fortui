@@ -83,6 +83,8 @@ module fortui_context
         logical :: frame_requested = .false.
         logical :: followup = .false.
         logical :: wait_next = .false.
+        logical :: must_compose = .true.   ! this frame is due for more than its input
+        logical :: has_news = .false.      ! canvas_image_news since the last picture
         integer :: unpainted = 0      ! compositions since the last picture
         !! Monotonic time (ui_time) at which a frame is due without input; negative: none.
         double precision :: wake_at = -1d0

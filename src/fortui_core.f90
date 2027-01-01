@@ -57,7 +57,7 @@ module fortui_core
     public :: ui_primary_set, ui_primary_text, ui_drag
     public :: ui_key_pressed, ui_text_width, ui_backend_capabilities, ui_backend_caps_t, ui_native_menus
     public :: ui_shortcut, ui_set_theme, ui_theme_name
-    public :: ui_backend_description, ui_run, ui_run_step, ui_frame_proc, ui_is_painted
+    public :: ui_backend_description, ui_run, ui_run_step, ui_frame_proc, ui_is_painted, ui_keep_frame
     public :: ui_locale, ui_url_param, ui_width_class, ui_appearance_changed
     public :: ui_set_url_param, ui_location, ui_store_get, ui_store_set, ui_store_use
     !> Window width classes (as in Material 3): phones, tablets and folded
@@ -321,6 +321,8 @@ contains
             call input_begin_frame(ctx%input)
             call ctx%backend%poll(ctx%input, ctx%wait_next)
         end if
+        ctx%must_compose = ctx%polled .or. .not. ctx%wait_next .or. ctx%unpainted > 0
+        if (ctx%wake_at >= 0d0) ctx%must_compose = ctx%must_compose .or. ui_time() >= ctx%wake_at
         ctx%polled = .false.
         ! Synthetic events (automation/tests) are normalized input for any backend.
         call apply_injected(ctx)
@@ -360,7 +362,10 @@ contains
             ! Not before the first picture, which the start of the watcher would delay.
             if (ctx%frame_count > 0) is_told = appearance_watch(ctx%backend%waker()) /= 0
             if (is_told .or. ui_time() - appearance_checked >= 2d0) then
-                if (theme_refresh()) call ctx%backend%install_text_metrics()
+                if (theme_refresh()) then
+                    call ctx%backend%install_text_metrics()
+                    ctx%must_compose = .true.
+                end if
                 appearance_checked = ui_time()
             end if
         end if
@@ -408,6 +413,47 @@ contains
         call input_commit_chords(ctx%input)
         call ctx%canvas%collect(ctx%frame_count)
         call ctx%collect_states()
+        call plan_wait(ctx)
+        if (ctx%wait_next) ctx%waiting_presents = ctx%waiting_presents + 1
+        if (ctx%followup) ctx%followups = ctx%followups + 1
+        ! The next composition follows at once and changes this picture: painting it
+        ! would only delay the right one. A frame the program asked for is shown.
+        if (ctx%followup .and. .not. ctx%frame_requested .and. ctx%unpainted < MOST_UNPAINTED) then
+            ctx%unpainted = ctx%unpainted + 1
+        else
+            ctx%unpainted = 0
+        end if
+        ctx%frame_requested = .false.
+        ctx%followup = .false.
+        ctx%has_news = .false.
+        if (ctx%unpainted == 0) call ctx%backend%present(ctx%current_frame, ctx%canvas)
+        call ctx%swap_frames()
+        ctx%in_frame = .false.
+    end subroutine ui_present
+
+    logical function ui_keep_frame() result(is_kept)
+        !! In place of composing and ui_present, when `ui_news` says that the
+        !! input asks for no new composition: the last frame stays, with the
+        !! pictures that canvas_image_news gave it. False: compose this frame.
+        type(fortui_context_t), pointer :: ctx
+        is_kept = .false.
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        if (.not. ctx%in_frame .or. ctx%must_compose .or. ctx%followup) return
+        if (ctx%current_frame%count > 0) return
+        if (ctx%has_news) then
+            if (.not. ctx%backend%present_news(ctx%canvas)) return
+        end if
+        ctx%has_news = .false.
+        call plan_wait(ctx)
+        ctx%frame_requested = .false.
+        ctx%in_frame = .false.
+        is_kept = .true.
+    end function ui_keep_frame
+
+    subroutine plan_wait(ctx)
+        !! Whether the next poll may wait for input, and how long.
+        type(fortui_context_t), intent(inout) :: ctx
         ctx%wait_next = .not. (ctx%continuous .or. ctx%frame_requested .or. ctx%followup)
         ! A due timer makes the next frame come without input; a later one bounds
         ! the wait for input.
@@ -428,21 +474,7 @@ contains
                     real(max(0d0, appearance_checked + 2d0 - ui_time())))
             end if
         end if
-        if (ctx%wait_next) ctx%waiting_presents = ctx%waiting_presents + 1
-        if (ctx%followup) ctx%followups = ctx%followups + 1
-        ! The next composition follows at once and changes this picture: painting it
-        ! would only delay the right one. A frame the program asked for is shown.
-        if (ctx%followup .and. .not. ctx%frame_requested .and. ctx%unpainted < MOST_UNPAINTED) then
-            ctx%unpainted = ctx%unpainted + 1
-        else
-            ctx%unpainted = 0
-        end if
-        ctx%frame_requested = .false.
-        ctx%followup = .false.
-        if (ctx%unpainted == 0) call ctx%backend%present(ctx%current_frame, ctx%canvas)
-        call ctx%swap_frames()
-        ctx%in_frame = .false.
-    end subroutine ui_present
+    end subroutine plan_wait
 
     logical function ui_is_painted()
         !! Whether the last ui_present painted its picture. It does not when the
