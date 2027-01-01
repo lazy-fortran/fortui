@@ -29,10 +29,13 @@ module fortui_icon_theme
     end type icon_art_t
 
     integer, parameter :: DIR_FIXED = 0, DIR_SCALABLE = 1, DIR_THRESHOLD = 2
+    integer, parameter :: UNKNOWN = 0, THERE = 1, MISSING = 2
 
     type :: dir_t
         character(len=:), allocatable :: path
         integer :: size = 0, min_size = 0, max_size = 0, threshold = 2, kind = DIR_THRESHOLD
+        !! Of each root of the theme, whether it has this directory. Asked once.
+        integer, allocatable :: there(:)
     end type dir_t
 
     type :: ini_t
@@ -312,36 +315,53 @@ contains
     function in_theme(t, name, px, drawn) result(path)
         !! The best file of `name` in theme `t`: an exact size, else a scalable
         !! one, else the largest that fits (drawn at a whole factor), else the
-        !! smallest larger one.
+        !! smallest larger one. Few files are asked for, as each question costs
+        !! time: first those of the exact size, and never one that is no better.
         integer, intent(in) :: t, px
         character(*), intent(in) :: name
         integer, intent(out) :: drawn
-        character(len=:), allocatable :: path, file
-        integer :: k, r, e, best_size, rank, best_rank
+        character(len=:), allocatable :: path, folder, file
+        integer :: k, r, e, rank, best_rank, turn
         character(len=4), parameter :: EXTS(2) = ['.png', '.svg']
         path = ''
+        drawn = 0
         best_rank = huge(1)
-        best_size = 0
         associate (th => themes(t))
-            do k = 1, size(th%dirs)
-                do r = 1, size(th%roots)
+            do turn = 1, 2
+                do k = 1, size(th%dirs)
                     do e = 1, 2
-                        file = file_join(file_join(trim(th%roots(r)), th%dirs(k)%path), &
-                            name // trim(EXTS(e)))
-                        if (.not. file_is_readable(file)) cycle
                         rank = rank_of(th%dirs(k), px, e == 2)
-                        if (rank < best_rank) then
+                        if (rank >= best_rank .or. (turn == 1 .and. rank > 0)) cycle
+                        do r = 1, size(th%roots)
+                            if (.not. has_folder(th, k, r)) cycle
+                            folder = file_join(trim(th%roots(r)), th%dirs(k)%path)
+                            file = file_join(folder, name // EXTS(e))
+                            if (.not. file_is_readable(file)) cycle
                             best_rank = rank
                             path = file
-                            best_size = merge(px, th%dirs(k)%size, &
-                                th%dirs(k)%kind == DIR_SCALABLE .or. e == 2)
-                        end if
+                            drawn = merge(px, th%dirs(k)%size, th%dirs(k)%kind == DIR_SCALABLE .or. e == 2)
+                            exit
+                        end do
+                        if (best_rank == 0) return
                     end do
                 end do
             end do
         end associate
-        drawn = best_size
     end function in_theme
+
+    logical function has_folder(th, k, r)
+        type(theme_t), intent(inout) :: th
+        integer, intent(in) :: k, r
+        if (.not. allocated(th%dirs(k)%there)) then
+            allocate (th%dirs(k)%there(size(th%roots)))
+            th%dirs(k)%there = UNKNOWN
+        end if
+        if (th%dirs(k)%there(r) == UNKNOWN) then
+            th%dirs(k)%there(r) = merge(THERE, MISSING, &
+                file_is_directory(file_join(trim(th%roots(r)), th%dirs(k)%path)))
+        end if
+        has_folder = th%dirs(k)%there(r) == THERE
+    end function has_folder
 
     integer function rank_of(d, px, svg) result(rank)
         !! Smaller is better.
