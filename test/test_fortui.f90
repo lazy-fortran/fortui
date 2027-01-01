@@ -62,7 +62,9 @@ program test_fortui
     st = ui_stats()
     call check(.not. st%last_present_waits .and. st%followups >= 1, &
         "activation schedules a follow-up frame")
+    call check(.not. ui_is_painted(), "the picture before the follow-up is not painted")
     call compose_basic()
+    call check(ui_is_painted(), "the one of the follow-up is")
     call check(.not. clicked, "activation is consumed once")
     st = ui_stats()
     call check(st%last_present_waits, "follow-up frame without input may wait")

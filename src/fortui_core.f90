@@ -57,7 +57,7 @@ module fortui_core
     public :: ui_primary_set, ui_primary_text, ui_drag
     public :: ui_key_pressed, ui_text_width, ui_backend_capabilities, ui_backend_caps_t, ui_native_menus
     public :: ui_shortcut, ui_set_theme, ui_theme_name
-    public :: ui_backend_description, ui_run, ui_run_step, ui_frame_proc
+    public :: ui_backend_description, ui_run, ui_run_step, ui_frame_proc, ui_is_painted
     public :: ui_locale, ui_url_param, ui_width_class, ui_appearance_changed
     public :: ui_set_url_param, ui_location, ui_store_get, ui_store_set, ui_store_use
     !> Window width classes (as in Material 3): phones, tablets and folded
@@ -443,6 +443,16 @@ contains
         call ctx%swap_frames()
         ctx%in_frame = .false.
     end subroutine ui_present
+
+    logical function ui_is_painted()
+        !! Whether the last ui_present painted its picture. It does not when the
+        !! next composition follows at once and changes it. Who lends pixels to
+        !! the frame keeps them unchanged until this is true.
+        type(fortui_context_t), pointer :: ctx
+        ctx => get_default_context()
+        ui_is_painted = .true.
+        if (associated(ctx)) ui_is_painted = ctx%unpainted == 0
+    end function ui_is_painted
 
     subroutine ui_request_frame()
         !! Present the next frame without waiting for input (one-shot), e.g. after
