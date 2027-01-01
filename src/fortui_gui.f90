@@ -50,7 +50,7 @@ module fortui_gui
         WIN_EV_LEAVE, WIN_MOD_SHIFT, WIN_MOD_CTRL, WIN_MOD_ALT, WIN_MOD_META, &
         WIN_CURSOR_DEFAULT, WIN_CURSOR_TEXT, WIN_CURSOR_POINTER
     use fortwin, only: win_drag, WIN_EV_DRAG, WIN_EV_DROP
-    use fortwin, only: win_lends_frames, win_has_frame, win_frame_place, win_frame_done
+    use fortwin, only: win_lends_frames, win_has_frame, win_frame_place, win_frame_done, win_takes_strips, win_show_strip
     use fortwin, only: win_present_pixels, win_pop_open_file, win_set_menu, win_clipboard_html, win_metal_layer
     use fortwin_keys, only: WIN_KEY_ENTER, WIN_KEY_ESCAPE, WIN_KEY_BACKSPACE, &
         WIN_KEY_TAB, WIN_KEY_SPACE, WIN_KEY_DELETE, WIN_KEY_RIGHT, WIN_KEY_LEFT, WIN_KEY_DOWN, &
@@ -62,8 +62,8 @@ module fortui_gui
     use fortgfx_gpu, only: gfx_gpu_t, gpu_open_offscreen, gpu_close, &
         gpu_resize, gpu_render, gpu_await_image, gpu_read, gpu_texture_create, gpu_texture_update, &
         gpu_texture_release, gpu_layer_set, gpu_layer_release
-    use fortgfx_card, only: gfx_card_t, card_render, card_paint, card_close, card_open_later
-    use fortgfx_cpu, only: gfx_cpu_t, cpu_find_changes, cpu_texture_create, cpu_texture_update, &
+    use fortgfx_card, only: gfx_card_t, card_render, card_paint, card_paints, card_close, card_open_later
+    use fortgfx_cpu, only: gfx_cpu_t, cpu_find_changes, cpu_paint_strip, TILE, cpu_texture_create, cpu_texture_update, &
         cpu_texture_share, cpu_texture_release, cpu_layer_set, cpu_layer_release
     use fortfont, only: font_glyph_at, font_glyph_index, font_sequence_glyph, font_advance_units, &
         font_set_char_size
@@ -2228,10 +2228,35 @@ contains
             call win_frame_done(self%win)
             return
         end if
+        if (.not. self%offscreen) then
+            if (win_takes_strips(self%win)) then
+                call show_strips(self)
+                return
+            end if
+        end if
         call card_render(self%card, self%cpu, self%list)
         if (.not. self%offscreen) call win_present_pixels(self%win, self%card%rgba, &
             self%cpu%areas(:, :self%cpu%nareas))
     end subroutine show_painted
+
+    subroutine show_strips(self)
+        !! Each row of tiles goes to the screen while it is in the cache.
+        type(gui_backend_t), intent(inout) :: self
+        integer(int8), pointer, contiguous :: pixels(:, :, :)
+        integer :: row
+        associate (w => self%list%width, h => self%list%height, cpu => self%cpu)
+            call cpu_find_changes(cpu, self%list, .not. win_has_frame(self%win, w, h))
+            if (cpu%nareas == 0) return
+            if (card_paints(self%card, cpu, self%list, pixels)) then
+                call win_present_pixels(self%win, pixels, cpu%areas(:, :cpu%nareas))
+                return
+            end if
+            do row = 1, (h - 1) / TILE + 1
+                call cpu_paint_strip(cpu, self%list, row, pixels)
+                call win_show_strip(self%win, pixels, TILE * (row - 1), cpu%areas(:, :cpu%nareas))
+            end do
+        end associate
+    end subroutine show_strips
 
     logical function gb_present_news(self, store) result(is_shown)
         !! What was drawn stays as it is, only the textures of changed images
@@ -2678,10 +2703,10 @@ contains
         n = l%area_count - g%areas_shown
         if (is_new .or. n > LENT_AREAS) then
             call cpu_texture_share(self%cpu, g%texture, l%lent, &
-                reshape([0, 0, g%width, g%height], [4, 1]))
+                reshape([0, 0, g%width, g%height], [4, 1]), l%is_opaque)
         else
             call cpu_texture_share(self%cpu, g%texture, l%lent, &
-                l%area(:, [(1 + mod(k, LENT_AREAS), k = g%areas_shown, l%area_count - 1)]))
+                l%area(:, [(1 + mod(k, LENT_AREAS), k = g%areas_shown, l%area_count - 1)]), l%is_opaque)
         end if
         g%areas_shown = l%area_count
     end subroutine share_pixels

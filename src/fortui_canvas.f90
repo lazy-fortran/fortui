@@ -104,6 +104,7 @@ module fortui_canvas
         ! An image that its owner keeps, instead of rgba. Its last changed areas in
         ! a ring, and how many there were: more than fit mean all of the image
         integer(int32), pointer, contiguous :: lent(:, :) => null()
+        logical :: is_opaque = .false.          ! it hides what is below, by the word of its owner
         integer :: area(4, LENT_AREAS) = 0, area_count = 0
         integer(int32), allocatable :: indices(:)
         logical :: world_size = .true.
@@ -317,6 +318,7 @@ contains
         if (allocated(from%sizes)) call move_alloc(from%sizes, to%sizes)
         if (allocated(from%rgba)) call move_alloc(from%rgba, to%rgba)
         to%lent => from%lent
+        to%is_opaque = from%is_opaque
         to%area = from%area
         to%area_count = from%area_count
         if (allocated(from%indices)) call move_alloc(from%indices, to%indices)
@@ -539,16 +541,18 @@ contains
         end associate
     end function store_submit_image
 
-    integer function store_submit_lent(self, key, generation, pixels, areas, rect, frame_no) &
+    integer function store_submit_lent(self, key, generation, pixels, areas, rect, frame_no, opaque) &
             result(slot)
         !! An image layer without a copy: `pixels` stay where they are and as
         !! they are until the frame is painted. Since the last generation only
-        !! `areas` (x, y from 0, width, height) have changed.
+        !! `areas` (x, y from 0, width, height) have changed. opaque: they hide
+        !! what is below them, whatever their A is.
         class(canvas_store_t), intent(inout) :: self
         character(*), intent(in) :: key
         integer, intent(in) :: generation, frame_no, areas(:, :)
         integer(int32), intent(in), contiguous, target :: pixels(:, :)
         real, intent(in) :: rect(4)
+        logical, intent(in) :: opaque
 
         slot = self%acquire(key, LAYER_IMAGE, frame_no)
         if (slot == 0) return
@@ -556,18 +560,21 @@ contains
             if (any(l%rect /= rect)) l%index_version = l%index_version + 1
             l%rect = rect
         end associate
-        call self%renew_lent(slot, generation, pixels, areas)
+        call self%renew_lent(slot, generation, pixels, areas, opaque)
     end function store_submit_lent
 
-    subroutine store_renew_lent(self, slot, generation, pixels, areas)
+    subroutine store_renew_lent(self, slot, generation, pixels, areas, opaque)
         class(canvas_store_t), intent(inout) :: self
         integer, intent(in) :: slot, generation, areas(:, :)
         integer(int32), intent(in), contiguous, target :: pixels(:, :)
+        logical, intent(in) :: opaque
         logical :: is_same_size
         integer :: k
         associate(l => self%layers(slot))
             is_same_size = l%has_data .and. associated(l%lent) .and. &
                 l%image_width == size(pixels, 1) .and. l%image_height == size(pixels, 2)
+            is_same_size = is_same_size .and. (l%is_opaque .eqv. opaque)
+            l%is_opaque = opaque
             l%lent => pixels                          ! its owner may have moved it
             if (is_same_size .and. l%generation == generation) return
             if (allocated(l%rgba)) deallocate(l%rgba)
