@@ -13,7 +13,7 @@ module fortui_term
         KEY_ARROW_UP, KEY_ARROW_DOWN, KEY_PAGE_UP, KEY_PAGE_DOWN, KEY_SPACE, KEY_INSERT, &
         KEY_F1, KEY_F12, MOD_CTRL, MOD_ALT, MOD_SHIFT
     use fortui_inflate, only: zlib_decompress, png_decode, base64_decode
-    use fortui_pty, only: pty_t, pty_available, pty_start, pty_end, pty_take, pty_write, pty_resize
+    use fortui_pty, only: pty_t, pty_available, pty_start, pty_end, pty_take, pty_has_news, pty_write, pty_resize
     use fortui_sixel, only: sixel_decode
     use fortui_vt, only: vt_t, vt_open, vt_resize, vt_feed, vt_line, vt_key, vt_paste, &
         vt_mouse, vt_take_output, vt_tell_size, vt_set_colors, VT_EV_NONE, VT_EV_OSC, VT_EV_DCS, &
@@ -24,7 +24,7 @@ module fortui_term
     public :: term_t, term_image_t, term_place_t
     public :: term_open, term_close, term_pump, term_key, term_paste, term_resize, term_write
     public :: term_available, term_set_colors, term_mouse, term_row
-    public :: term_attach, term_feed, term_take_typed
+    public :: term_attach, term_feed, term_take_typed, term_has_output
     integer, parameter, public :: CURSOR_BLOCK = 1, CURSOR_BAR = 2, CURSOR_UNDERLINE = 3
 
     integer, parameter :: MAX_IMAGES = 64, MAX_PLACES = 256
@@ -317,6 +317,18 @@ contains
         end if
         if (present(more)) more = waiting
     end function term_pump
+
+    logical function term_has_output(t) result(has_output)
+        !! Whether term_pump has something to do.
+        type(term_t), intent(inout) :: t
+        has_output = t%used < t%filled .or. t%dirty
+        if (has_output) return
+        if (t%attached) then
+            has_output = len(t%fed) > 0
+        else
+            has_output = pty_has_news(t%program)
+        end if
+    end function term_has_output
 
     subroutine term_row(t, row, cp, fg, bg, attr)
         !! Cells of screen row `row` (negative: the scrollback, -1 the newest

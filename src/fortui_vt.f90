@@ -43,6 +43,10 @@ module fortui_vt
         ! Scroll region rows (inclusive) and modes.
         integer :: stop = 0, sbot = 23
         logical :: autowrap = .true., origin = .false., insert = .false., newline = .false.
+        ! How keys are told apart (kitty's keyboard protocol): a stack for each
+        ! of the two screens. Of its flags only 1 is known here, by which Escape
+        ! and keys with Ctrl or Alt are no longer the same bytes as others.
+        integer :: key_flags(0:8, 2) = 0, key_depth(2) = 0
         logical :: app_cursor = .false., app_keypad = .false., paste_brackets = .false.
         logical :: cursor_visible = .true., focus_events = .false.
         ! Synchronized output (mode 2026): the program is between two frames.
@@ -129,6 +133,8 @@ contains
         vt%insert = .false.
         vt%newline = .false.
         vt%app_cursor = .false.
+        vt%key_flags = 0
+        vt%key_depth = 0
         vt%app_keypad = .false.
         vt%paste_brackets = .false.
         vt%cursor_visible = .true.
@@ -906,6 +912,46 @@ contains
         end select
     end subroutine csi_byte
 
+    pure integer function key_flags(vt)
+        type(vt_t), intent(in) :: vt
+        integer :: k
+        k = merge(2, 1, vt%alt)
+        key_flags = vt%key_flags(vt%key_depth(k), k)
+    end function key_flags
+
+    subroutine set_key_flags(vt)
+        !! ESC [ > flags u pushes, ESC [ < n u pops, ESC [ = flags ; how u
+        !! replaces (1), adds (2) or removes (3).
+        type(vt_t), intent(inout) :: vt
+        integer :: k, flags
+        k = merge(2, 1, vt%alt)
+        flags = 0
+        if (vt%nparams > 0) flags = iand(vt%params(1), 1)
+        associate (depth => vt%key_depth(k))
+            select case (vt%private)
+            case (">")
+                if (depth == ubound(vt%key_flags, 1)) then      ! the oldest one goes
+                    vt%key_flags(0:depth - 1, k) = vt%key_flags(1:depth, k)
+                else
+                    depth = depth + 1
+                end if
+                vt%key_flags(depth, k) = flags
+            case ("<")
+                depth = depth - p(vt, 1, 1)
+                if (depth <= 0) then
+                    depth = 0
+                    vt%key_flags(0, k) = 0
+                end if
+            case ("=")
+                select case (p(vt, 2, 1))
+                case (2); flags = ior(vt%key_flags(depth, k), flags)
+                case (3); flags = merge(0, vt%key_flags(depth, k), flags == 1)
+                end select
+                vt%key_flags(depth, k) = flags
+            end select
+        end associate
+    end subroutine set_key_flags
+
     integer function p(vt, k, default)
         !! Parameter k (missing or 0 -> default).
         type(vt_t), intent(in) :: vt
@@ -927,8 +973,13 @@ contains
                     call private_mode(vt, vt%params(k), f == "h")
                 end do
             end select
+            if (f == "u") call reply(vt, achar(27) // "[?" // itoa(key_flags(vt)) // "u")
             if (f == "p" .and. vt%inter == "$") call reply(vt, achar(27) // "[?" // &
                 itoa(vt%params(1)) // ";" // itoa(mode_state(vt, vt%params(1))) // "$y")
+            return
+        end if
+        if (f == "u" .and. vt%private /= " ") then
+            call set_key_flags(vt)
             return
         end if
         if (vt%private == ">") then
@@ -1324,6 +1375,30 @@ contains
         integer, parameter :: FKEYS(8) = [15, 17, 18, 19, 20, 21, 23, 24]
         character(len=*), parameter :: DIRS = "ABDC", PQRS = "PQRS"
         m = 1 + merge(1, 0, shift) + merge(2, 0, alt) + merge(4, 0, ctrl)
+        if (key_flags(vt) == 1) then
+            c = 0
+            select case (key)
+            case (0)
+                ! The key itself, whatever Shift makes of it
+                if ((ctrl .or. alt) .and. code >= 32 .and. code < 127) c = code
+                if (c >= 65 .and. c <= 90) c = c + 32
+            case (1); if (m > 1) c = 13
+            case (2); if (m > 1) c = 9
+            case (3); if (m > 1) c = 127
+            case (4); c = 27
+            case (103)
+                if (m == 1) then
+                    call reply(vt, tilde(13))
+                    return
+                end if
+            end select
+            if (c > 0) then
+                s = E // "[" // itoa(c)
+                if (m > 1) s = s // ";" // itoa(m)
+                call reply(vt, s // "u")
+                return
+            end if
+        end if
         select case (key)
         case (0)
             c = code

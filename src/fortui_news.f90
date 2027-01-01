@@ -9,7 +9,7 @@ module fortui_news
     use fortui_input, only: key_press_t, input_state_t, hit_test
     implicit none
     private
-    public :: ui_news, canvas_image_news
+    public :: ui_news, ui_keys_done, canvas_image_news
 
     type, public :: ui_news_t
         !! What has arrived for one canvas.
@@ -52,6 +52,24 @@ contains
         end associate
         news%is_small = .true.
     end function ui_news
+
+    subroutine ui_keys_done()
+        !! The keys of `ui_news` have been handled, so a composition of this
+        !! frame does not get them again.
+        type(fortui_context_t), pointer :: ctx
+        integer :: k, shown
+        ctx => get_default_context()
+        if (.not. associated(ctx)) return
+        associate (input => ctx%input)
+            shown = input%press_shown
+            do k = shown + 1, input%press_count
+                input%presses(k - shown) = input%presses(k)
+            end do
+            input%press_count = input%press_count - shown
+            input%press_shown = 0
+            input%text_len = 0
+        end associate
+    end subroutine ui_keys_done
 
     pure logical function is_quiet(input)
         !! Apart from keys and movements of the pointer.

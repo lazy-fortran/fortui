@@ -18,7 +18,7 @@ module fortui
         ui_run, ui_run_step, ui_is_painted, ui_keep_frame, ui_frame_proc, ui_set_theme, ui_theme_name, ui_locale, ui_url_param, &
         ui_width_class, UI_COMPACT, UI_MEDIUM, UI_EXPANDED, UI_LARGE, ui_set_url_param, ui_location, &
         ui_store_get, ui_store_set, ui_store_use
-    use fortui_news, only: ui_news, ui_news_t, canvas_image_news
+    use fortui_news, only: ui_news, ui_news_t, ui_keys_done, canvas_image_news
     use fortui_process, only: process_t, process_start, process_poll, process_cancel, &
         process_wait, process_run, ui_run_external, PROCESS_IDLE, PROCESS_RUNNING, &
         PROCESS_DONE, PROCESS_FAILED, PROCESS_CANCELLED
@@ -92,7 +92,7 @@ module fortui
     public :: net_request_t, net_stream_t, net_fetch, net_poll, net_cancel, net_stream_open, &
         net_stream_next, net_stream_close, net_set_base, NET_IDLE, NET_PENDING, NET_DONE, &
         NET_FAILED, NET_UNSUPPORTED, NET_CANCELLED, NET_OPEN
-    public :: ui_keep_frame, ui_news, ui_news_t, canvas_image_news
+    public :: ui_keep_frame, ui_news, ui_news_t, ui_keys_done, canvas_image_news
     public :: ui_run, ui_run_step, ui_is_painted, ui_frame_proc, ui_set_theme, ui_theme_name
     public :: ui_request_quit, ui_is_initialized, ui_get_backend
     public :: ui_backend_capabilities, ui_backend_caps_t, ui_backend_description

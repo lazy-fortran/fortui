@@ -20,7 +20,7 @@ module fortui_pty
     implicit none
     private
 
-    public :: pty_t, pty_available, pty_start, pty_end, pty_take, pty_write, pty_resize
+    public :: pty_t, pty_available, pty_start, pty_end, pty_take, pty_has_news, pty_write, pty_resize
 
     abstract interface
         subroutine wake_t() bind(c)
@@ -268,6 +268,19 @@ contains
             call lock_give(r%lock)
         end associate
     end subroutine pty_take
+
+    logical function pty_has_news(p) result(has_news)
+        !! Whether pty_take has something to tell.
+        type(pty_t), intent(inout) :: p
+        has_news = .false.
+        if (.not. associated(p%running)) return
+        associate (r => p%running)
+            call look(r)
+            call lock_take(r%lock)
+            has_news = r%n > 0 .or. r%has_ended
+            call lock_give(r%lock)
+        end associate
+    end function pty_has_news
 
     subroutine pty_write(p, text)
         !! Bytes to the program as if typed.

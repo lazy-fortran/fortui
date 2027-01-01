@@ -6,10 +6,11 @@ program test_terminal_widget
     use iso_fortran_env, only: int64
     use fortui
     use fortui_backend_headless, only: headless_backend_t
-    use fortui_testing, only: ui_inject_text, ui_inject_key, ui_inject_pointer, ui_inject_drop, ui_focused_id
+    use fortui_input, only: KEY_NONE
+    use fortui_testing, only: ui_inject_press, ui_inject_text, ui_inject_key, ui_inject_pointer, ui_inject_drop, ui_focused_id
     use fortstd_system, only: time_sleep
     use fortui_term, only: term_t, term_close, term_available
-    use fortui_terminal, only: terminal, terminal_view_t, terminal_selection
+    use fortui_terminal, only: terminal, terminal_keys, terminal_view_t, terminal_selection
     implicit none
 
     type(term_t), target, save :: t
@@ -27,7 +28,7 @@ program test_terminal_widget
     call ui_init(headless_backend_t(), 640, 400, "terminal", stat=stat)
     cmd(1) = "/bin/sh"
     cmd(2) = "-c"
-    cmd(3) = "read -r x; echo got:$x; read -r y; echo $y; read -r z"
+    cmd(3) = "read -r x; echo got:$x; read -r k; echo k:$k; read -r y; echo $y; read -r z"
     call frame()
     call ui_cell_metrics(14.0, cw, ch)
     call check(v%cols == int(640.0 / v%cell_w) .and. v%rows == int(400.0 / v%cell_h), &
@@ -50,6 +51,7 @@ program test_terminal_widget
     ! The Tab went to the program: the shell read it as part of the line.
     call check(index(row(1), "got:") == 1 .and. index(row(1), "hi") > 0, &
         "typed text reaches the program: " // row(1))
+    call check_keys()
     v%selected = .true.
     v%anchor = [1, 0]
     v%head = [1, 3]
@@ -61,6 +63,39 @@ program test_terminal_widget
     print *, "fortui terminal widget tests passed"
 
 contains
+
+    subroutine check_keys()
+        !! Keys reach the program without a composition, and only once.
+        integer :: k, composed
+        call ui_inject_text("w")
+        call ui_frame_begin()
+        call check(terminal_keys("term", t, v), "a key goes on without a composition")
+        call check(ui_keep_frame(), "and the frame stays")
+        do k = 1, 300
+            call time_sleep(10000000_int64)
+            call frame()
+            if (index(row(2), "w") > 0) exit
+        end do
+        call check(row(2) == "w", "the program shows it: " // row(2))
+        call ui_inject_press(KEY_NONE, iachar("v"), MOD_CTRL + MOD_SHIFT)
+        call ui_frame_begin()
+        call check(.not. terminal_keys("term", t, v), "the terminal's own keys need one")
+        call compose()
+        call ui_inject_key(KEY_ENTER)
+        composed = 0
+        do k = 1, 300
+            call ui_frame_begin()
+            if (.not. terminal_keys("term", t, v)) then
+                call compose()
+                composed = composed + 1
+            else if (.not. ui_keep_frame()) then
+                call check(.false., "the frame stays for Enter")
+            end if
+            call time_sleep(10000000_int64)
+            if (index(row(3), "k:") > 0) exit
+        end do
+        call check(row(3) == "k:w", "once: " // row(3))
+    end subroutine check_keys
 
     subroutine check_drag()
         !! The selected text goes where the pointer lets it go, here into the
@@ -77,9 +112,9 @@ contains
         do k = 1, 300
             call frame()
             call time_sleep(10000000_int64)
-            if (index(row(3), "got:") > 0) exit
+            if (index(row(5), "got:") > 0) exit
         end do
-        call check(row(3) == "got:/a '/it'\''s b'", "a text and two files: " // row(3))
+        call check(row(5) == "got:/a '/it'\''s b'", "a text and two files: " // row(5))
         v%selected = .true.
         v%anchor = [1, 0]
         v%head = [1, 3]
@@ -97,10 +132,14 @@ contains
 
     subroutine frame()
         call ui_frame_begin()
+        call compose()
+    end subroutine frame
+
+    subroutine compose()
         call terminal("term", t, v, 14.0, UI_FILL, UI_FILL, cmd)
         call ui_focus("term")
         call ui_present()
-    end subroutine frame
+    end subroutine compose
 
     function row(r) result(s)
         integer, intent(in) :: r

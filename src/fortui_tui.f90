@@ -710,24 +710,27 @@ contains
         type(input_state_t), intent(inout) :: input
         type(tb_event), intent(in) :: event
         logical, intent(inout) :: stop
-        integer :: key
-        logical :: motion
+        integer :: key, mods
+        logical :: motion, is_ctrl_c
         real :: px, py
         type(tui_replies_t) :: none
 
         key = iand(int(event%key), 65535)
         select case (int(event%type))
         case (TB_EVENT_KEY)
-            if (key == TB_KEY_CTRL_C .and. tui_ctrl_c_quits(input)) self%quit_requested = .true.
-            if (event%ch > 0) then
+            mods = tui_mods(int(event%mod))
+            is_ctrl_c = key == TB_KEY_CTRL_C .or. (event%ch == iachar("c") .and. mods == MOD_CTRL)
+            if (is_ctrl_c .and. tui_ctrl_c_quits(input)) self%quit_requested = .true.
+            if (event%ch > 0 .and. mods /= 0) then
+                call input_key_press(input, KEY_NONE, int(event%ch), mods)
+            else if (event%ch > 0) then
                 ! Space is typed text and also the activation key.
                 if (event%ch == 32) call input_set_key(input, KEY_SPACE)
                 call input_type_text(input, utf8_encode(int(event%ch)))
             else if (tui_ctrl_letter(key) > 0) then
                 call input_key_press(input, KEY_NONE, tui_ctrl_letter(key), MOD_CTRL)
-            else if (tui_mods(int(event%mod)) /= 0) then
-                call input_key_press(input, tui_map_key(key), 0, tui_mods(int(event%mod)), &
-                    widgets=.true.)
+            else if (mods /= 0) then
+                call input_key_press(input, tui_map_key(key), 0, mods, widgets=.true.)
             else
                 call input_set_key(input, tui_map_key(key))
             end if

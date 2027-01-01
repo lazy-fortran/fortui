@@ -98,7 +98,9 @@ contains
         call tb_grid_clear(tb%back, tb%clear_fg, tb%clear_bg)
         tb%front%ch = -1
         tb%clear_screen = .true.
-        status = send(ESC // "[?1049h" // ESC // "[?1h" // ESC // "=" // ESC // "[H" // &
+        ! [>1u: a terminal that knows kitty's keyboard protocol tells Escape from
+        ! the start of a sequence, so that no key has to wait for what follows it.
+        status = send(ESC // "[?1049h" // ESC // "[?1h" // ESC // "=" // ESC // "[>1u" // ESC // "[H" // &
             ESC // "[2J")
     end function tb_init
 
@@ -109,7 +111,7 @@ contains
         if (.not. tb%active) return
         s = send(ESC // "[?25h" // ESC // "[m" // ESC // "[H" // ESC // "[2J" // &
             ESC // "[?1006l" // ESC // "[?1002l" // ESC // "[?1000l" // &
-            ESC // "[?1l" // ESC // ">" // ESC // "[?1049l")
+            ESC // "[?1l" // ESC // ">" // ESC // "[<u" // ESC // "[?1049l")
         status = TB_OK
         if (s /= TB_OK) status = TB_ERR
         if (.not. tty_close()) status = TB_ERR
@@ -559,6 +561,8 @@ contains
             call ss3(final_byte, event)
         case ("P", "Q", "R", "S")
             call ss3(final_byte, event)
+        case ("u")
+            call unicode_key(p(1), event)
         case ("Z")
             call key(event, TB_KEY_TAB)
             event%mod = TB_MOD_SHIFT
@@ -579,9 +583,37 @@ contains
         ! xterm's modifier parameter, 1 + Shift (1) + Alt (2) + Ctrl (4):
         ! ESC [ 1 ; 2 C is Shift+Right, ESC [ 6 ; 5 ~ Ctrl+PageDown.
         if (event%type == TB_EVENT_KEY .and. np >= 2) then
-            if (p(2) >= 2 .and. p(2) <= 16) event%mod = modifiers(p(2) - 1)
+            if (p(2) >= 2 .and. p(2) <= 256) event%mod = modifiers(p(2) - 1)
         end if
     end subroutine csi
+
+    subroutine unicode_key(code, event)
+        !! ESC [ code ; modifiers u of kitty's keyboard protocol
+        !! (sw.kovidgoyal.net/kitty/keyboard-protocol): the character of the key
+        !! without Shift, or the number of a key that has none.
+        integer, intent(in) :: code
+        type(tb_event), intent(inout) :: event
+        integer, parameter :: PAD(10) = [TB_KEY_ARROW_LEFT, TB_KEY_ARROW_RIGHT, TB_KEY_ARROW_UP, TB_KEY_ARROW_DOWN, &
+            TB_KEY_PGUP, TB_KEY_PGDN, TB_KEY_HOME, TB_KEY_END, TB_KEY_INSERT, TB_KEY_DELETE]
+        character(len=*), parameter :: SIGNS = "0123456789./*-+"
+        select case (code)
+        case (27); call key(event, TB_KEY_ESC)
+        case (13, 57414); call key(event, TB_KEY_ENTER)
+        case (9); call key(event, TB_KEY_TAB)
+        case (127); call key(event, TB_KEY_BACKSPACE2)
+        case (57417:57426); call key(event, PAD(code - 57416))
+        case (57399:57413)
+            call key(event, 0)
+            event%ch = iachar(SIGNS(code - 57398:code - 57398))
+        case (57344:57398, 57415:57416, 57427:63743)    ! no key that anything here knows
+        case (32)
+            call key(event, TB_KEY_SPACE)
+        case default
+            if (code < 32 .or. code > 1114111) return
+            call key(event, 0)
+            event%ch = code
+        end select
+    end subroutine unicode_key
 
     pure integer function modifiers(m) result(mod)
         integer, intent(in) :: m
