@@ -56,7 +56,7 @@ module fortui_gui
         WIN_KEY_UP, WIN_KEY_HOME, WIN_KEY_END, WIN_KEY_PAGE_UP, WIN_KEY_PAGE_DOWN, &
         WIN_KEY_INSERT, WIN_KEY_F1
     use fortgfx_list, only: gfx_list_t, gfx_list_reset, gfx_add_shape, gfx_add_quad, &
-        gfx_add_layer
+        gfx_add_layer, gfx_add_piece, gfx_piece_new, gfx_piece_release, gfx_piece_clear, gfx_piece_picture
     use fortgfx_gpu_async, only: gpu_start_window, gpu_start_ready, gpu_start_finish
     use fortgfx_gpu, only: gfx_gpu_t, gpu_open_offscreen, gpu_close, &
         gpu_resize, gpu_render, gpu_await_image, gpu_read, gpu_texture_create, gpu_texture_update, &
@@ -181,6 +181,22 @@ module fortui_gui
         real(c_float), allocatable :: data(:, :)
     end type gpu_layer_t
 
+    type :: cell_row_t
+        !! What a row of cells showed when its letters were put into `piece`.
+        integer :: piece = 0
+        logical :: one_bg = .false.   ! behind all its cells
+        logical :: has_lines = .false. ! below or through the text, or a bar cursor
+        integer(int32), allocatable :: cp(:), fg(:), bg(:), attr(:)
+    end type cell_row_t
+
+    type :: cell_grid_t
+        !! The letters of a grid, kept by rows: a frame looks at the letters
+        !! again only in the rows that changed.
+        real :: place(4) = 0.0 ! left, top, width and height of a cell, in pixels
+        integer :: size26 = 0, epoch = -1
+        type(cell_row_t), allocatable :: rows(:)
+    end type cell_grid_t
+
     type, extends(ui_backend_t) :: gui_backend_t
         !! `offscreen` renders frames of the configured size without a window
         !! (tests read them with gui_read_pixels); on the GPU when there is one.
@@ -217,6 +233,7 @@ module fortui_gui
         integer :: clip_stack(4, 32) = 0
         integer :: clip_depth = 0
         type(gpu_layer_t), allocatable :: layers(:)
+        type(cell_grid_t), allocatable :: grids(:) ! of the same store slots
         type(glyph_entry_t), allocatable :: glyphs(:)
         integer :: nglyphs = 0
         type(icon_entry_t), allocatable :: icons(:)
@@ -2022,7 +2039,22 @@ contains
         self%nglyphs = 0
         self%nicons = 0
         self%recent = 0
+        if (.not. allocated(self%grids)) return
+        do k = 1, size(self%grids)
+            call drop_rows(self, self%grids(k))
+        end do
     end subroutine release_pages
+
+    subroutine drop_rows(self, grid)
+        type(gui_backend_t), intent(inout) :: self
+        type(cell_grid_t), intent(inout) :: grid
+        integer :: r
+        if (.not. allocated(grid%rows)) return
+        do r = 1, size(grid%rows)
+            if (grid%rows(r)%piece > 0) call gfx_piece_release(self%list, grid%rows(r)%piece)
+        end do
+        deallocate (grid%rows)
+    end subroutine drop_rows
 
     ! --- renderer resources (GPU, else CPU) --------------------------------------------------------------
 
@@ -2518,6 +2550,14 @@ contains
             grown(1:size(self%layers)) = self%layers
             call move_alloc(grown, self%layers)
         end if
+        if (allocated(self%grids)) then
+            do k = 1, size(self%grids)
+                if (k <= n) then
+                    if (store%layers(k)%in_use) cycle
+                end if
+                call drop_rows(self, self%grids(k))
+            end do
+        end if
         do k = 1, size(self%layers)
             if (self%layers(k)%serial == 0) cycle
             if (k > n) then
@@ -2820,7 +2860,7 @@ contains
                     fresh = self%layers(ref%slot)%serial /= ref%serial
                     call self%canvas%layer(ref, fresh, attributes, indices)
                     if (ref%kind == LAYER_CELLS) then
-                        call record_cells(self, store%layers(ref%slot), ox, oy, z)
+                        call record_cells(self, store%layers(ref%slot), ref%slot, ox, oy, z)
                         cycle
                     end if
                     if (ref%kind == LAYER_MESH) then
@@ -2998,42 +3038,156 @@ contains
         allocate (g%data(16, max(16, n + n / 4)))
     end subroutine ensure_data
 
-    subroutine record_cells(self, l, ox, oy, z)
+    subroutine record_cells(self, l, number, ox, oy, z)
         !! A cell grid: background runs, then one glyph per cell (whole cells, so
         !! the grid stays exact whatever the font's advances), then underlines
         !! and strike-throughs.
         type(gui_backend_t), intent(inout) :: self
         type(canvas_layer_t), intent(in) :: l
+        integer, intent(in) :: number ! of its slot
         real, intent(in) :: ox, oy, z
         real :: x0, y0, cw, ch, px, c(4), t, height
-        integer :: r, col, k, first, cp, slot, size26, top, x, thick, base, cells, style
+        integer :: r, col, k, first, slot, size26, top, thick, base
         integer :: opened(0:3), opened_in ! the fonts of the styles, looked for once
-        logical :: bold, italic
+        logical :: is_new(0:max(0, l%rows - 1))
         if (l%cols <= 0 .or. l%rows <= 0 .or. .not. allocated(l%cp)) return
         x0 = ox + l%rect(1) * z
         y0 = oy + l%rect(2) * z
         cw = l%rect(3) * z / real(l%cols)
         ch = l%rect(4) * z / real(l%rows)
         size26 = cell_size26(l%cell_size * self%scale)
+        call open_grid()
         do r = 0, l%rows - 1
-            k = r * l%cols
-            first = 0
-            do col = 1, l%cols
-                if (col < l%cols) then
-                    if (l%bg(k + col + 1) == l%bg(k + first + 1)) cycle
-                end if
-                if (alpha(l%bg(k + first + 1)) > 0) then
-                    call unpack(l%bg(k + first + 1), c)
-                    call gfx_add_shape(self%list, self%clip, [x0 + real(first) * cw, &
-                        y0 + real(r) * ch, real(col - first) * cw, ch], c, c, [0.0, 0.0, 0.0, 0.0])
-                end if
-                first = col
-            end do
+            associate (row => self%grids(number)%rows(r + 1))
+                is_new(r) = .not. is_kept(row, r * l%cols)
+                if (is_new(r)) call keep_cells(row, r * l%cols)
+                k = r * l%cols
+                first = 0
+                do col = merge(l%cols, 1, row%one_bg), l%cols
+                    if (col < l%cols) then
+                        if (l%bg(k + col + 1) == l%bg(k + first + 1)) cycle
+                    end if
+                    if (alpha(l%bg(k + first + 1)) > 0) then
+                        call unpack(l%bg(k + first + 1), c)
+                        call gfx_add_shape(self%list, self%clip, [x0 + real(first) * cw, &
+                            y0 + real(r) * ch, real(col - first) * cw, ch], c, c, [0.0, 0.0, 0.0, 0.0])
+                    end if
+                    first = col
+                end do
+            end associate
         end do
         if (l%extend_edges) call edges()
         opened = -1
         opened_in = slot_epoch
         do r = 0, l%rows - 1
+            associate (piece => self%grids(number)%rows(r + 1)%piece)
+                if (is_new(r)) then
+                    call gfx_piece_clear(self%list, piece)
+                    call add_letters(piece)
+                end if
+                call gfx_add_piece(self%list, self%clip, piece)
+            end associate
+        end do
+        ! The underline keeps its thickness of room below the baseline, the
+        ! strike-through is a quarter of the height above it.
+        slot = cell_slot(size26, .false., .false.)
+        base = nint(0.8 * ch)
+        height = ch
+        if (slot > 0) then
+            base = slots(slot)%ascent
+            height = real(slots(slot)%height)
+        end if
+        thick = max(1, min((nint(height) - base) / 2, nint(height) / 14))
+        t = max(1.0, real(nint(self%scale)))
+        do r = 0, l%rows - 1
+            if (.not. self%grids(number)%rows(r + 1)%has_lines) cycle
+            do col = 0, l%cols - 1
+                k = r * l%cols + col + 1
+                if (iand(l%attr(k), CELL_BAR) /= 0) then
+                    call unpack(l%fg(k), c)
+                    call gfx_add_shape(self%list, self%clip, [x0 + real(col) * cw, &
+                        y0 + real(r) * ch, 2.0 * t, ch], c, c, [0.0, 0.0, 0.0, 0.0])
+                end if
+                if (iand(l%attr(k), CELL_UNDERLINE + CELL_STRIKE) == 0) cycle
+                call unpack(l%fg(k), c)
+                px = cw
+                if (iand(l%attr(k), CELL_WIDE) /= 0) px = 2.0 * cw
+                top = nint(y0 + real(r) * ch + 0.5 * (ch - height)) + base
+                if (iand(l%attr(k), CELL_UNDERLINE) /= 0) call gfx_add_shape(self%list, self%clip, &
+                    [x0 + real(col) * cw, real(top + min(thick, nint(height) - thick - base)), px, &
+                    real(thick)], c, c, [0.0, 0.0, 0.0, 0.0])
+                if (iand(l%attr(k), CELL_STRIKE) /= 0) call gfx_add_shape(self%list, self%clip, &
+                    [x0 + real(col) * cw, real(top - nint(height) / 4), px, real(thick)], c, c, &
+                    [0.0, 0.0, 0.0, 0.0])
+            end do
+        end do
+    contains
+        subroutine open_grid()
+            !! The kept rows of this grid, empty ones when it is another one or
+            !! at another place.
+            type(cell_grid_t), allocatable :: more(:)
+            integer :: j, n
+            n = 0
+            if (allocated(self%grids)) n = size(self%grids)
+            if (number > n) then
+                allocate (more(max(number, 2 * n)))
+                do j = 1, n
+                    more(j) = self%grids(j)
+                end do
+                call move_alloc(more, self%grids)
+            end if
+            associate (grid => self%grids(number))
+                if (allocated(grid%rows)) then
+                    if (size(grid%rows) == l%rows .and. all(grid%place == [x0, y0, cw, ch]) .and. &
+                        grid%size26 == size26 .and. grid%epoch == slot_epoch) return
+                end if
+                call drop_rows(self, grid)
+                allocate (grid%rows(l%rows))
+                do j = 1, l%rows
+                    grid%rows(j)%piece = gfx_piece_new(self%list)
+                end do
+                grid%place = [x0, y0, cw, ch]
+                grid%size26 = size26
+                grid%epoch = slot_epoch
+            end associate
+        end subroutine open_grid
+
+        pure logical function is_kept(row, before)
+            !! The row shows what the cells behind number `before` do.
+            type(cell_row_t), intent(in) :: row
+            integer, intent(in) :: before
+            integer(int32) :: differ
+            integer :: j, n
+            is_kept = .false.
+            if (.not. allocated(row%cp)) return
+            n = l%cols
+            if (size(row%cp) /= n) return
+            differ = 0
+            do j = 1, n
+                differ = ior(differ, ior(ieor(row%cp(j), l%cp(before + j)), ieor(row%attr(j), l%attr(before + j))))
+                differ = ior(differ, ior(ieor(row%fg(j), l%fg(before + j)), ieor(row%bg(j), l%bg(before + j))))
+            end do
+            is_kept = differ == 0
+        end function is_kept
+
+        subroutine keep_cells(row, before)
+            type(cell_row_t), intent(inout) :: row
+            integer, intent(in) :: before
+            associate (a => before + 1, b => before + l%cols)
+                row%cp = l%cp(a:b)
+                row%fg = l%fg(a:b)
+                row%bg = l%bg(a:b)
+                row%attr = l%attr(a:b)
+            end associate
+            row%one_bg = all(row%bg == row%bg(1))
+            row%has_lines = any(iand(row%attr, CELL_BAR + CELL_UNDERLINE + CELL_STRIKE) /= 0)
+        end subroutine keep_cells
+
+        subroutine add_letters(piece)
+            !! One glyph for each cell of row r.
+            integer, intent(in) :: piece
+            integer :: col, k, cp, x, top, cells, style, slot
+            logical :: bold, italic
             do col = 0, l%cols - 1
                 k = r * l%cols + col + 1
                 cp = l%cp(k)
@@ -3041,7 +3195,7 @@ contains
                 x = nint(x0 + real(col) * cw)
                 if (is_box(cp)) then ! from edge to edge, the same in every style
                     top = nint(y0 + real(r) * ch)
-                    call add_glyph(self, box_index(self, cp, max(1, nint(x0 + real(col + 1) * cw) - x), &
+                    call add_cell(piece, box_index(self, cp, max(1, nint(x0 + real(col + 1) * cw) - x), &
                         max(1, nint(y0 + real(r + 1) * ch) - top)), x, top, l%fg(k))
                     cycle
                 end if
@@ -3066,42 +3220,28 @@ contains
                         if (l%cp(k - 1) > 32) cells = 1
                     end if
                 end if
-                call add_glyph(self, cell_glyph(self, slot, cp, cells, nint(cw), nint(ch)), x, &
+                call add_cell(piece, cell_glyph(self, slot, cp, cells, nint(cw), nint(ch)), x, &
                     text_base(self, slot, y0 + real(r) * ch, ch), l%fg(k))
             end do
-        end do
-        ! The underline keeps its thickness of room below the baseline, the
-        ! strike-through is a quarter of the height above it.
-        slot = cell_slot(size26, .false., .false.)
-        base = nint(0.8 * ch)
-        height = ch
-        if (slot > 0) then
-            base = slots(slot)%ascent
-            height = real(slots(slot)%height)
-        end if
-        thick = max(1, min((nint(height) - base) / 2, nint(height) / 14))
-        t = max(1.0, real(nint(self%scale)))
-        do k = 1, l%cols * l%rows
-            if (iand(l%attr(k), CELL_BAR) /= 0) then
-                call unpack(l%fg(k), c)
-                call gfx_add_shape(self%list, self%clip, [x0 + real(modulo(k - 1, l%cols)) * cw, &
-                    y0 + real((k - 1) / l%cols) * ch, 2.0 * t, ch], c, c, [0.0, 0.0, 0.0, 0.0])
-            end if
-            if (iand(l%attr(k), CELL_UNDERLINE + CELL_STRIKE) == 0) cycle
-            r = (k - 1) / l%cols
-            col = modulo(k - 1, l%cols)
-            call unpack(l%fg(k), c)
-            px = cw
-            if (iand(l%attr(k), CELL_WIDE) /= 0) px = 2.0 * cw
-            top = nint(y0 + real(r) * ch + 0.5 * (ch - height)) + base
-            if (iand(l%attr(k), CELL_UNDERLINE) /= 0) call gfx_add_shape(self%list, self%clip, &
-                [x0 + real(col) * cw, real(top + min(thick, nint(height) - thick - base)), px, &
-                real(thick)], c, c, [0.0, 0.0, 0.0, 0.0])
-            if (iand(l%attr(k), CELL_STRIKE) /= 0) call gfx_add_shape(self%list, self%clip, &
-                [x0 + real(col) * cw, real(top - nint(height) / 4), px, real(thick)], c, c, &
-                [0.0, 0.0, 0.0, 0.0])
-        end do
-    contains
+        end subroutine add_letters
+
+        subroutine add_cell(piece, g, pen, base, colour)
+            !! As add_glyph, into a piece.
+            integer, intent(in) :: piece, g, pen, base
+            integer(int32), intent(in) :: colour
+            real :: c(4), box(4), uv(4)
+            call unpack(colour, c)
+            associate (e => self%glyphs(g))
+                if (e%page == 0) return
+                if (e%colour) c(1:3) = 1.0
+                box = real([pen + e%left, base - e%top, pen + e%left + e%w, base - e%top + e%h])
+                uv = real([e%x, e%y, e%x + e%w, e%y + e%h])
+                uv(1:3:2) = uv(1:3:2) / ATLAS
+                uv(2:4:2) = uv(2:4:2) / self%pages(e%page)%height
+                call gfx_piece_picture(self%list, piece, self%pages(e%page)%texture, box, uv, c)
+            end associate
+        end subroutine add_cell
+
         subroutine edges()
             !! The last column's backgrounds out to the right edge of the clip, so
             !! a full-width bar (tmux's status line) reaches the window edge. The
