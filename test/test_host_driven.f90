@@ -43,12 +43,15 @@ program test_host_driven
         abs(boxes(2)%cross - 40.0) < 1e-6 .and. boxes(2)%after == 0, "row inside it, first child")
     call check(box_of_go == 2, "a node knows its container")
 
+    frames = 0
     call ui_inject_host(HOST_ACTIVATE, "c/go")
     again = ui_run_step()
     call check(clicked, "an activation event clicks the button without a pointer")
+    call check(frames == 2 .and. .not. again, "one step shows what the click changed, not the picture before it")
 
     call ui_inject_host(HOST_VALUE, "c/name", "Ada")
     call ui_inject_host(HOST_SUBMIT, "c/name")
+    submitted = .false.
     again = ui_run_step()
     call check(name == "Ada" .and. submitted, "a native field reports its value and Enter")
 
@@ -72,13 +75,15 @@ contains
     end subroutine count_three
 
     subroutine compose()
+        logical :: enter
         frames = frames + 1
         call column_begin(10.0, id="c")
         call row_begin(8.0, height=40.0)
         call text("label")
-        clicked = button("go", "Go")
+        if (button("go", "Go")) clicked = .true.
         call row_end()
-        if (text_input("name", name, submitted=submitted, width=UI_FILL)) continue
+        if (text_input("name", name, submitted=enter, width=UI_FILL)) continue
+        submitted = submitted .or. enter
         if (slider("gain", 0.0, 100.0, gain)) continue
         call column_end()
     end subroutine compose

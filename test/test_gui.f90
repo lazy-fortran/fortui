@@ -111,13 +111,19 @@ contains
         call check(opened, "startup test opens")
         if (.not. opened) return
         call b%present(frame, store)
-        call check(allocated(b%cpu%rgba), "first frame is available before GPU initialization")
+        call check(associated(b%card%rgba), "first frame is available before GPU initialization")
+        call check(.not. c_associated(b%gpu_start), "a small frame starts no GPU")
+        b%card%is_wanted = .true.
+        call b%present(frame, store)
         call await_gpu(b)
         if (b%gpu) call b%present(frame, store)
         call b%shutdown()
         call check(.not. associated(b%dev), "shutdown releases device ownership")
         opened = b%init()
         call check(opened, "immediate-close test opens")
+        b%card%is_wanted = .true.
+        if (opened) call b%present(frame, store)
+        call check(c_associated(b%gpu_start), "large frames start the GPU")
         if (opened) call b%shutdown()
         call check(.not. c_associated(b%gpu_start), "immediate close joins initialization")
 #endif
@@ -148,6 +154,8 @@ contains
         opened = b%init()
         call check(opened, "window-show test opens")
         if (.not. opened) return
+        b%card%is_wanted = .true.
+        call b%present(frame, store)
         call await_gpu(b)
         if (.not. b%gpu) then
             call b%shutdown()

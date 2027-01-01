@@ -83,6 +83,7 @@ module fortui_context
         logical :: frame_requested = .false.
         logical :: followup = .false.
         logical :: wait_next = .false.
+        integer :: unpainted = 0      ! compositions since the last picture
         !! Monotonic time (ui_time) at which a frame is due without input; negative: none.
         double precision :: wake_at = -1d0
         ! What the pointer rests on that has a tooltip, and since when.
