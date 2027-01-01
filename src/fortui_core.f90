@@ -426,7 +426,12 @@ contains
         ctx%frame_requested = .false.
         ctx%followup = .false.
         ctx%has_news = .false.
-        if (ctx%unpainted == 0) call ctx%backend%present(ctx%current_frame, ctx%canvas)
+        if (ctx%unpainted == 0) then
+            call ctx%backend%present(ctx%current_frame, ctx%canvas)
+            ! Until then the host has not seen which widget to bring into view.
+            ctx%reveal_request = ""
+            ctx%reveal_name = ""
+        end if
         call ctx%swap_frames()
         ctx%in_frame = .false.
     end subroutine ui_present
@@ -626,8 +631,6 @@ contains
             i = resolve(ctx, ctx%reveal_request, ctx%reveal_name)
             if (i > 0) ctx%current_frame%nodes(i)%reveal = .true.
             if (i > 0) call scroll_to_node(ctx, i)
-            ctx%reveal_request = ""
-            ctx%reveal_name = ""
         end if
         if (ctx%input%focus_id /= ctx%focus_shown) then
             ctx%focus_shown = ctx%input%focus_id
