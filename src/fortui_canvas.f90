@@ -147,6 +147,7 @@ module fortui_canvas
         procedure :: submit_lines => store_submit_lines
         procedure :: submit_image => store_submit_image
         procedure :: submit_lent => store_submit_lent
+        procedure :: renew_lent => store_renew_lent
         procedure :: submit_sprites => store_submit_sprites
         procedure :: submit_cells => store_submit_cells
         procedure :: submit_mesh => store_submit_mesh
@@ -548,14 +549,23 @@ contains
         integer, intent(in) :: generation, frame_no, areas(:, :)
         integer(int32), intent(in), contiguous, target :: pixels(:, :)
         real, intent(in) :: rect(4)
-        integer :: k
-        logical :: is_same_size
 
         slot = self%acquire(key, LAYER_IMAGE, frame_no)
         if (slot == 0) return
         associate(l => self%layers(slot))
             if (any(l%rect /= rect)) l%index_version = l%index_version + 1
             l%rect = rect
+        end associate
+        call self%renew_lent(slot, generation, pixels, areas)
+    end function store_submit_lent
+
+    subroutine store_renew_lent(self, slot, generation, pixels, areas)
+        class(canvas_store_t), intent(inout) :: self
+        integer, intent(in) :: slot, generation, areas(:, :)
+        integer(int32), intent(in), contiguous, target :: pixels(:, :)
+        logical :: is_same_size
+        integer :: k
+        associate(l => self%layers(slot))
             is_same_size = l%has_data .and. associated(l%lent) .and. &
                 l%image_width == size(pixels, 1) .and. l%image_height == size(pixels, 2)
             l%lent => pixels                          ! its owner may have moved it
@@ -575,7 +585,7 @@ contains
             l%version = l%version + 1
             l%has_data = .true.
         end associate
-    end function store_submit_lent
+    end subroutine store_renew_lent
 
     subroutine image_pixels(l, pixels)
         !! Of an image layer, row by row from the top.

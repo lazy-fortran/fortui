@@ -246,6 +246,7 @@ module fortui_gui
         procedure :: shutdown => gb_shutdown
         procedure :: poll => gb_poll
         procedure :: present => gb_present
+        procedure :: present_news => gb_present_news
         procedure :: should_close => gb_should_close
         procedure :: keep_open => gb_keep_open
         procedure :: install_text_metrics => gb_metrics
@@ -2138,23 +2139,7 @@ contains
                         real(max(0d0, self%zoom_settled_at - real(win_time(), kind(1.0d0)))))
                 end if
             end if
-            if (self%gpu) then
-                self%gpu_drawn = .true.
-                if (.not. gpu_render(self%dev, self%list)) then
-                    self%redraw = .true.
-                    self%retry_delay = min(1.0, max(1.0 / 60.0, 2.0 * self%retry_delay))
-                else
-                    self%retry_delay = 0.0
-                end if
-            else
-                call card_render(self%card, self%cpu, self%list)
-                if (.not. self%offscreen) call win_present_pixels(self%win, self%card%rgba, &
-                    self%cpu%areas(:, :self%cpu%nareas))
-#if !defined(_WIN32) && !defined(__APPLE__)
-                if (self%card%is_wanted .and. c_associated(self%win%conn) .and. &
-                    .not. (self%gpu_asked .or. self%cpu_only)) call open_gpu(self)
-#endif
-            end if
+            call show_list(self)
         end if
         if (.not. self%offscreen) then
             self%drawn = .true.
@@ -2166,6 +2151,65 @@ contains
             call win_flush(self%win)
         end if
     end subroutine gb_present
+
+    subroutine show_list(self)
+        type(gui_backend_t), intent(inout) :: self
+        if (self%gpu) then
+            self%gpu_drawn = .true.
+            if (.not. gpu_render(self%dev, self%list)) then
+                self%redraw = .true.
+                self%retry_delay = min(1.0, max(1.0 / 60.0, 2.0 * self%retry_delay))
+            else
+                self%retry_delay = 0.0
+            end if
+        else
+            call card_render(self%card, self%cpu, self%list)
+            if (.not. self%offscreen) call win_present_pixels(self%win, self%card%rgba, &
+                self%cpu%areas(:, :self%cpu%nareas))
+#if !defined(_WIN32) && !defined(__APPLE__)
+            if (self%card%is_wanted .and. c_associated(self%win%conn) .and. &
+                .not. (self%gpu_asked .or. self%cpu_only)) call open_gpu(self)
+#endif
+        end if
+    end subroutine show_list
+
+    logical function gb_present_news(self, store) result(is_shown)
+        !! What was drawn stays as it is, only the textures of changed images
+        !! are newer. An image that shrinks is drawn from halved copies, which
+        !! only a whole frame renews.
+        class(gui_backend_t), intent(inout) :: self
+        type(canvas_store_t), intent(in), target :: store
+        type(ui_layer_ref_t) :: ref
+        logical :: attributes, indices
+        integer :: k
+        is_shown = .false.
+        if (.not. self%active .or. self%close_requested .or. self%redraw) return
+        if (theme%kind == STYLE_NATIVE .or. self%presents == 0) return
+        if (self%win%hidden .and. .not. self%offscreen) return
+        if (self%list%width /= self%pw .or. self%list%height /= self%ph) return
+        do k = 1, min(size(store%layers), size(self%layers))
+            if (.not. is_news(self%layers(k), store%layers(k))) cycle
+            if (any(self%layers(k)%mip /= 0) .or. self%layers(k)%texture == 0) return
+        end do
+        do k = 1, min(size(store%layers), size(self%layers))
+            if (.not. is_news(self%layers(k), store%layers(k))) cycle
+            ref = store%ref(k)
+            call self%canvas%layer(ref, .false., attributes, indices)
+            call prepare_layer(self, store, ref)
+            if (full_texture(self, store, k) == 0) return
+        end do
+        self%presents = self%presents + 1
+        call show_list(self)
+        if (.not. self%offscreen) call win_flush(self%win)
+        is_shown = .true.
+    contains
+        pure logical function is_news(drawn, now)
+            type(gpu_layer_t), intent(in) :: drawn
+            type(canvas_layer_t), intent(in) :: now
+            is_news = now%in_use .and. now%kind == LAYER_IMAGE .and. now%serial == drawn%serial .and. &
+                now%version /= drawn%version
+        end function is_news
+    end function gb_present_news
 
     logical function native_only(self, frame) result(only)
         !! Hands the frame to the system's controls (theme macos); true when
