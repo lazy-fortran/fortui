@@ -15,7 +15,8 @@ program test_overlay
         print '(a)', "overlay: no graphical backend, skipped"
         stop
     end if
-    call ui_init(gui_backend_t(offscreen=.true.), 400, 300, "overlay", target_fps=0, vsync=.false., stat=stat)
+    call ui_init(gui_backend_t(offscreen=.true.), 400, 300, "overlay", target_fps=0, vsync=.false., stat=stat, &
+        theme_name="fluent")
     if (stat /= 0) error stop "init"
     call ui_set_window_background(ui_rgba(255, 0, 255))
     call compose()
