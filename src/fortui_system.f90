@@ -2,16 +2,22 @@ module fortui_system
     !! What the system itself offers a window: its appearance, its file dialog
     !! and on macOS its own controls (src/c). FortOS has none of them yet, so
     !! there each answers as on a system without it.
-    use iso_c_binding, only: c_ptr, c_null_ptr, c_char, c_int, c_int64_t, c_long, c_double
+    use iso_c_binding, only: c_ptr, c_funptr, c_null_ptr, c_char, c_int, c_int64_t, c_long, c_double
     implicit none
     private
-    public :: system_appearance, appkit_present, appkit_event, appkit_pending, appkit_appearance, &
+    public :: system_appearance, appearance_watch, appkit_present, appkit_event, appkit_pending, appkit_appearance, &
         appkit_text_width, native_open, native_poll, native_result, native_close
 
 #ifndef FORTUI_FORTOS
     interface
         integer(c_int) function system_appearance() bind(C, name="fortui_system_appearance")
             import c_int
+        end function
+        !! 1 while the system tells of changes of its appearance and calls `wake`
+        !! after one; else somebody has to ask now and then.
+        integer(c_int) function appearance_watch(wake) bind(C, name="fortui_appearance_watch")
+            import c_int, c_funptr
+            type(c_funptr), value :: wake
         end function
     end interface
 
@@ -80,6 +86,11 @@ contains
     integer(c_int) function system_appearance()
         system_appearance = 0
     end function system_appearance
+
+    integer(c_int) function appearance_watch(wake)
+        type(c_funptr), value :: wake
+        appearance_watch = 1
+    end function appearance_watch
 
     integer(c_int) function appkit_present(window, records, n, painted)
         type(c_ptr), value :: window

@@ -927,6 +927,8 @@ addToLibrary({
     },
   },
 
+  // The page is told of changes (fortui_web_events), so no timer asks.
+  fortui_appearance_watch: function (wake) { return 1; },
   fortui_system_appearance: function () {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 1 : 2;
   },

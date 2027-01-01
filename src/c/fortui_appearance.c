@@ -1,8 +1,15 @@
 /* The desktop owns appearance schedules. Unknown preferences mean light. */
+#ifdef __linux__
+#define _GNU_SOURCE /* memmem */
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <ctype.h>
+#if defined(_WIN32) || defined(__APPLE__)
+/* Asking costs microseconds here, so the event loop asks now and then. */
+int fortui_appearance_watch(void (*wake)(void)) { (void)wake; return 0; }
+#endif
 #ifdef _WIN32
 #include <windows.h>
 int fortui_system_appearance(void) {
@@ -41,9 +48,14 @@ int fortui_system_appearance(void) {
 #include <stdint.h>
 #include <stddef.h>
 #include <poll.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#ifdef __linux__
+#include <sys/inotify.h>
+#endif
 /* The settings portal is asked over the session bus directly, which takes a
  * fraction of a millisecond. A helper program would cost 20 at each start.
  * Source: D-Bus Specification, "Authentication Protocol", "Message Protocol". */
@@ -141,32 +153,41 @@ static int receive(int s, unsigned char *b, size_t room, size_t *have, size_t wa
     }
     return 1;
 }
-static int portal(void) {
-    enum { READ = 2 };
-    static const char *const key[2] = {"org.freedesktop.appearance", "color-scheme"};
-    unsigned char in[8192];
+/* Connects, says who we are and sends `first`, which comes before any answer. */
+static int session(long until, const message_t *first) {
+    unsigned char in[256];
     char id[32], hex[2 * sizeof id + 1] = {0}, hello[128];
     size_t have = 0;
-    int answer = 0, s = bus();
-    if (s < 0) return 0;
-    long until = now_ms() + PATIENCE;
+    int s = bus();
+    if (s < 0) return -1;
     snprintf(id, sizeof id, "%lu", (unsigned long)getuid());
     for (size_t i = 0; id[i]; ++i) snprintf(hex + 2 * i, 3, "%02x", (unsigned char)id[i]);
     int n = snprintf(hello, sizeof hello, "%cAUTH EXTERNAL %s\r\n", 0, hex);
-    if (send(s, hello, (size_t)n, MSG_NOSIGNAL) != n) goto end;
-    do if (!receive(s, in, sizeof in, &have, have + 1, until)) goto end;
+    if (send(s, hello, (size_t)n, MSG_NOSIGNAL) != n) goto fail;
+    do if (!receive(s, in, sizeof in, &have, have + 1, until)) goto fail;
     while (in[have - 1] != '\n');
-    if (have < 3 || memcmp(in, "OK ", 3) != 0) goto end;
+    if (have < 3 || memcmp(in, "OK ", 3) != 0) goto fail;
     message_t m = {{0}, 0}, part;
     memcpy(m.b, "BEGIN\r\n", 7);
     m.n = 7;
     part = call(1, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello", 0, NULL);
     memcpy(m.b + m.n, part.b, part.n); m.n += part.n;
-    part = call(READ, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
-                "org.freedesktop.portal.Settings", "Read", 2, key);
-    memcpy(m.b + m.n, part.b, part.n); m.n += part.n;
-    if (send(s, m.b, m.n, MSG_NOSIGNAL) != (ssize_t)m.n) goto end;
-    have = 0;
+    memcpy(m.b + m.n, first->b, first->n); m.n += first->n;
+    if (send(s, m.b, m.n, MSG_NOSIGNAL) == (ssize_t)m.n) return s;
+fail:
+    close(s);
+    return -1;
+}
+static int portal(void) {
+    enum { READ = 2 };
+    static const char *const key[2] = {"org.freedesktop.appearance", "color-scheme"};
+    unsigned char in[8192];
+    size_t have = 0;
+    long until = now_ms() + PATIENCE;
+    message_t ask = call(READ, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                         "org.freedesktop.portal.Settings", "Read", 2, key);
+    int answer = 0, s = session(until, &ask);
+    if (s < 0) return 0;
     for (;;) {
         if (!receive(s, in, sizeof in, &have, 16, until) || in[0] != 'l') goto end;
         uint32_t body = number_at(in + 4), fields = number_at(in + 12);
@@ -201,7 +222,7 @@ static int has_dark(const char *name) {
     lower[n] = 0;
     return strstr(lower, "dark") != NULL;
 }
-int fortui_system_appearance(void) {
+static int asked(void) {
     int value = portal();
     if (value) return value;
     const char *gtk = getenv("GTK_THEME");
@@ -237,4 +258,85 @@ int fortui_system_appearance(void) {
     }
     return value;
 }
+static atomic_int look = -1, is_watched;
+int fortui_system_appearance(void) {
+    int value = atomic_load(&look);
+    if (value >= 0 && atomic_load(&is_watched)) return value;
+    value = asked();
+    atomic_store(&look, value);
+    return value;
+}
+#ifdef __linux__
+/* Sleeps until the portal or the settings files that `asked` reads tell of a
+ * change. So nobody asks while nothing changes, and no answer is waited for
+ * between a key and its picture. */
+static void (*wake_loop)(void);
+static int drain(int fd, const char *word) {
+    char b[8192];
+    ssize_t n = read(fd, b, sizeof b);
+    if (n <= 0) return -1;
+    return !word || memmem(b, (size_t)n, word, strlen(word)) != NULL;
+}
+static int watch_files(void) {
+    static const char *const sub[] = {"gtk-3.0", "xfce4/xfconf/xfce-perchannel-xml"};
+    const char *base = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+    char path[2300];
+    int fd = inotify_init1(IN_CLOEXEC), n = 0;
+    if (fd < 0) return -1;
+    for (int i = 0; i < 2; ++i) {
+        if (base && *base) snprintf(path, sizeof path, "%s/%s", base, sub[i]);
+        else if (home) snprintf(path, sizeof path, "%s/.config/%s", home, sub[i]);
+        else break;
+        n += inotify_add_watch(fd, path, IN_CLOSE_WRITE | IN_MOVED_TO) >= 0;
+    }
+    if (n) return fd;
+    close(fd);
+    return -1;
+}
+static void *watch(void *nothing) {
+    static const char *const rule[1] = {
+        "type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged'"};
+    message_t match = call(2, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                           "AddMatch", 1, rule);
+    int bus_fd = session(now_ms() + PATIENCE, &match), files = watch_files();
+    int told = 1; /* it may have changed before anybody listened */
+    (void)nothing;
+    while (bus_fd >= 0 || files >= 0) {
+        if (told) {
+            int value = asked();
+            if (atomic_exchange(&look, value) != value) wake_loop();
+        }
+        struct pollfd p[2] = {{bus_fd, POLLIN, 0}, {files, POLLIN, 0}};
+        told = 0;
+        if (poll(p, 2, -1) < 0) continue;
+        if (p[0].revents) {
+            int n = drain(bus_fd, "SettingChanged");
+            if (n < 0) { close(bus_fd); bus_fd = -1; }
+            told |= n > 0;
+        }
+        if (p[1].revents) {
+            int n = drain(files, NULL);
+            if (n < 0) { close(files); files = -1; }
+            told |= n > 0;
+        }
+    }
+    atomic_store(&is_watched, 0); /* nobody tells of changes here: the event loop asks again */
+    return NULL;
+}
+/* 1 while changes are told: `wake` is called after one. */
+int fortui_appearance_watch(void (*wake)(void)) {
+    static int is_started;
+    pthread_t thread;
+    if (!is_started && wake) {
+        is_started = 1;
+        wake_loop = wake;
+        atomic_store(&is_watched, 1);
+        if (pthread_create(&thread, NULL, watch, NULL) == 0) pthread_detach(thread);
+        else atomic_store(&is_watched, 0);
+    }
+    return atomic_load(&is_watched);
+}
+#else
+int fortui_appearance_watch(void (*wake)(void)) { (void)wake; return 0; }
+#endif
 #endif
