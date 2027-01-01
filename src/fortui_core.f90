@@ -15,6 +15,7 @@ module fortui_core
     use fortui_backend, only: ui_backend_t, ui_backend_caps_t, ui_window_config_t
     use fortui_text, only: text_use_fixed_metrics, text_width
     use fortui_error, only: report_error
+    use fortui_system, only: appearance_watch
     use fortui_shell, only: ui_instance_pop, ui_instance_waker
     use fortui_theme, only: theme, theme_select, theme_requested, theme_set, theme_plain, &
         theme_refresh, theme_follows_desktop
@@ -72,6 +73,7 @@ module fortui_core
     ! The application's frame procedure while a host drives the frames.
     procedure(ui_frame_proc), pointer, save :: driven_frame => null()
     double precision, save :: appearance_checked = -1d9
+    logical, save :: is_told = .false. ! changes of it are told, so no timer asks
     integer, save :: open_contexts = 0
 
 contains
@@ -355,7 +357,9 @@ contains
             ctx%input%focus_id = ""
 
         if (theme_follows_desktop()) then
-            if (ui_time() - appearance_checked >= 2d0) then
+            ! Not before the first picture, which the start of the watcher would delay.
+            if (ctx%frame_count > 0) is_told = appearance_watch(ctx%backend%waker()) /= 0
+            if (is_told .or. ui_time() - appearance_checked >= 2d0) then
                 if (theme_refresh()) call ctx%backend%install_text_metrics()
                 appearance_checked = ui_time()
             end if
@@ -416,7 +420,7 @@ contains
                 call wake_no_later(ctx)
             end if
         end if
-        if (ctx%wait_next .and. theme_follows_desktop()) then
+        if (ctx%wait_next .and. theme_follows_desktop() .and. .not. is_told) then
             if (ctx%backend%wake_in < 0.0) then
                 ctx%backend%wake_in = real(max(0d0, appearance_checked + 2d0 - ui_time()))
             else
