@@ -50,6 +50,7 @@ module fortui_gui
         WIN_EV_LEAVE, WIN_MOD_SHIFT, WIN_MOD_CTRL, WIN_MOD_ALT, WIN_MOD_META, &
         WIN_CURSOR_DEFAULT, WIN_CURSOR_TEXT, WIN_CURSOR_POINTER
     use fortwin, only: win_drag, WIN_EV_DRAG, WIN_EV_DROP
+    use fortwin, only: win_lends_frames, win_has_frame, win_frame_place, win_frame_done
     use fortwin, only: win_present_pixels, win_pop_open_file, win_set_menu, win_clipboard_html, win_metal_layer
     use fortwin_keys, only: WIN_KEY_ENTER, WIN_KEY_ESCAPE, WIN_KEY_BACKSPACE, &
         WIN_KEY_TAB, WIN_KEY_SPACE, WIN_KEY_DELETE, WIN_KEY_RIGHT, WIN_KEY_LEFT, WIN_KEY_DOWN, &
@@ -61,8 +62,8 @@ module fortui_gui
     use fortgfx_gpu, only: gfx_gpu_t, gpu_open_offscreen, gpu_close, &
         gpu_resize, gpu_render, gpu_await_image, gpu_read, gpu_texture_create, gpu_texture_update, &
         gpu_texture_release, gpu_layer_set, gpu_layer_release
-    use fortgfx_card, only: gfx_card_t, card_render, card_close, card_open_later
-    use fortgfx_cpu, only: gfx_cpu_t, cpu_texture_create, cpu_texture_update, &
+    use fortgfx_card, only: gfx_card_t, card_render, card_paint, card_close, card_open_later
+    use fortgfx_cpu, only: gfx_cpu_t, cpu_find_changes, cpu_texture_create, cpu_texture_update, &
         cpu_texture_share, cpu_texture_release, cpu_layer_set, cpu_layer_release
     use fortfont, only: font_glyph_at, font_glyph_index, font_sequence_glyph, font_advance_units, &
         font_set_char_size
@@ -2202,15 +2203,35 @@ contains
             end if
         else
             self%shows_pixels = .true.
-            call card_render(self%card, self%cpu, self%list)
-            if (.not. self%offscreen) call win_present_pixels(self%win, self%card%rgba, &
-                self%cpu%areas(:, :self%cpu%nareas))
+            call show_painted(self)
 #ifndef _WIN32
             if (self%card%is_wanted .and. c_associated(self%win%conn) .and. &
                 .not. (self%gpu_asked .or. self%cpu_only)) call open_gpu(self)
 #endif
         end if
     end subroutine show_list
+
+    subroutine show_painted(self)
+        !! Without a copy where the window lends the memory that it shows.
+        type(gui_backend_t), intent(inout) :: self
+        type(c_ptr) :: place
+        logical :: is_lent
+        is_lent = .false.
+        if (.not. self%offscreen) is_lent = win_lends_frames(self%win)
+        if (is_lent) then
+            associate (w => self%list%width, h => self%list%height)
+                call cpu_find_changes(self%cpu, self%list, .not. win_has_frame(self%win, w, h))
+                call win_frame_place(self%win, w, h, self%cpu%areas(:, :self%cpu%nareas), place)
+            end associate
+            if (.not. c_associated(place)) return
+            call card_paint(self%card, self%cpu, self%list, place)
+            call win_frame_done(self%win)
+            return
+        end if
+        call card_render(self%card, self%cpu, self%list)
+        if (.not. self%offscreen) call win_present_pixels(self%win, self%card%rgba, &
+            self%cpu%areas(:, :self%cpu%nareas))
+    end subroutine show_painted
 
     logical function gb_present_news(self, store) result(is_shown)
         !! What was drawn stays as it is, only the textures of changed images
