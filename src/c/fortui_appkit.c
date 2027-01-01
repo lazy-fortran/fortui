@@ -89,7 +89,9 @@ int fortui_appkit_pending(void) { return ev_head != ev_tail; }
 
 /* The application's appearance: 0 the system's, 1 light, 2 dark. */
 void fortui_appkit_appearance(int mode) {
-    if (!setup()) return;
+    static int is_set = -1;
+    if (mode == is_set || !setup()) return;
+    is_set = mode; /* AppKit lays its title bars out anew each time it is told */
     id app = O0(C("NSApplication"), "sharedApplication");
     const char *name = mode == 1 ? "NSAppearanceNameAqua" : mode == 2 ? "NSAppearanceNameDarkAqua" : NULL;
     V1(app, "setAppearance:", name ? O1(C("NSAppearance"), "appearanceNamed:", str(name)) : NULL);
@@ -1184,6 +1186,7 @@ static int split(char *s, char sep, char **out, int cap) {
  * its own under the controls (else the window shows the desktop's material).
  * 0 when AppKit is unavailable. */
 int fortui_appkit_present(void *window, const char *records, long n, int painted) {
+    static int is_painted = -1;
     if (!window || !setup()) return 0;
     id pool = O0(C("NSAutoreleasePool"), "new");
     id content = O0((id)window, "contentView");
@@ -1202,9 +1205,12 @@ int fortui_appkit_present(void *window, const char *records, long n, int painted
         VL(overlay, "setAutoresizingMask:", 18);
         V1(content, "addSubview:", overlay);
         window_shown = window;
+        is_painted = -1;
     }
-    VB(backdrop, "setHidden:", painted);
-    {   /* Without pixels of FortUI's own, the window is see-through so the
+    if (is_painted != painted) { /* each of these has AppKit lay out its title bar */
+        is_painted = painted;
+        VB(backdrop, "setHidden:", painted);
+        /* Without pixels of FortUI's own, the window is see-through so the
          * material behind the controls shows the desktop, not a flat colour. */
         id layer = O0(content, "layer");
         VB((id)window, "setOpaque:", painted);

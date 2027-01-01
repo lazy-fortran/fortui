@@ -7,39 +7,112 @@
 #include <stdio.h>
 #include <ctype.h>
 #if defined(_WIN32) || defined(__APPLE__)
-/* Asking costs microseconds here, so the event loop asks now and then. */
-int fortui_appearance_watch(void (*wake)(void)) { (void)wake; return 0; }
+#include <stdatomic.h>
+static atomic_int look = -1, is_watched;
+static void (*wake_loop)(void);
+static int asked(void);
+int fortui_system_appearance(void) {
+    int value = atomic_load(&look);
+    if (value >= 0 && atomic_load(&is_watched)) return value;
+    value = asked();
+    atomic_store(&look, value);
+    return value;
+}
+static void ask_again(void) {
+    int value = asked();
+    if (atomic_exchange(&look, value) != value) wake_loop();
+}
 #endif
 #ifdef _WIN32
 #include <windows.h>
-int fortui_system_appearance(void) {
-    HMODULE lib = LoadLibraryW(L"advapi32.dll");
-    if (!lib) return 0;
+static const wchar_t place[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+static FARPROC registry(const char *name) {
+    static HMODULE lib;
+    if (!lib) lib = LoadLibraryW(L"advapi32.dll");
+    return lib ? GetProcAddress(lib, name) : NULL;
+}
+static int asked(void) {
     typedef LSTATUS (WINAPI *read_t)(HKEY,LPCWSTR,LPCWSTR,DWORD,LPDWORD,PVOID,LPDWORD);
-    read_t read = (read_t)GetProcAddress(lib, "RegGetValueW");
+    read_t read = (read_t)registry("RegGetValueW");
     DWORD light = 1, size = sizeof light;
-    LONG rc = read ? read(HKEY_CURRENT_USER,
-        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-        L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light, &size) : -1;
-    FreeLibrary(lib);
+    LONG rc = read ? read(HKEY_CURRENT_USER, place, L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light, &size) : -1;
     return rc == ERROR_SUCCESS ? (light ? 2 : 1) : 0;
+}
+static DWORD WINAPI watch(LPVOID key) {
+    typedef LSTATUS (WINAPI *notify_t)(HKEY,WINBOOL,DWORD,HANDLE,WINBOOL);
+    notify_t notify = (notify_t)registry("RegNotifyChangeKeyValue");
+    HANDLE changed = CreateEventW(NULL, FALSE, FALSE, NULL);
+    /* Listen first, then ask: a change in between is not lost. */
+    while (notify && changed && notify(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET, changed, TRUE) == ERROR_SUCCESS) {
+        ask_again();
+        WaitForSingleObject(changed, INFINITE);
+    }
+    atomic_store(&is_watched, 0); /* the event loop asks again */
+    return 0;
+}
+int fortui_appearance_watch(void (*wake)(void)) {
+    static int is_started;
+    typedef LSTATUS (WINAPI *open_t)(HKEY,LPCWSTR,DWORD,REGSAM,PHKEY);
+    if (!is_started && wake) {
+        open_t open = (open_t)registry("RegOpenKeyExW");
+        HKEY key;
+        is_started = 1;
+        wake_loop = wake;
+        if (open && open(HKEY_CURRENT_USER, place, 0, KEY_NOTIFY, &key) == ERROR_SUCCESS) {
+            atomic_store(&is_watched, 1);
+            HANDLE thread = CreateThread(NULL, 0, watch, key, 0, NULL);
+            if (thread) CloseHandle(thread);
+            else atomic_store(&is_watched, 0);
+        }
+    }
+    return atomic_load(&is_watched);
 }
 #elif defined(__APPLE__)
 #include <dlfcn.h>
-int fortui_system_appearance(void) {
-    static void *lib;
-    if (!lib) lib = dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", RTLD_LAZY);
-    if (!lib) return 0;
-    void *(*cls)(const char *) = dlsym(RTLD_DEFAULT, "objc_getClass");
-    void *(*sel)(const char *) = dlsym(RTLD_DEFAULT, "sel_registerName");
-    void *(*msg)(void *, void *) = dlsym(RTLD_DEFAULT, "objc_msgSend");
-    void *(*msg1)(void *, void *, const void *) = dlsym(RTLD_DEFAULT, "objc_msgSend");
-    if (!cls || !sel || !msg) return 0;
-    void *defaults = msg(cls("NSUserDefaults"), sel("standardUserDefaults"));
-    void *key = msg1(cls("NSString"), sel("stringWithUTF8String:"), "AppleInterfaceStyle");
-    void *value = msg1(defaults, sel("stringForKey:"), key);
-    const char *name = value ? msg(value, sel("UTF8String")) : NULL;
+static void *(*class_named)(const char *), *(*selector)(const char *), *message;
+static void *defaults, *key;
+static int is_ready(void) {
+    if (defaults) return 1;
+    if (!dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", RTLD_LAZY)) return 0;
+    class_named = dlsym(RTLD_DEFAULT, "objc_getClass");
+    selector = dlsym(RTLD_DEFAULT, "sel_registerName");
+    message = dlsym(RTLD_DEFAULT, "objc_msgSend");
+    if (!class_named || !selector || !message) return 0;
+    void *name = ((void *(*)(void *, void *, const char *))message)(class_named("NSString"),
+        selector("stringWithUTF8String:"), "AppleInterfaceStyle");
+    key = ((void *(*)(void *, void *))message)(name, selector("retain"));
+    defaults = ((void *(*)(void *, void *))message)(class_named("NSUserDefaults"), selector("standardUserDefaults"));
+    return defaults != NULL;
+}
+static int asked(void) {
+    if (!is_ready()) return 0;
+    void *value = ((void *(*)(void *, void *, void *))message)(defaults, selector("stringForKey:"), key);
+    const char *name = value ? ((const char *(*)(void *, void *))message)(value, selector("UTF8String")) : NULL;
     return name && strcmp(name, "Dark") == 0 ? 1 : 2;
+}
+static void changed(void *self, void *sel, void *path, void *object, void *change, void *context) {
+    (void)self; (void)sel; (void)path; (void)object; (void)change; (void)context;
+    ask_again();
+}
+int fortui_appearance_watch(void (*wake)(void)) {
+    static int is_started;
+    if (!is_started && wake && is_ready()) {
+        void *(*allocate)(void *, const char *, size_t) = dlsym(RTLD_DEFAULT, "objc_allocateClassPair");
+        void (*enlist)(void *) = dlsym(RTLD_DEFAULT, "objc_registerClassPair");
+        signed char (*add)(void *, void *, void *, const char *) = dlsym(RTLD_DEFAULT, "class_addMethod");
+        void *listener = allocate(class_named("NSObject"), "FortuiAppearance", 0);
+        is_started = 1;
+        if (!listener) return 0;
+        wake_loop = wake;
+        add(listener, selector("observeValueForKeyPath:ofObject:change:context:"), (void *)changed, "v@:@@@^v");
+        enlist(listener);
+        listener = ((void *(*)(void *, void *))message)(listener, selector("new"));
+        ((void (*)(void *, void *, void *, void *, unsigned long, void *))message)(defaults,
+            selector("addObserver:forKeyPath:options:context:"), listener, key, 0, NULL);
+        atomic_store(&is_watched, 1);
+        ask_again(); /* it may have changed before anybody listened */
+    }
+    return atomic_load(&is_watched);
 }
 #elif defined(__EMSCRIPTEN__)
 /* Implemented by the browser host's matchMedia query. */

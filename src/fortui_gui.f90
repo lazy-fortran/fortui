@@ -58,7 +58,7 @@ module fortui_gui
     use fortgfx_list, only: gfx_list_t, gfx_list_reset, gfx_add_shape, gfx_add_quad, &
         gfx_add_layer
     use fortgfx_gpu_async, only: gpu_start_window, gpu_start_ready, gpu_start_finish
-    use fortgfx_gpu, only: gfx_gpu_t, gpu_open_metal, gpu_open_offscreen, gpu_close, &
+    use fortgfx_gpu, only: gfx_gpu_t, gpu_open_offscreen, gpu_close, &
         gpu_resize, gpu_render, gpu_await_image, gpu_read, gpu_texture_create, gpu_texture_update, &
         gpu_texture_release, gpu_layer_set, gpu_layer_release
     use fortgfx_card, only: gfx_card_t, card_render, card_close, card_open_later
@@ -200,6 +200,8 @@ module fortui_gui
         type(gfx_gpu_t), pointer :: dev => null()
         type(c_ptr) :: gpu_start = c_null_ptr
         logical :: gpu_asked = .false. ! for the window, which may have none
+        logical :: is_native_only = .false. ! the system's controls show all of the last frame
+        logical :: shows_pixels = .false. ! the window shows what the CPU painted
         type(gfx_cpu_t) :: cpu
         type(gfx_card_t) :: card ! paints what cpu knows, alone or with a GPU
         type(gfx_list_t) :: list
@@ -423,12 +425,6 @@ contains
             ! Without an X server Vulkan has no window. The system takes pixels there,
             ! painted by the CPU and by the GPU functions that the program brings.
             if (.not. (c_associated(self%win%conn) .or. self%cpu_only)) call card_open_later(self%card)
-#elif defined(__APPLE__)
-            ! Vulkan through MoltenVK onto a CAMetalLayer under the system's
-            ! controls; without a loader or device the CPU draws.
-            if (.not. self%cpu_only) self%gpu = gpu_open_metal(self%dev, win_metal_layer(self%win), &
-                self%pw, self%ph)
-            if (.not. self%gpu) call gpu_close(self%dev)
 #endif
         end if
         px_scale = self%scale
@@ -439,14 +435,19 @@ contains
         gb_init = .true.
     end function gb_init
 
-#if !defined(_WIN32) && !defined(__APPLE__)
+#ifndef _WIN32
     subroutine open_gpu(self)
         !! Once large frames follow each other. The first ones are painted by the
         !! CPU: loading a driver holds up everything else that loads a library, and
         !! a program with small frames never needs it.
         class(gui_backend_t), intent(inout) :: self
         self%gpu_asked = .true.
+#ifdef __APPLE__
+        ! Vulkan through MoltenVK onto a layer under the system's controls.
+        self%gpu_start = gpu_start_window(self%dev, win_metal_layer(self%win), 0, self%pw, self%ph, self%waker())
+#else
         self%gpu_start = gpu_start_window(self%dev, self%win%conn, self%win%id, self%pw, self%ph, self%waker())
+#endif
     end subroutine open_gpu
 #endif
 
@@ -652,8 +653,11 @@ contains
                     self%retry_delay = 0.0
                 else
                     ! The CPU frames that bridged the start keep drawing the window.
+#ifndef __APPLE__
+                    ! macOS has no Vulkan of its own, so its absence is no error.
                     call report_error("fortui_gui", "init", &
                         "cannot initialize Vulkan, drawing on the CPU")
+#endif
                     call gpu_close(self%dev)
                 end if
             end if
@@ -2119,6 +2123,7 @@ contains
         ! The system's controls showing the whole frame: nothing to raster.
         only = .false.
         if (.not. self%offscreen) only = native_only(self, frame)
+        self%is_native_only = only
         if (only .and. self%gpu .and. self%gpu_drawn) then
             ! the GPU's layer lies under the system's controls: see-through
             call gfx_list_reset(self%list, self%pw, self%ph, [0.0, 0.0, 0.0, 0.0])
@@ -2161,12 +2166,17 @@ contains
                 self%retry_delay = min(1.0, max(1.0 / 60.0, 2.0 * self%retry_delay))
             else
                 self%retry_delay = 0.0
+#ifdef __APPLE__
+                if (self%shows_pixels) call win_present_pixels(self%win, reshape([integer(c_int8_t) ::], [4, 0, 0]))
+                self%shows_pixels = .false.
+#endif
             end if
         else
+            self%shows_pixels = .true.
             call card_render(self%card, self%cpu, self%list)
             if (.not. self%offscreen) call win_present_pixels(self%win, self%card%rgba, &
                 self%cpu%areas(:, :self%cpu%nareas))
-#if !defined(_WIN32) && !defined(__APPLE__)
+#ifndef _WIN32
             if (self%card%is_wanted .and. c_associated(self%win%conn) .and. &
                 .not. (self%gpu_asked .or. self%cpu_only)) call open_gpu(self)
 #endif
@@ -2184,7 +2194,7 @@ contains
         integer :: k
         is_shown = .false.
         if (.not. self%active .or. self%close_requested .or. self%redraw) return
-        if (theme%kind == STYLE_NATIVE .or. self%presents == 0) return
+        if (self%is_native_only .or. self%presents == 0) return
         if (self%win%hidden .and. .not. self%offscreen) return
         if (self%list%width /= self%pw .or. self%list%height /= self%ph) return
         do k = 1, min(size(store%layers), size(self%layers))
