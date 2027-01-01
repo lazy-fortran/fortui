@@ -294,7 +294,8 @@ contains
         call native_close(self%file_request)
         self%file_request = native_open(win_native_handle(self%win), &
             int(self%win%id, c_int64_t), title // c_null_char, &
-            folder // c_null_char, extensions // c_null_char, merge(1_c_int, 0_c_int, directory))
+            folder // c_null_char, extensions // c_null_char, merge(1_c_int, 0_c_int, directory), &
+            c_funloc(win_wake))
         started = c_associated(self%file_request)
         self%file_owner = request
         self%file_status = FILE_PENDING
@@ -690,10 +691,6 @@ contains
                     ! A lost surface must not turn idle redraws into a busy loop.
                     timeout = self%retry_delay
                     if (self%wake_in >= 0.0) timeout = min(timeout, self%wake_in)
-                end if
-                if (c_associated(self%file_request) .and. self%file_status == FILE_PENDING) then
-                    if (timeout < 0.0) timeout = 0.05
-                    timeout = min(timeout, 0.05)
                 end if
                 if (self%zoom_settled_at > 0d0) then
                     rem = real(max(0d0, self%zoom_settled_at - now))

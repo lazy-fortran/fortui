@@ -56,13 +56,14 @@ module fortui_system
     end interface
 
     interface
-        type(c_ptr) function native_open(parent, xid, title, folder, extensions, directory) &
+        type(c_ptr) function native_open(parent, xid, title, folder, extensions, directory, wake) &
                 bind(C, name="fortui_file_native_open")
-            import c_ptr, c_int64_t, c_char, c_int
+            import c_ptr, c_funptr, c_int64_t, c_char, c_int
             type(c_ptr), value :: parent
             integer(c_int64_t), value :: xid
             character(c_char), intent(in) :: title(*), folder(*), extensions(*)
             integer(c_int), value :: directory
+            type(c_funptr), value :: wake
         end function
         integer(c_int) function native_poll(request) bind(C, name="fortui_file_native_poll")
             import c_ptr, c_int
@@ -124,11 +125,12 @@ contains
         appkit_text_width = 0
     end function appkit_text_width
 
-    type(c_ptr) function native_open(parent, xid, title, folder, extensions, directory)
+    type(c_ptr) function native_open(parent, xid, title, folder, extensions, directory, wake)
         type(c_ptr), value :: parent
         integer(c_int64_t), value :: xid
         character(kind=c_char), intent(in) :: title(*), folder(*), extensions(*)
         integer(c_int), value :: directory
+        type(c_funptr), value :: wake
         native_open = c_null_ptr
     end function native_open
 
