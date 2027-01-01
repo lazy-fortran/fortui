@@ -15,6 +15,7 @@ program test_tb
     call test_render_truecolor()
     call test_render_256()
     call test_keys()
+    call test_told_apart()
     call test_mouse()
     call test_partial_and_replies()
 
@@ -251,6 +252,91 @@ contains
         end do
         call check(k == 4 .and. pos == len(s) + 1, "four keys from one read")
     end subroutine test_keys
+
+    subroutine test_told_apart()
+        !! After what tb_init sends, Escape needs no wait and Ctrl and Alt come
+        !! with the character, in the emulator as in kitty.
+        type(vt_t) :: vt
+        type(tb_event) :: ev
+        character(len=:), allocatable :: s
+        character(len=*), parameter :: E = achar(27)
+        call vt_open(vt, 4, 20, 0)
+        call feed(vt, E // "[?u")
+        call expect_reply(vt, E // "[?0u", "nothing is told apart at first")
+        call feed(vt, E // "[?1049h" // E // "[>1u" // E // "[?u")
+        call expect_reply(vt, E // "[?1u", "after the program has asked for it")
+        call one_key(vt, 4, 0, .false., .false., .false., E // "[27u", ev)
+        call check(ev%key == TB_KEY_ESC .and. ev%mod == 0, "Escape at once")
+        call one_key(vt, 0, iachar("i"), .false., .false., .true., E // "[105;5u", ev)
+        call check(ev%ch == iachar("i") .and. ev%mod == TB_MOD_CTRL, "Ctrl+I is not Tab")
+        call one_key(vt, 0, iachar("S"), .true., .false., .true., E // "[115;6u", ev)
+        call check(ev%ch == iachar("s") .and. ev%mod == ior(TB_MOD_CTRL, TB_MOD_SHIFT), "Ctrl+Shift+S")
+        call one_key(vt, 0, iachar("x"), .false., .true., .false., E // "[120;3u", ev)
+        call check(ev%ch == iachar("x") .and. ev%mod == TB_MOD_ALT, "Alt+X is not Escape and x")
+        call one_key(vt, 1, 0, .true., .false., .false., E // "[13;2u", ev)
+        call check(ev%key == TB_KEY_ENTER .and. ev%mod == TB_MOD_SHIFT, "Shift+Enter")
+        call one_key(vt, 1, 0, .false., .false., .false., achar(13), ev)
+        call check(ev%key == TB_KEY_ENTER .and. ev%mod == 0, "Enter as ever")
+        call one_key(vt, 0, iachar("a"), .false., .false., .false., "a", ev)
+        call check(ev%ch == iachar("a") .and. ev%mod == 0, "a letter as ever")
+        call one_key(vt, 103, 0, .false., .false., .false., E // "[13~", ev)
+        call check(ev%key == TB_KEY_F1 - 2, "F3")
+        ! Each screen has its own flags, and the program takes back what it set.
+        call feed(vt, E // "[?1049l")
+        call vt_key(vt, 4, 0, .false., .false., .false.)
+        call expect_reply(vt, E, "the other screen is as before")
+        call feed(vt, E // "[?1049h" // E // "[>0u" // E // "[?u")
+        call expect_reply(vt, E // "[?0u", "a second program without it")
+        call feed(vt, E // "[<u" // E // "[?u")
+        call expect_reply(vt, E // "[?1u", "gives back what was before")
+        call feed(vt, E // "[<9u" // E // "[?u")
+        call expect_reply(vt, E // "[?0u", "nothing is left")
+        call feed(vt, E // "[=1;2u" // E // "[?u")
+        call expect_reply(vt, E // "[?1u", "added")
+        call feed(vt, E // "[=1;3u" // E // "[?u")
+        call expect_reply(vt, E // "[?0u", "removed")
+        ! From a terminal with Num Lock on, and its keypad
+        s = E // "[99;133u"
+        call take(s, ev)
+        call check(ev%ch == iachar("c") .and. ev%mod == TB_MOD_CTRL, "Ctrl+C with Num Lock")
+        s = E // "[57419u"
+        call take(s, ev)
+        call check(ev%key == TB_KEY_ARROW_UP, "the arrow of the keypad")
+        s = E // "[57441;2u"
+        call take(s, ev)
+        call check(ev%type == 0, "Shift alone is no key")
+    end subroutine test_told_apart
+
+    subroutine take(s, ev)
+        character(*), intent(in) :: s
+        type(tb_event), intent(out) :: ev
+        integer :: used
+        call tb_decode(s, .false., ev, used)
+        call check(used == len(s), "all of " // s(2:))
+    end subroutine take
+
+    subroutine one_key(vt, key, code, shift, alt, ctrl, bytes, ev)
+        type(vt_t), intent(inout) :: vt
+        integer, intent(in) :: key, code
+        logical, intent(in) :: shift, alt, ctrl
+        character(*), intent(in) :: bytes
+        type(tb_event), intent(out) :: ev
+        character(len=:), allocatable :: s
+        integer :: used
+        call vt_key(vt, key, code, shift, alt, ctrl)
+        call vt_take_output(vt, s)
+        call check(s == bytes, "the bytes of " // bytes)
+        call tb_decode(s, .false., ev, used)
+        call check(used == len(s), "nothing to wait for")
+    end subroutine one_key
+
+    subroutine expect_reply(vt, bytes, what)
+        type(vt_t), intent(inout) :: vt
+        character(*), intent(in) :: bytes, what
+        character(len=:), allocatable :: s
+        call vt_take_output(vt, s)
+        call check(s == bytes, what)
+    end subroutine expect_reply
 
     subroutine mouse_event(vt, row, col, button, pressed, moved, ev)
         type(vt_t), intent(inout) :: vt

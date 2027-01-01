@@ -17,12 +17,13 @@ module fortui_terminal
         MOD_SHIFT, UI_DRAG_TEXT, UI_DRAG_FILES
     use fortui_text, only: utf8_encode
     use fortui_frame, only: CELL_UNDERLINE, CELL_CONT, CELL_CURSOR, CELL_BAR
-    use fortui_term, only: term_t, term_open, term_pump, term_key, term_paste, term_resize, &
+    use fortui_news, only: ui_news, ui_news_t, ui_keys_done
+    use fortui_term, only: term_t, term_open, term_has_output, term_pump, term_key, term_paste, term_resize, &
         term_mouse, term_row, CURSOR_BAR, CURSOR_UNDERLINE
     implicit none
     private
 
-    public :: terminal, terminal_view_t, terminal_selection, url_at
+    public :: terminal, terminal_keys, terminal_view_t, terminal_selection, url_at
 
     type :: terminal_view_t
         !! What one terminal widget shows: how far it is scrolled back, the
@@ -50,6 +51,39 @@ module fortui_terminal
     end type terminal_view_t
 
 contains
+
+    logical function terminal_keys(id, t, v) result(is_done)
+        !! After ui_frame_begin: keys go to the program at once. What they
+        !! change on the screen only its output tells, so true says that
+        !! ui_keep_frame can take the place of a composition.
+        character(*), intent(in) :: id
+        type(term_t), intent(inout) :: t
+        type(terminal_view_t), intent(in) :: v
+        type(ui_news_t) :: news
+        integer :: k
+        is_done = .false.
+        if (.not. (v%started .or. t%attached) .or. v%selected .or. v%back > 0) return
+        news = ui_news(id)
+        if (.not. news%is_small .or. size(news%keys) == 0) return
+        do k = 1, size(news%keys)
+            if (is_own_key(news%keys(k))) return
+        end do
+        do k = 1, size(news%keys)
+            call term_key(t, news%keys(k))
+        end do
+        call ui_keys_done()
+        is_done = .not. (news%has_moved .or. term_has_output(t))
+    end function terminal_keys
+
+    pure logical function is_own_key(p)
+        !! Copies, pastes or scrolls instead of reaching the program.
+        type(key_press_t), intent(in) :: p
+        logical :: shift, ctrl
+        shift = iand(p%mods, MOD_SHIFT) /= 0
+        ctrl = iand(p%mods, MOD_CTRL) /= 0
+        is_own_key = shift .and. ((ctrl .and. p%key == KEY_NONE) .or. &
+            (.not. ctrl .and. (p%key == KEY_PAGE_UP .or. p%key == KEY_PAGE_DOWN)))
+    end function is_own_key
 
     subroutine terminal(id, t, v, font_size, width, height, command, cwd, changed)
         !! Show terminal `t` (started on first use with `command`, default the
