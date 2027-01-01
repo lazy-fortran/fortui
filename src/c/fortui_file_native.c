@@ -6,7 +6,11 @@
 
 #if !defined(_WIN32) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
 #include <dlfcn.h>
+#include <pthread.h>
+#include <sys/epoll.h>
+#include <sys/eventfd.h>
 #include <time.h>
+#include <unistd.h>
 /* Public libdbus iterator ABI, dbus-message.h. No private fields are accessed.
  */
 typedef struct {
@@ -23,6 +27,7 @@ API(const char *, dbus_bus_get_unique_name, (bus_conn *));
 API(void, dbus_bus_add_match, (bus_conn *, const char *, void *));
 API(void, dbus_connection_set_exit_on_disconnect, (bus_conn *, int));
 API(int, dbus_connection_get_is_connected, (bus_conn *));
+API(int, dbus_connection_get_unix_fd, (bus_conn *, int *));
 API(int, dbus_connection_read_write, (bus_conn *, int));
 API(bus_msg *, dbus_connection_pop_message, (bus_conn *));
 API(int, dbus_connection_send, (bus_conn *, bus_msg *, uint32_t *));
@@ -65,6 +70,7 @@ static int load_bus(void) {
   LOAD(dbus_bus_add_match);
   LOAD(dbus_connection_set_exit_on_disconnect);
   LOAD(dbus_connection_get_is_connected);
+  LOAD(dbus_connection_get_unix_fd);
   LOAD(dbus_connection_read_write);
   LOAD(dbus_connection_pop_message);
   LOAD(dbus_connection_send);
@@ -101,7 +107,54 @@ typedef struct {
   int awaiting_reply;
   time_t sent;
   char request[256];
+  void (*wake)(void);
+  pthread_t listener;
+  int events, end, listens;
 } picker;
+#define REPLY_SECONDS 5
+/* The event loop reads the connection itself. This only wakes it, once for
+ * all that has arrived, and once when the portal should have replied. */
+static void *listen_to_bus(void *opaque) {
+  picker *p = opaque;
+  struct epoll_event event;
+  int patience = 1000 * REPLY_SECONDS + 1000;
+  for (;;) {
+    int n = epoll_wait(p->events, &event, 1, patience);
+    if (n > 0 && event.data.fd == p->end)
+      return NULL;
+    if (n == 0)
+      patience = -1;
+    p->wake();
+  }
+}
+static int start_listener(picker *p) {
+  struct epoll_event event = {0};
+  int bus;
+  p->events = epoll_create1(EPOLL_CLOEXEC);
+  p->end = eventfd(0, EFD_CLOEXEC);
+  if (p->events < 0 || p->end < 0 ||
+      !dbus_connection_get_unix_fd(p->conn, &bus))
+    return 0;
+  event.events = EPOLLIN;
+  event.data.fd = p->end;
+  if (epoll_ctl(p->events, EPOLL_CTL_ADD, p->end, &event))
+    return 0;
+  event.events = EPOLLIN | EPOLLET;
+  event.data.fd = bus;
+  if (epoll_ctl(p->events, EPOLL_CTL_ADD, bus, &event))
+    return 0;
+  p->listens = !pthread_create(&p->listener, NULL, listen_to_bus, p);
+  return p->listens;
+}
+static void stop_listener(picker *p) {
+  uint64_t one = 1;
+  if (p->listens && write(p->end, &one, sizeof one) == sizeof one)
+    pthread_join(p->listener, NULL);
+  if (p->events >= 0)
+    close(p->events);
+  if (p->end >= 0)
+    close(p->end);
+}
 static const char *destination = "org.freedesktop.portal.Desktop";
 static const char *request_interface = "org.freedesktop.portal.Request";
 static int basic(bus_iter *i, int type, const void *value) {
@@ -243,7 +296,7 @@ static char *uri_path(const char *uri) {
 void fortui_file_native_close(void *opaque);
 void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
                               const char *folder, const char *extensions,
-                              int directory) {
+                              int directory, void (*wake)(void)) {
   (void)parent;
   if (!load_bus())
     return NULL;
@@ -251,6 +304,8 @@ void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
   if (!p)
     return NULL;
   p->state = 1;
+  p->wake = wake;
+  p->events = p->end = -1;
   p->conn = dbus_bus_get_private(0, NULL);
   if (!p->conn) {
     free(p);
@@ -301,6 +356,10 @@ void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
   dbus_connection_flush(p->conn);
   p->awaiting_reply = 1;
   p->sent = time(NULL);
+  if (!start_listener(p)) {
+    fortui_file_native_close(p);
+    return NULL;
+  }
   return p;
 }
 static void response(picker *p, bus_msg *m) {
@@ -377,7 +436,7 @@ int fortui_file_native_poll(void *opaque) {
       response(p, m);
     dbus_message_unref(m);
   }
-  if (p->awaiting_reply && time(NULL) - p->sent >= 5)
+  if (p->awaiting_reply && time(NULL) - p->sent >= REPLY_SECONDS)
     p->state = 5;
   return p->state;
 }
@@ -385,6 +444,7 @@ void fortui_file_native_close(void *opaque) {
   picker *p = opaque;
   if (!p)
     return;
+  stop_listener(p);
   if (p->conn) {
     if (p->state == 1 && p->request[0] &&
         dbus_connection_get_is_connected(p->conn)) {
@@ -414,6 +474,7 @@ typedef struct {
   HWND parent;
   HANDLE thread;
   DWORD thread_id;
+  void (*wake)(void);
 } picker;
 static wchar_t *wide(const char *s) {
   int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
@@ -428,6 +489,7 @@ static DWORD WINAPI choose_file(void *opaque) {
   HMODULE lib = LoadLibraryW(L"ole32.dll");
   if (!lib) {
     InterlockedExchange((LONG *)&p->state, state);
+    p->wake();
     return 0;
   }
   HRESULT(WINAPI * init)(LPVOID, DWORD) =
@@ -528,16 +590,18 @@ static DWORD WINAPI choose_file(void *opaque) {
   }
   FreeLibrary(lib);
   InterlockedExchange((LONG *)&p->state, state);
+  p->wake();
   return 0;
 }
 void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
                               const char *folder, const char *extensions,
-                              int directory) {
+                              int directory, void (*wake)(void)) {
   (void)xid;
   picker *p = calloc(1, sizeof *p);
   if (!p)
     return NULL;
   p->state = 1;
+  p->wake = wake;
   p->parent = (HWND)parent;
   p->directory = directory;
   p->title = strdup(title);
@@ -594,6 +658,7 @@ typedef struct {
   char *path;
   object panel;
   int references;
+  void (*wake)(void);
 } picker;
 typedef struct {
   unsigned long reserved, size;
@@ -625,11 +690,12 @@ static void completed(void *opaque, long result) {
   }
   M0(p->panel, "release");
   p->panel = NULL;
+  p->wake();
   release_picker(p);
 }
 void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
                               const char *folder, const char *extensions,
-                              int directory) {
+                              int directory, void (*wake)(void)) {
   (void)xid;
   if (!parent)
     return NULL;
@@ -654,6 +720,7 @@ void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
   if (!p)
     return NULL;
   p->state = 1;
+  p->wake = wake;
   p->references = 2;
   p->panel = M0(M0(get_class("NSOpenPanel"), "openPanel"), "retain");
   if (!p->panel) {
@@ -721,13 +788,14 @@ typedef struct {
 } picker;
 void *fortui_file_native_open(void *parent, int64_t xid, const char *title,
                               const char *folder, const char *extensions,
-                              int directory) {
+                              int directory, void (*wake)(void)) {
   (void)parent;
   (void)xid;
   (void)title;
   (void)folder;
   (void)extensions;
   (void)directory;
+  (void)wake;
   return NULL;
 }
 int fortui_file_native_poll(void *p) {
