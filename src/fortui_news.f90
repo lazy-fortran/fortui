@@ -102,7 +102,7 @@ contains
             if (l%kind /= LAYER_IMAGE .or. .not. associated(l%lent)) return
             if (l%image_width /= size(rgba, 1) .or. l%image_height /= size(rgba, 2)) return
         end associate
-        call ctx%canvas%renew_lent(slot, generation, rgba, areas)
+        call ctx%canvas%renew_lent(slot, generation, rgba, areas, ctx%canvas%layers(slot)%is_opaque)
         ctx%has_news = .true.
         ok = .true.
     end subroutine canvas_image_news

@@ -1193,22 +1193,27 @@ contains
         if (slot > 0) call add_layer_ref(ctx, slot)
     end subroutine canvas_image
 
-    subroutine canvas_image_lent(key, generation, rgba, areas, x, y, width, height)
+    subroutine canvas_image_lent(key, generation, rgba, areas, x, y, width, height, opaque)
         !! canvas_image without a copy, for large pictures that change often.
         !! The caller keeps `rgba` as it is until the frame is painted, and
         !! declares it in each frame. With a new `generation` only `areas`
         !! (x, y from 0, width, height in pixels) differ from the last one.
+        !! opaque: nobody has to look whether its pixels hide what is below.
         character(*), intent(in) :: key
         integer, intent(in) :: generation, areas(:, :)
+        logical, intent(in), optional :: opaque
         integer(int32), intent(in), contiguous, target :: rgba(:, :)
         real, intent(in) :: x, y, width, height
         type(fortui_context_t), pointer :: ctx
         integer :: slot
+        logical :: is_opaque
 
+        is_opaque = .false.
+        if (present(opaque)) is_opaque = opaque
         ctx => get_default_context()
         if (.not. canvas_ready(ctx, "canvas_image_lent")) return
         slot = ctx%canvas%submit_lent(layer_key(ctx, key), generation, rgba, areas, &
-            [x, y, width, height], ctx%frame_count)
+            [x, y, width, height], ctx%frame_count, is_opaque)
         if (slot > 0) call add_layer_ref(ctx, slot)
     end subroutine canvas_image_lent
 
