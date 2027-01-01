@@ -163,6 +163,15 @@ program test_keys_focus
     call check(ui_frame_html() == plain, "the first frame's HTML does not scroll")
     call frame()
     call check(.not. ui_node_revealed("c/go"), "for one frame")
+    ! A key calls for a second composition at once and the first stays unpainted:
+    ! the mark must be in the one that is painted.
+    call ui_inject_text("j")
+    reveal = "go"
+    call frame()
+    call frame()
+    call check(ui_node_revealed("c/go"), "ui_reveal at a key reaches the painted frame")
+    call frame()
+    call check(.not. ui_node_revealed("c/go"), "and no frame after it")
 
     ! --- what a host is told at the moment of a key ---------------------------
     call check(ui_host_key_claim(KEY_NONE, 0, iachar('j'), 0.0d0) == BOTH, &
